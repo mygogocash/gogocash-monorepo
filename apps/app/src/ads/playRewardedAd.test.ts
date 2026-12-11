@@ -420,11 +420,49 @@ describe("playRewardedAd > what a daily ad added", () => {
     });
   });
 
-  it("names no amount when the read before the ad already shows a new grant: it may hold this ad's points", async () => {
+  // A grant a second before this ad started still looks new (the 5 s clock
+  // slack). The read that saw it ended before the ad showed, so it holds an
+  // earlier ad's points, never this one's.
+  const justBefore = () => new Date(Date.now() - 1_000).toISOString();
+
+  it("keeps the total from a read that ended before the ad showed, even when its grant looks new: an unchanged total confirms nothing", async () => {
+    const api = sessionApi([{ lastGrantAt: justBefore(), earnedPoints: 30 }]);
+    await expect(play(api)).resolves.toEqual({
+      minted: false,
+      reason: "reconciliation_pending",
+      permitId: "permit-1",
+      earnedPointsBefore: 30,
+    });
+  });
+
+  it("names what the total grew by when the read before the ad showed an earlier ad's fresh grant", async () => {
     const api = sessionApi([
-      { lastGrantAt: now(), earnedPoints: 40 },
-      { lastGrantAt: now(), earnedPoints: 40, remainingToday: 3 },
+      { lastGrantAt: justBefore(), earnedPoints: 30 },
+      { lastGrantAt: now(), earnedPoints: 31, remainingToday: 3 },
     ]);
-    await expect(play(api)).resolves.toEqual({ minted: true, remainingToday: 3, permitId: "permit-1" });
+    await expect(play(api)).resolves.toEqual({
+      minted: true,
+      remainingToday: 3,
+      permitId: "permit-1",
+      pointsAdded: 1,
+    });
+  });
+
+  it("takes no total from a read answered only once the ad is showing: it may already hold this ad's points", async () => {
+    const api = sessionApi([{ lastGrantAt: now(), earnedPoints: 31, remainingToday: 3 }]);
+    let answerReadBefore: (status: { remainingToday: number; dailyCap: number; lastGrantAt: string | null; earnedPoints: number }) => void = () => undefined;
+    api.getStatus.mockImplementationOnce(
+      () => new Promise((resolve) => {
+        answerReadBefore = resolve;
+      }),
+    );
+    // The read before the ad answers during it: its grant time is from before
+    // this ad's points were written, its total from after (the server's reads
+    // share no snapshot).
+    const show = vi.fn(async () => {
+      answerReadBefore({ remainingToday: 4, dailyCap: 5, lastGrantAt: null, earnedPoints: 31 });
+      return { outcome: "rewarded" as const, grantId: "permit-1" };
+    });
+    await expect(play(api, { show })).resolves.toEqual({ minted: true, remainingToday: 3, permitId: "permit-1" });
   });
 });

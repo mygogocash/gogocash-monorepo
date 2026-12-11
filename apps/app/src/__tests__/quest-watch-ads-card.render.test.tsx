@@ -415,6 +415,68 @@ describe("Quest tab > Watch ads card (#4000)", () => {
     await waitFor(() => expect(screen.getByLabelText(CARD).getAttribute("aria-disabled")).not.toBe("true"));
   });
 
+  it("given a member leaves and comes back while their ad is being confirmed > then that older ad never frees the card while their newer ad plays", async () => {
+    api.status = { remainingToday: 3, dailyCap: 5, lastGrantAt: null, pointsPerAd: 10, earnedPoints: 30 };
+    const rerenderAs = (view: ReturnType<typeof renderQuestTasks>, session: Record<string, unknown>) => {
+      auth.session = session;
+      view.rerender(
+        createElement(
+          QueryClientProvider,
+          { client: new QueryClient() },
+          createElement(ToastProvider, {}, createElement(QuestTasksSheet, { onGo: vi.fn(), sample: false, tasks: [] })),
+        ),
+      );
+    };
+    let firstAdClosed = false;
+    let answerFirstAdsRead: () => void = () => undefined;
+    let endSecondAd: () => void = () => undefined;
+    ads.client.show
+      .mockImplementationOnce(async () => {
+        firstAdClosed = true;
+        return { outcome: "rewarded" as const, grantId: "grant-1" };
+      })
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            endSecondAd = () => resolve({ outcome: "rewarded" as const, grantId: "grant-2" });
+          }),
+      );
+    // The first ad's first read after it closes answers only when the test says so.
+    let heldOne = false;
+    api.get.mockImplementation(async (path: string) => {
+      if (path !== STATUS_PATH) throw new Error(`unexpected GET ${path}`);
+      if (firstAdClosed && !heldOne) {
+        heldOne = true;
+        return new Promise((resolve) => {
+          answerFirstAdsRead = () => resolve(api.status);
+        });
+      }
+      return api.status;
+    });
+    const view = renderQuestTasks();
+    fireEvent.click(await screen.findByLabelText(CARD));
+    expect(await screen.findByText("Checking your points…")).toBeTruthy();
+    rerenderAs(view, { _id: "member-2", access_token: "member-2-token" });
+    await waitFor(() => expect(screen.queryByText("Checking your points…")).toBeNull());
+    rerenderAs(view, { _id: "member-1", access_token: "test-token" });
+    await act(async () => {});
+    fireEvent.click(await screen.findByLabelText(CARD));
+    await waitFor(() => expect(ads.client.show).toHaveBeenCalledTimes(2));
+    expect(screen.getByLabelText(CARD).getAttribute("aria-disabled")).toBe("true");
+    // The first ad's read answers, with its points landed, while the second ad still plays.
+    api.status = { ...api.status, lastGrantAt: new Date().toISOString(), earnedPoints: 40, remainingToday: 2 };
+    await act(async () => answerFirstAdsRead());
+    for (let tick = 0; tick < 10; tick += 1) {
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+    }
+    expect(screen.getByLabelText(CARD).getAttribute("aria-disabled")).toBe("true");
+    // The second ad ends and frees the card itself.
+    await act(async () => endSecondAd());
+    await waitFor(() => expect(screen.getByLabelText(CARD).getAttribute("aria-disabled")).not.toBe("true"));
+  });
+
   it("given one bonus point > then the pill says it in the singular", async () => {
     api.status = { remainingToday: 3, dailyCap: 5, lastGrantAt: null, pointsPerAd: 1, earnedPoints: 1 };
     renderQuestTasks();

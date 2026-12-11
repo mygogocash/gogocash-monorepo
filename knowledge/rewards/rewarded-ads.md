@@ -73,8 +73,11 @@ grant. AdMob's callback usually reaches the server a moment after the ad
 closes, so the Daily Bonus play reads the status again after 1.5, 2 and 3 s
 (`REWARDED_AD_CONFIRM_RETRY_DELAYS_MS`; the double-reward play opts out) while
 the card says "Checking your points…". It also reads the bonus total before
-the ad shows. A new `lastGrantAt` then counts only once that total grew (the
-permit is used up a moment before the points are written), and the toast's
+the ad shows, and uses it only when that read answered before `show`: a later
+answer may already hold the ad's points (the status reads share no snapshot).
+A new `lastGrantAt` then counts only once that total grew (the permit is used
+up a moment before the points are written, and an earlier ad's grant from just
+before this one also looks new), and the toast's
 "+N bonus points added" is what it grew by, never `pointsPerAd`, which is
 today's rate rather than what the grant paid. Without both totals the toast
 says "Bonus points added". Still unconfirmed after the card's own refresh, the
@@ -85,7 +88,9 @@ which counts daily ads and never doubles, has grown past the one from before
 the ad, since `lastGrantAt` moves for a double too. A failed read after a
 watched ad counts as no answer yet, never as a failed ad, except a 404: ads
 are off and the card goes away. A status read that answers after a newer one
-never replaces the card's numbers.
+never replaces the card's numbers. A member switch frees the card for good: a
+play started before it says nothing more and never ends a newer play's busy
+state, even when the same member comes back and starts another ad.
 
 ## Daily Bonus card (#2310)
 

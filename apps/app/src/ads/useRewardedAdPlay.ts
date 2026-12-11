@@ -415,8 +415,10 @@ export function useRewardedAdPlay(
     const play = ++adPlaysStarted;
     setPendingGrant(null);
     const startedAtMs = Date.now();
+    // The card is this play's while it holds the token: a member switch takes
+    // it back for good, even when the same member returns and starts a newer ad.
     const stillOwner = () =>
-      isDailyBonusIdentityCurrent(identityRef.current, started);
+      activePlay.current === token && isDailyBonusIdentityCurrent(identityRef.current, started);
     try {
       const apiClient = await getSharedMobileApiClient(getMobileEnv().apiUrl);
       if (!apiClient) {
@@ -489,8 +491,9 @@ export function useRewardedAdPlay(
         showDailyBonusToast(DAILY_BONUS_ERROR_TOAST);
       }
     } finally {
+      const owner = stillOwner();
       if (activePlay.current === token) activePlay.current = null;
-      if (stillOwner()) {
+      if (owner) {
         setPlaying(false);
         setConfirming(false);
       }
@@ -513,8 +516,9 @@ export function useRewardedAdPlay(
       setDoublePlayingKey(key);
       // A double is a newer ad too: an unconfirmed daily ad stops claiming grants.
       adPlaysStarted += 1;
+      // As for the daily ad: the card is this play's while it holds the token.
       const stillOwner = () =>
-        isDailyBonusIdentityCurrent(identityRef.current, started);
+        activePlay.current === token && isDailyBonusIdentityCurrent(identityRef.current, started);
       try {
         const apiClient = await getSharedMobileApiClient(getMobileEnv().apiUrl);
         if (!apiClient) {
@@ -571,8 +575,9 @@ export function useRewardedAdPlay(
           show(tc(REWARDED_AD_DOUBLE_COPY.error), { icon: "alert", variant: "error" });
         }
       } finally {
+        const owner = stillOwner();
         if (activePlay.current === token) activePlay.current = null;
-        if (stillOwner()) {
+        if (owner) {
           setPlaying(false);
           setDoublePlayingKey(null);
         }

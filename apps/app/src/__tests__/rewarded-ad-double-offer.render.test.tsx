@@ -316,6 +316,69 @@ describe("Quest tab > watch an ad to double a task reward", () => {
     expect(screen.queryByText(/bonus points added/)).toBeNull();
   });
 
+  it("given a member leaves and comes back while a double is being confirmed > then that double never frees the card while their newer ad plays", async () => {
+    const rerenderAs = (view: ReturnType<typeof renderTasks>, session: Record<string, unknown>) => {
+      auth.session = session;
+      view.rerender(
+        createElement(
+          QueryClientProvider,
+          { client: new QueryClient() },
+          createElement(ToastProvider, {}, createElement(QuestTasksSheet, { onGo: vi.fn(), sample: false, tasks: [task()] })),
+        ),
+      );
+    };
+    let doubleClosed = false;
+    let answerDoublesRead: () => void = () => undefined;
+    let endDailyAd: () => void = () => undefined;
+    ads.client.show
+      .mockImplementationOnce(async () => {
+        doubleClosed = true;
+        return { outcome: "rewarded" as const, grantId: "grant-1" };
+      })
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            endDailyAd = () => resolve({ outcome: "rewarded" as const, grantId: "grant-2" });
+          }),
+      );
+    // The double's read after its ad answers only when the test says so.
+    let heldOne = false;
+    api.get.mockImplementation(async (path: string) => {
+      if (path !== STATUS_PATH) throw new Error(`unexpected GET ${path}`);
+      if (doubleClosed && !heldOne) {
+        heldOne = true;
+        return new Promise((resolve) => {
+          answerDoublesRead = () => resolve(api.status);
+        });
+      }
+      return api.status;
+    });
+    const view = renderTasks();
+    const offer = await screen.findByTestId(OFFER_TEST_ID);
+    await act(async () => {});
+    fireEvent.click(offer);
+    await waitFor(() => expect(heldOne).toBe(true));
+    rerenderAs(view, { _id: "member-2", access_token: "member-2-token" });
+    await act(async () => {});
+    rerenderAs(view, { _id: "member-1", access_token: "test-token" });
+    await waitFor(() => expect(screen.getByLabelText(DAILY_CARD).getAttribute("aria-disabled")).not.toBe("true"));
+    fireEvent.click(screen.getByLabelText(DAILY_CARD));
+    await waitFor(() => expect(ads.client.show).toHaveBeenCalledTimes(2));
+    expect(screen.getByLabelText(DAILY_CARD).getAttribute("aria-disabled")).toBe("true");
+    // The double's read answers, its bonus paid, while the daily ad still plays.
+    api.status = { ...api.status, lastGrantAt: new Date().toISOString(), double: { maxPoints: 50, offers: [] } };
+    await act(async () => answerDoublesRead());
+    for (let tick = 0; tick < 10; tick += 1) {
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+    }
+    expect(screen.getByLabelText(DAILY_CARD).getAttribute("aria-disabled")).toBe("true");
+    // The daily ad ends and frees the card itself.
+    await act(async () => endDailyAd());
+    await waitFor(() => expect(screen.getByLabelText(DAILY_CARD).getAttribute("aria-disabled")).not.toBe("true"));
+  });
+
   it("has Thai and Vietnamese copy for the offer", () => {
     const english = "Watch an ad to double it (+{points})";
     for (const locale of ["th", "vi"] as const) {

@@ -134,10 +134,21 @@ export async function playRewardedAd(input: {
   const permit = await input.api.requestPermit(
     input.grant ? { placementId, grant: input.grant } : { placementId },
   );
-  // Read before the ad shows, so this read cannot hold the ad's own points.
-  const before = input.measurePointsAdded
-    ? input.api.getStatus().catch(() => null)
-    : Promise.resolve(null);
+  // The total before the ad, from a read answered before the ad showed: no
+  // such read can hold this ad's points. One answered later is never used,
+  // since it may (the server's reads share no snapshot).
+  const before: { showing: boolean; total: number | undefined } = {
+    showing: false,
+    total: undefined,
+  };
+  if (input.measurePointsAdded) {
+    void input.api.getStatus().then(
+      (status) => {
+        if (!before.showing) before.total = status.earnedPoints;
+      },
+      () => undefined,
+    );
+  }
   await input.client.configure({
     adUnitId,
     nonPersonalised: true,
@@ -145,6 +156,7 @@ export async function playRewardedAd(input: {
   });
   await input.client.load({ permitId: permit.permitId });
   input.onAdLoaded?.();
+  before.showing = true;
   const outcome = await input.client.show({
     expectedUserId: userId,
     placementId,
@@ -152,15 +164,11 @@ export async function playRewardedAd(input: {
   });
   input.onAdFinished?.(outcome.outcome);
   const watched = outcome.outcome === "rewarded";
-  const baseline = await before;
-  // A read that already shows a new grant may have been answered after the
-  // ad paid, so its total is no "before".
-  const totalBefore =
-    baseline && !grantLooksNew(baseline, startedAtMs)
-      ? baseline.earnedPoints
-      : undefined;
+  const totalBefore = before.total;
   // The permit is used up a moment before the points are written, so a new
   // grant time counts only once the total grew too, when both reads carry it.
+  // A grant from just before this ad also looks new (the clock slack); the
+  // total then has to grow past what it was before the ad.
   const showsGrant = (status: RewardedAdsStatusResponse | null): boolean =>
     status !== null &&
     grantLooksNew(status, startedAtMs) &&
