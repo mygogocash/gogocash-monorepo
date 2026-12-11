@@ -13,6 +13,7 @@ import {
   describeRewardedAdPermitPortContract,
   type RewardedAdPermitContractHarness,
 } from './rewarded-ad-permit.port.contract';
+import type { UnsettledCursor } from './rewarded-ad-permit.port';
 import { PostgresRewardedAdPermitAdapter } from './rewarded-ad-permit.postgres.adapter';
 
 const skipReason = postgresTestSkipReason();
@@ -263,6 +264,69 @@ describePostgres('PostgresRewardedAdPermitAdapter on PostgreSQL 19', () => {
       await expect(
         port.findUnsettled({ updatedAt: new Date(0), permitId: '' }, now, 10),
       ).rejects.toMatchObject(undefinedColumn);
+    });
+  });
+
+  // The consume writes updated_at = now(), which keeps microseconds; a Date
+  // keeps milliseconds. The sweep's cursor must still never read a permit
+  // twice or skip one.
+  describe('consume times with microseconds', () => {
+    let micros: string;
+
+    beforeAll(async () => {
+      micros = await server.createSchema('rewardedadpermitsmicros');
+      await applyAllMigrations(pool, micros);
+    });
+
+    it('findUnsettled resumes after the stored time of the cursor permit, so a page boundary inside one millisecond never repeats or skips a permit', async () => {
+      const member = new Types.ObjectId('6550cc000000000000000002');
+      // All inside one millisecond: stored-time order p-c, p-a, p-d, p-b
+      // (p-a and p-d share their microsecond, so permit_id orders them).
+      const consumed: Array<[string, string]> = [
+        ['p-a', '04:30:00.000400'],
+        ['p-b', '04:30:00.000700'],
+        ['p-c', '04:30:00.000100'],
+        ['p-d', '04:30:00.000400'],
+      ];
+      for (const [permitId, time] of consumed) {
+        await pool.query(
+          `INSERT INTO "${micros}".rewarded_ad_permits (
+             id, permit_id, user_id, placement_id, status, day_key,
+             expires_at, ssv_transaction_id, point_idempotency_key,
+             created_at, updated_at
+           ) VALUES (
+             $1, $2, $3, 'daily_bonus', 'consumed', '2026-11-15',
+             '2026-11-15T04:45:00Z'::timestamptz, $4, $5,
+             $6::timestamptz, $6::timestamptz
+           )`,
+          [
+            new Types.ObjectId().toHexString(),
+            permitId,
+            member.toHexString(),
+            `tx-${permitId}`,
+            `ssv:tx-${permitId}`,
+            `2026-11-15T${time}Z`,
+          ],
+        );
+      }
+      const port = new PostgresRewardedAdPermitAdapter(pool, micros);
+      const before = new Date('2026-11-15T04:50:00.000Z');
+
+      for (const limit of [1, 2, 3]) {
+        const seen: string[] = [];
+        let cursor: UnsettledCursor = { updatedAt: new Date(0), permitId: '' };
+        for (let page = 0; page < 10; page += 1) {
+          const rows = await port.findUnsettled(cursor, before, limit);
+          seen.push(...rows.map((row) => row.permit_id));
+          const last = rows[rows.length - 1];
+          if (rows.length < limit || !(last?.updatedAt instanceof Date)) break;
+          cursor = { updatedAt: last.updatedAt, permitId: last.permit_id };
+        }
+        expect({ limit, seen }).toEqual({
+          limit,
+          seen: ['p-c', 'p-a', 'p-d', 'p-b'],
+        });
+      }
     });
   });
 

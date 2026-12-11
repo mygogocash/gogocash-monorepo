@@ -71,12 +71,18 @@ consumed permit that paid nothing, and Google's retry was answered
   runs it). It writes the points of each consumed, unmarked permit that has a
   ledger key and is more than 10 minutes old, oldest first, at most 10 pages
   of 100 per run, then marks it. Permits consumed at the same moment are read
-  in `permit_id` order, so a page boundary never skips one.
-- A run that uses its whole budget leaves the next run to resume after the
-  last permit it read; a run that reaches the end sends the next one back to
-  the oldest. So permits that stay unpaid (a write that keeps failing, doubles
-  while the double is off) are retried but never hold back newer ones. The
-  place is kept in memory: a restart starts from the oldest again.
+  in `permit_id` order, so a page boundary never skips one. On Postgres the
+  next page starts after the last permit's own stored time, which keeps
+  microseconds, so a page boundary never repeats one either.
+- The runs walk the unpaid permits: a run that uses its whole budget leaves
+  the next run to resume after the last permit it read, and a run that
+  reaches the end sends the walk back to the oldest. After five resumed runs
+  in a row, one run retries from the oldest and keeps the walk's place for the
+  run after it. So the oldest 1,000 permits that stay unpaid (a write that
+  keeps failing, doubles while the double is off) are retried at least every
+  sixth run (an hour), the rest each time the walk passes them, and however
+  many there are, the walk still reaches newer ones. The place is kept in
+  memory: a restart starts from the oldest again.
 - It reads nothing unless `REWARDED_ADS_ENABLED=1` with a valid
   `REWARDED_ADS_POINTS` and `REWARDED_ADS_DAILY_CAP`. A double waits while
   `REWARDED_ADS_DOUBLE_ENABLED` is off.

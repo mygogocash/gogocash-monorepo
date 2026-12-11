@@ -99,6 +99,14 @@ export type RewardedAdsSettlementResult = {
 const AD_REWARD_SETTLE_GRACE_MS = 10 * 60 * 1000;
 const SETTLE_PAGE_SIZE = 100;
 const SETTLE_MAX_PAGES = 10;
+/**
+ * After this many runs in a row that resumed the walk, one run retries from
+ * the oldest and leaves the walk's place to the run after it. So the oldest
+ * unpaid permits are retried at least every sixth run (an hour at the cron's
+ * 10 minutes), even while newer permits fill every run, and however many stay
+ * unpaid, the walk still reaches the newer ones.
+ */
+const SETTLE_RESUMES_BEFORE_RETRY = 5;
 /** The sweep's cursor before its oldest permit. */
 const SETTLE_FROM_OLDEST: UnsettledCursor = {
   updatedAt: new Date(0),
@@ -225,12 +233,14 @@ function parsePermitRequest(
 export class RewardedAdsService {
   private readonly logger = new Logger(RewardedAdsService.name);
   /**
-   * Where the next settlement run starts: after the last permit a run read
-   * when it spent its page budget, or null (the oldest) once a run reached
-   * the end. In memory only: a restart starts from the oldest, which is safe
-   * (each write is keyed), and each worker keeps its own.
+   * The settlement walk's place: after the last permit a run read when it
+   * spent its page budget, or null (the oldest) once a run reached the end.
+   * In memory only: a restart starts from the oldest, which is safe (each
+   * write is keyed), and each worker keeps its own.
    */
   private settleResumeAfter: UnsettledCursor | null = null;
+  /** Runs since the last one that started from the oldest. */
+  private settleResumedRuns = 0;
 
   constructor(
     private readonly permits: RewardedAdPermitPort,
@@ -549,11 +559,16 @@ export class RewardedAdsService {
     const maxPages = limits.maxPages ?? SETTLE_MAX_PAGES;
     const doubleOn = isRewardedAdsDoubleEnabled();
     const before = new Date(now.getTime() - AD_REWARD_SETTLE_GRACE_MS);
-    // Resume where the last run spent its budget: permits that stay unpaid
+    // Resume the walk where a run spent its budget: permits that stay unpaid
     // (a write that keeps failing, doubles while the double is off) then
-    // never hold back the ones after them. Reaching the end sends the next
-    // run back to the oldest, which retries them.
-    let cursor = this.settleResumeAfter ?? SETTLE_FROM_OLDEST;
+    // never hold back the ones after them. Reaching the end sends the walk
+    // back to the oldest. After SETTLE_RESUMES_BEFORE_RETRY resumed runs in a
+    // row, one run retries from the oldest and keeps the walk's place.
+    const retry =
+      this.settleResumeAfter !== null &&
+      this.settleResumedRuns >= SETTLE_RESUMES_BEFORE_RETRY;
+    const resumeFrom = retry ? null : this.settleResumeAfter;
+    let cursor = resumeFrom ?? SETTLE_FROM_OLDEST;
     let reachedEnd = false;
     for (let page = 0; page < maxPages; page += 1) {
       const permits = await this.permits.findUnsettled(
@@ -586,7 +601,10 @@ export class RewardedAdsService {
       }
       cursor = { updatedAt: last.updatedAt, permitId: last.permit_id };
     }
-    this.settleResumeAfter = reachedEnd ? null : cursor;
+    if (reachedEnd) this.settleResumeAfter = null;
+    else if (!retry) this.settleResumeAfter = cursor;
+    this.settleResumedRuns =
+      resumeFrom === null ? 0 : this.settleResumedRuns + 1;
     if (result.scanned > 0) {
       this.logger.log(
         `rewarded_ads_settlement scanned=${result.scanned} settled=${result.settled} final=${result.final} failed=${result.failed} deferred=${result.deferred}`,

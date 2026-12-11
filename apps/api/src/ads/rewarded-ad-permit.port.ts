@@ -50,8 +50,10 @@ export type StoredRewardedAdPermit = {
  * Where the settlement sweep's read resumes: strictly after this permit in
  * the read's (`updatedAt`, `permit_id`) order. `permit_id` is unique, so the
  * order is total and a permit that shares its `updatedAt` with the cursor's
- * is never skipped. `{ updatedAt: new Date(0), permitId: '' }` starts from
- * the oldest.
+ * is never skipped. A store that keeps finer times than a Date (Postgres
+ * keeps microseconds) resumes after the cursor permit's own stored time, so
+ * a read never returns that permit again. `{ updatedAt: new Date(0),
+ * permitId: '' }` starts from the oldest.
  */
 export type UnsettledCursor = {
   readonly updatedAt: Date;

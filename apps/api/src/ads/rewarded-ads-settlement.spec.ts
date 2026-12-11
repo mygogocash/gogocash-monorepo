@@ -780,5 +780,180 @@ describe('rewarded-ad points settlement (C1)', () => {
       ]);
       expect(permitRow(h.store, 'p2')?.points_settled_at).toEqual(NOW);
     });
+
+    it('retries an unpaid permit from the oldest at least every sixth run, even while newer permits fill every run', async () => {
+      jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+      const h = makeHarness();
+      seedConsumedDaily(h.store, {
+        id: 'stuck',
+        tx: 'tx-stuck',
+        at: ago(60),
+        points: 1,
+      });
+      const write = h.store.pointService.addPointsToUser;
+      const ledger = write.getMockImplementation();
+      if (!ledger) throw new Error('the fake ledger writes for itself');
+      write.mockImplementation(async (...args) => {
+        if (args[4] === 'ssv:tx-stuck') throw new Error('write failed');
+        return ledger(...args);
+      });
+      const stuckTries = () =>
+        write.mock.calls.filter((call) => call[4] === 'ssv:tx-stuck').length;
+      const results: unknown[] = [];
+      const tries: number[] = [];
+
+      // Before every run two newer permits fall due, so each run fills its
+      // budget of two and never reaches the end.
+      for (let run = 1; run <= 7; run += 1) {
+        for (const n of [1, 2]) {
+          seedConsumedDaily(h.store, {
+            id: `r${run}-${n}`,
+            tx: `tx-r${run}-${n}`,
+            at: ago(51 - 4 * run - n),
+            points: 1,
+          });
+        }
+        results.push(
+          await h.service.settleUnsettledPermits(NOW, {
+            pageSize: 2,
+            maxPages: 1,
+          }),
+        );
+        tries.push(stuckTries());
+      }
+
+      // Runs 2 to 6 resume and pay newer permits; run 7 starts from the
+      // oldest and tries the unpaid one again.
+      expect(tries).toEqual([1, 1, 1, 1, 1, 1, 2]);
+      expect(results).toEqual([
+        { ...NONE, scanned: 2, settled: 1, failed: 1 },
+        { ...NONE, scanned: 2, settled: 2 },
+        { ...NONE, scanned: 2, settled: 2 },
+        { ...NONE, scanned: 2, settled: 2 },
+        { ...NONE, scanned: 2, settled: 2 },
+        { ...NONE, scanned: 2, settled: 2 },
+        { ...NONE, scanned: 2, settled: 1, failed: 1 },
+      ]);
+      expect(
+        h.store.permits.docs
+          .filter((doc) => doc.points_settled_at === undefined)
+          .map((doc) => doc.permit_id)
+          .sort(),
+      ).toEqual(['r7-1', 'r7-2', 'stuck']);
+    });
+
+    it('keeps the walk going through a retry run, so newer permits are reached however many stay unpaid', async () => {
+      jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+      const h = makeHarness();
+      // Thirteen permits whose writes always fail: more than six runs of two
+      // can read.
+      for (let n = 1; n <= 13; n += 1) {
+        seedConsumedDaily(h.store, {
+          id: `s${String(n).padStart(2, '0')}`,
+          tx: `tx-s${n}`,
+          at: ago(90 - n),
+          points: 1,
+        });
+      }
+      seedConsumedDaily(h.store, {
+        id: 'fresh',
+        tx: 'tx-fresh',
+        at: ago(20),
+        points: 1,
+      });
+      const write = h.store.pointService.addPointsToUser;
+      const ledger = write.getMockImplementation();
+      if (!ledger) throw new Error('the fake ledger writes for itself');
+      write.mockImplementation(async (...args) => {
+        if (String(args[4]).startsWith('ssv:tx-s')) {
+          throw new Error('write failed');
+        }
+        return ledger(...args);
+      });
+      const tries = (key: string) =>
+        write.mock.calls.filter((call) => call[4] === key).length;
+      const results: unknown[] = [];
+      for (let run = 1; run <= 8; run += 1) {
+        results.push(
+          await h.service.settleUnsettledPermits(NOW, {
+            pageSize: 2,
+            maxPages: 1,
+          }),
+        );
+      }
+
+      // Runs 1 to 6 walk s01 to s12, run 7 retries s01 and s02 from the
+      // oldest, and run 8 goes on after s12 to the newer permit.
+      expect(results).toEqual([
+        ...Array.from({ length: 7 }, () => ({
+          ...NONE,
+          scanned: 2,
+          failed: 2,
+        })),
+        { ...NONE, scanned: 2, settled: 1, failed: 1 },
+      ]);
+      expect(permitRow(h.store, 'fresh')?.points_settled_at).toEqual(NOW);
+      expect([
+        tries('ssv:tx-s1'),
+        tries('ssv:tx-s3'),
+        tries('ssv:tx-s13'),
+      ]).toEqual([2, 1, 1]);
+    });
+
+    it('starts a new walk from the oldest after one reaches the end, not a retry run, and keeps the new walk going', async () => {
+      jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+      const h = makeHarness();
+      seedConsumedDaily(h.store, {
+        id: 'stuck',
+        tx: 'tx-stuck',
+        at: ago(80),
+        points: 1,
+      });
+      for (let n = 1; n <= 10; n += 1) {
+        seedConsumedDaily(h.store, {
+          id: `a${String(n).padStart(2, '0')}`,
+          tx: `tx-a${n}`,
+          at: ago(80 - n),
+          points: 1,
+        });
+      }
+      const write = h.store.pointService.addPointsToUser;
+      const ledger = write.getMockImplementation();
+      if (!ledger) throw new Error('the fake ledger writes for itself');
+      write.mockImplementation(async (...args) => {
+        if (args[4] === 'ssv:tx-stuck') throw new Error('write failed');
+        return ledger(...args);
+      });
+      const run = () =>
+        h.service.settleUnsettledPermits(NOW, { pageSize: 2, maxPages: 1 });
+      const results: unknown[] = [];
+
+      // Run 1 reads stuck and a01; runs 2 to 6 resume, and run 6 reaches the
+      // end with a10 after five resumed runs.
+      for (let n = 1; n <= 6; n += 1) results.push(await run());
+      for (let n = 1; n <= 3; n += 1) {
+        seedConsumedDaily(h.store, {
+          id: `b${n}`,
+          tx: `tx-b${n}`,
+          at: ago(31 - n),
+          points: 1,
+        });
+      }
+      results.push(await run());
+      results.push(await run());
+
+      expect(results).toEqual([
+        { ...NONE, scanned: 2, settled: 1, failed: 1 },
+        ...Array.from({ length: 4 }, () => ({
+          ...NONE,
+          scanned: 2,
+          settled: 2,
+        })),
+        { ...NONE, scanned: 1, settled: 1 },
+        // Run 7 starts the new walk from the oldest; run 8 goes on after b1.
+        { ...NONE, scanned: 2, settled: 1, failed: 1 },
+        { ...NONE, scanned: 2, settled: 2 },
+      ]);
+    });
   });
 });

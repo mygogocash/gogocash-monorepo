@@ -307,6 +307,11 @@ export class PostgresRewardedAdPermitAdapter extends RewardedAdPermitPort {
     if (!Number.isSafeInteger(limit) || limit < 1) return [];
     // permit_id is COLLATE "C" (byte order, as MongoDB compares strings), so
     // both stores walk one order; idx_rewarded_ad_permits_unsettled serves it.
+    // The cursor's time is its permit's own stored updated_at: the column
+    // keeps microseconds (the consume writes now()) and a Date only
+    // milliseconds, so the cursor's copy can sit before the stored time and
+    // read the permit again. A cursor with no stored permit (the start) uses
+    // its own time. A consumed permit's updated_at never changes.
     const rows = await this.db.query<PermitSqlRow>(
       pgSql`SELECT ${PERMIT_COLUMNS}
             FROM ${this.table}
@@ -314,7 +319,12 @@ export class PostgresRewardedAdPermitAdapter extends RewardedAdPermitPort {
               AND points_settled_at IS NULL
               AND point_idempotency_key <> ''
               AND (updated_at, permit_id) > (
-                ${after.updatedAt.toISOString()}::timestamptz,
+                COALESCE(
+                  (SELECT cursor_permit.updated_at
+                   FROM ${this.table} AS cursor_permit
+                   WHERE cursor_permit.permit_id = ${after.permitId}::text),
+                  ${after.updatedAt.toISOString()}::timestamptz
+                ),
                 ${after.permitId}::text
               )
               AND updated_at < ${before.toISOString()}::timestamptz
