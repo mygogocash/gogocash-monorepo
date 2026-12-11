@@ -4,8 +4,14 @@ import {
   guideWalletSampleRows,
   WALLET_GUIDE_LEDGER_METRICS,
   walletGuideLedgerMoney,
+  type WalletGuideTab,
 } from "@mobile/screens/guide/wallet/walletGuideModel";
-import { WalletGuidePage, type WalletGuideMoney } from "@mobile/screens/guide/wallet/WalletGuide";
+import {
+  useWalletListView,
+  WalletGuidePage,
+  type WalletGuideMoney,
+  type WalletListViewState,
+} from "@mobile/screens/guide/wallet/WalletGuide";
 import {
   BadgeCheck as BadgeCheckIcon,
   Banknote as BanknoteIcon,
@@ -133,11 +139,12 @@ import { radii, shadows, spacing, typography } from "@mobile/theme/tokens";
 // Widened to the live view shape so fixture rows and backend-mapped rows
 // share one metric card type (fixture literals are assignable to it).
 type WalletMetric = WalletMetricView;
-type WalletTransactionTabId = "all" | "earning" | "withdraw";
+// The guide's names, so the phone guide and this list keep one tab between them.
+type WalletTransactionTabId = WalletGuideTab;
 
 const walletTransactionTabIds = [
   "all",
-  "earning",
+  "earn",
   "withdraw",
 ] as const satisfies readonly WalletTransactionTabId[];
 
@@ -238,6 +245,11 @@ export function CustomerWalletScreen() {
   // The shell owns the page ScrollView; the transactions list needs it to send
   // a paging shopper back to the top of the listing area on native (#1420).
   const pageScrollRef = useRef<ScrollView>(null);
+  // Where the member is on the list: its search, tab and filters, its page, the month
+  // sheet and the cashback help. The phone guide gives way to the desktop list at the
+  // desktop line, so the place is kept here, where a rotation, a resize or a fold
+  // across the line and back does not reset it.
+  const listView = useWalletListView();
   const router = useRouter();
   /**
    * Return the member to wherever they came from.
@@ -340,6 +352,7 @@ export function CustomerWalletScreen() {
           paidOnlyFrom={paidOnlyFrom}
           stillOwedTHB={stillOwedTHB}
           rows={accountDataSource === "fixtures" ? guideWalletSampleRows(new Date()) : txRows}
+          viewState={listView}
         />
       </AccountPageShell>
     );
@@ -374,7 +387,9 @@ export function CustomerWalletScreen() {
               )
             : null
         }
+        helpOpen={listView.view.helpOpen}
         liveMetrics={liveMetrics}
+        onToggleHelp={() => listView.setView((current) => ({ ...current, helpOpen: !current.helpOpen }))}
         showWithdrawAction={isDesktop}
       />
       <PayoutDetailCorrectionPanel
@@ -389,7 +404,7 @@ export function CustomerWalletScreen() {
         from={paidOnlyFrom}
         testID="wallet-paid-only-notice"
       />
-      <WalletTransactions pageScrollRef={pageScrollRef} rows={txRows} />
+      <WalletTransactions pageScrollRef={pageScrollRef} rows={txRows} viewState={listView} />
       {/* Owner placement 2026-08-15. Directly under the transaction list on purpose:
           a member who came looking for cashback that is not there has just finished
           scanning that list, and this is the page where they notice it is missing. */}
@@ -548,19 +563,29 @@ function WalletTxIdentifierSlots({
 export function WalletTransactions({
   pageScrollRef,
   rows: allRows,
+  viewState,
 }: {
   /** The shell's page ScrollView — the native scroll-to-top target (#1420). */
   pageScrollRef?: RefObject<ScrollView | null>;
   rows: readonly WalletTxRow[];
+  /**
+   * The list's place, kept by the screen (useWalletListView). The screen changes this
+   * list's frame at the desktop line, so a list that kept it itself would start over
+   * after a rotation or a resize across it. Left out, the list keeps its own.
+   */
+  viewState?: WalletListViewState;
 }) {
   const styles = useThemedStyles(createWalletScreenStyles);
   const tc = useCopy();
   const listAnchorRef = useRef<View>(null);
-  const [activeTab, setActiveTab] = useState<WalletTransactionTabId>("all");
-  const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState<"all" | WalletTxStatus>("all");
-  const [dateDays, setDateDays] = useState<number>(0);
-  const [page, setPage] = useState(1);
+  const ownViewState = useWalletListView();
+  const { view, setView } = viewState ?? ownViewState;
+  const { dateDays, page, query: search, status: statusFilter, tab: activeTab } = view;
+  const setActiveTab = (tab: WalletTransactionTabId) => setView((current) => ({ ...current, tab }));
+  const setSearch = (query: string) => setView((current) => ({ ...current, query }));
+  const setStatusFilter = (status: "all" | WalletTxStatus) => setView((current) => ({ ...current, status }));
+  const setDateDays = (days: number) => setView((current) => ({ ...current, dateDays: days }));
+  const setPage = (next: number) => setView((current) => ({ ...current, page: next }));
 
   // UX-02 — date window is calendar time in the reporting timezone, anchored
   // on the clock (never on the newest row, which would recenter stale
@@ -569,7 +594,7 @@ export function WalletTransactions({
 
   // Tab → kind, plus the Search / Status / Date Range filters (web parity: substring + status + day window).
   const rows = allRows.filter((row) => {
-    if (activeTab === "earning" && row.kind !== "earn") return false;
+    if (activeTab === "earn" && row.kind !== "earn") return false;
     if (activeTab === "withdraw" && row.kind !== "withdraw") return false;
     if (statusFilter !== "all" && row.status !== statusFilter) return false;
     if (!isTxInDateWindow(row.ts, dateDays, nowMs)) return false;
@@ -869,20 +894,24 @@ const cashbackHelpLines = [
 function WalletCashbackSummary({
   compact,
   currencyConvertNotice,
+  helpOpen,
   liveMetrics,
+  onToggleHelp,
   showWithdrawAction,
 }: {
   compact: boolean;
   /** #2625 — pending foreign-currency earn explanation; null hides the banner. */
   currencyConvertNotice: string | null;
+  /** The help lines, open or shut; the screen keeps this across the desktop line. */
+  helpOpen: boolean;
   liveMetrics: WalletMetricView[] | null;
+  onToggleHelp: () => void;
   showWithdrawAction: boolean;
 }) {
   const styles = useThemedStyles(createWalletScreenStyles);
   const { colors } = useTheme();
   const tc = useCopy();
   const amountsHidden = useAmountsHidden();
-  const [helpOpen, setHelpOpen] = useState(false);
   const [metricRowWidth, setMetricRowWidth] = useState<number | null>(null);
   const myCashbackLinked = useMyCashbackAccountLinked();
   const allMetrics = liveMetrics ?? webWalletCashbackSummary.metrics;
@@ -958,7 +987,7 @@ function WalletCashbackSummary({
           accessibilityLabel={tc("Explain total, withdrawable, and withdrawn cashback")}
           accessibilityRole="button"
           hitSlop={8}
-          onPress={() => setHelpOpen((isOpen) => !isOpen)}
+          onPress={onToggleHelp}
           pressScale={0.96}
           style={styles.cashbackHelpButton}
         >
