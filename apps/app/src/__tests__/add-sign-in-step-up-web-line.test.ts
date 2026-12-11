@@ -199,7 +199,7 @@ describe("#3670 s3c-1b Part 2 — web LINE support rule and origin check", () =>
     }
   });
 
-  it("translates both new Part 2 overlay lines into Thai and Vietnamese", () => {
+  it("translates all Part 2 and Part 3 overlay lines into Thai and Vietnamese", () => {
     expect(translateCopy("Opening LINE", "th")).toBe("กำลังเปิด LINE");
     expect(translateCopy("Opening LINE", "vi")).toBe("Đang mở LINE");
     expect(translateCopy(STEP_UP_ELSEWHERE_COPY.line, "th")).toBe(
@@ -208,5 +208,17 @@ describe("#3670 s3c-1b Part 2 — web LINE support rule and origin check", () =>
     expect(translateCopy(STEP_UP_ELSEWHERE_COPY.line, "vi")).toBe(
       "Mở GoGoCash bằng Safari hoặc Chrome để xác nhận bằng LINE.",
     );
+    expect(translateCopy("This confirmation expired. Start again.", "th")).toBe(
+      "การยืนยันนี้หมดอายุแล้ว กรุณาเริ่มต้นใหม่",
+    );
+    expect(translateCopy("This confirmation expired. Start again.", "vi")).toBe(
+      "Xác nhận này đã hết hạn. Hãy bắt đầu lại.",
+    );
+    expect(
+      translateCopy("Confirmed with LINE. Add your number now.", "th"),
+    ).toBe("ยืนยันด้วย LINE แล้ว เพิ่มเบอร์โทรของคุณได้เลย");
+    expect(
+      translateCopy("Confirmed with LINE. Add your number now.", "vi"),
+    ).toBe("Đã xác nhận bằng LINE. Hãy thêm số điện thoại của bạn ngay.");
   });
 });

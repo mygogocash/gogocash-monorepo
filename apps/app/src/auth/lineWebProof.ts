@@ -32,6 +32,13 @@ export const LINE_PROOF_MARKER_MAX_AGE_MS = 15 * 60_000;
 export const LINE_PROOF_HELD_MAX_MS = 9.5 * 60_000;
 
 /**
+ * #3670 s3c-1b Part 3: an SMS on the add-phone gate goes out only in the first
+ * 3 minutes after the proof arrives, leaving at least 6.5 minutes for SMS
+ * delivery, OTP entry and the link call before the 9.5-minute held proof drops.
+ */
+export const LINE_PROOF_SMS_WINDOW_MS = 3 * 60_000;
+
+/**
  * The adds web LINE can confirm. The email adds are left out (their forms hold
  * typed input), and so is the withdraw wallet (its code is founder-locked).
  */
@@ -344,6 +351,67 @@ export function getHeldLineProof(key: LineHeldProofKey): string | null {
   return held.proof;
 }
 
+// Non-secret in-memory flag set when the server returns ADD_PHONE_PROOF_REQUIRED
+// (or a post-spend 500) so /profile/verify-phone forces the entry gate even if
+// the local session snapshot appeared to hold a phone number.
+let phoneAddLineGate: { expired: boolean; ownerScope: string } | null = null;
+
+/**
+ * True only when a held proof for `key` exists AND is still inside the 3-minute
+ * SMS send window on both the monotonic clock and device date. Does not drop a
+ * proof between 3m and 9.5m (an already-sent SMS can still finish linking);
+ * drops the proof once either clock passes 9.5m.
+ */
+export function isHeldLineProofFreshForSms(key: LineHeldProofKey): boolean {
+  const held = heldProof;
+  if (!held) {
+    return false;
+  }
+  const monoAge = clocks.mono() - held.receivedMono;
+  const dateAge = clocks.date() - held.receivedDate;
+  if (monoAge >= LINE_PROOF_HELD_MAX_MS || dateAge >= LINE_PROOF_HELD_MAX_MS) {
+    heldProof = null;
+    return false;
+  }
+  if (
+    held.key.purpose !== key.purpose ||
+    held.key.addId !== key.addId ||
+    held.key.ownerScope !== key.ownerScope
+  ) {
+    return false;
+  }
+  return monoAge < LINE_PROOF_SMS_WINDOW_MS && dateAge < LINE_PROOF_SMS_WINDOW_MS;
+}
+
+export function requestPhoneAddLineGate(
+  ownerScope: string,
+  options?: { expired?: boolean },
+): void {
+  const normalized = ownerScope.trim();
+  if (!normalized || normalized.length > MAX_OWNER_SCOPE_LENGTH) {
+    return;
+  }
+  phoneAddLineGate = {
+    expired: options?.expired === true,
+    ownerScope: normalized,
+  };
+}
+
+export function peekPhoneAddLineGate(
+  ownerScope: string,
+): { expired: boolean } | null {
+  const current = phoneAddLineGate;
+  if (!current || current.ownerScope !== ownerScope.trim()) {
+    return null;
+  }
+  return { expired: current.expired };
+}
+
+export function clearPhoneAddLineGate(): void {
+  phoneAddLineGate = null;
+}
+
 export function dropHeldLineProof(): void {
   heldProof = null;
+  phoneAddLineGate = null;
 }

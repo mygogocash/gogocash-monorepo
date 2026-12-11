@@ -191,7 +191,9 @@ describe('a read that cannot even be built (#6402 Part 7)', () => {
     };
     const timeline = new MemberActivityService(
       activityOn(store),
-      {} as never,
+      {
+        activityEventsForMember: async () => ({ rows: [], total: 0 }),
+      } as never,
       {} as never,
       messages,
       users as never,

@@ -27,6 +27,21 @@ export const ACTIVITY_TYPES: readonly {
   { label: "Invites", types: ["invite_joined", "invite_reward"] },
   { label: "Wallet changes", types: ["wallet_credit", "wallet_debit"] },
   { label: "Points", types: ["points_earned", "points_removed"] },
+  {
+    label: "GoGoPass",
+    types: [
+      "gogopass_initial",
+      "gogopass_renewal",
+      "gogopass_product_change",
+      "gogopass_cancel",
+      "gogopass_uncancel",
+      "gogopass_billing_issue",
+      "gogopass_expiration",
+      "gogopass_refund",
+      "gogopass_refund_reversed",
+      "gogopass_transfer",
+    ],
+  },
 ];
 
 const PERIOD_DAYS: Readonly<Record<string, number | null>> = {

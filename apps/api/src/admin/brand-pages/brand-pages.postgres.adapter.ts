@@ -27,6 +27,7 @@ import {
   type BrandInfoPatch,
   type BrandPageRow,
   BrandPagesPort,
+  type MainLinkEntry,
   type MainLinksChange,
   type ProgramInUseSnapshot,
   type ProgramOrderEntry,
@@ -82,6 +83,8 @@ const DATE_OFFER_KEYS = new Set([
   'updatedAt',
 ]);
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/;
+const ISO_OFFSET_DATE_RE =
+  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
 
 function absentKeysOf(extra: unknown): Set<string> {
   if (!extra || typeof extra !== 'object') return new Set();
@@ -187,6 +190,44 @@ function serializeEntryForJsonb(entry: unknown): unknown {
     return out;
   }
   return entry;
+}
+
+function serializeMainLinkForJsonb(
+  entry: MainLinkEntry,
+): Record<string, unknown> {
+  return serializeEntryForJsonb({
+    ...entry,
+    offer_id: requireObjectIdHex(entry.offer_id, 'offer_id'),
+  }) as Record<string, unknown>;
+}
+
+function hydrateMainLinkRow(entry: unknown): unknown {
+  const hydrated = hydrateEntryDates(entry);
+  if (
+    hydrated !== null &&
+    typeof hydrated === 'object' &&
+    !Array.isArray(hydrated)
+  ) {
+    const obj = hydrated as Record<string, unknown>;
+    const normalizeOfferId =
+      typeof obj.offer_id === 'string' &&
+      /^[0-9a-fA-F]{24}$/.test(obj.offer_id) &&
+      obj.offer_id !== obj.offer_id.toLowerCase();
+    const normalizeSetAt =
+      typeof obj.set_at === 'string' &&
+      ISO_OFFSET_DATE_RE.test(obj.set_at) &&
+      Number.isFinite(Date.parse(obj.set_at));
+    if (normalizeOfferId || normalizeSetAt) {
+      return {
+        ...obj,
+        ...(normalizeOfferId
+          ? { offer_id: (obj.offer_id as string).toLowerCase() }
+          : {}),
+        ...(normalizeSetAt ? { set_at: new Date(obj.set_at as string) } : {}),
+      };
+    }
+  }
+  return hydrated;
 }
 
 function assignField(
@@ -403,7 +444,7 @@ function mapBrandRow(raw: Record<string, unknown>): BrandPageRow {
       Array.isArray(raw.main_links)
         ? raw.main_links.map((entry, idx) =>
             applyEntryKeyOrder(
-              hydrateEntryDates(entry),
+              hydrateMainLinkRow(entry),
               Array.isArray(extra?.__main_links_key_order)
                 ? extra.__main_links_key_order[idx]
                 : undefined,
@@ -531,15 +572,42 @@ function mapFeeRateRow(raw: Record<string, unknown>): Record<string, unknown> {
   return out;
 }
 
-function sameEntryDate(raw: unknown, expected: Date): boolean {
-  if (raw instanceof Date) return raw.getTime() === expected.getTime();
-  if (typeof raw === 'string') {
-    const parsed = new Date(raw);
-    return (
-      !Number.isNaN(parsed.getTime()) && parsed.getTime() === expected.getTime()
-    );
+function entryDateMs(raw: unknown): number | null {
+  if (raw instanceof Date) {
+    const ms = raw.getTime();
+    return Number.isFinite(ms) ? ms : null;
   }
-  return false;
+  if (typeof raw === 'string' && ISO_OFFSET_DATE_RE.test(raw)) {
+    const ms = Date.parse(raw);
+    return Number.isFinite(ms) ? ms : null;
+  }
+  return null;
+}
+
+function sameEntryDate(raw: unknown, expected: Date | string): boolean {
+  const a = entryDateMs(raw);
+  const b = entryDateMs(expected);
+  return a !== null && b !== null && a === b;
+}
+
+function sameStoredMainLink(raw: unknown, expected: MainLinkEntry): boolean {
+  if (raw === null || typeof raw !== 'object') return false;
+  const e = raw as Record<string, unknown>;
+  if (e.country !== expected.country) return false;
+  if (
+    typeof e.offer_id !== 'string' ||
+    e.offer_id.toLowerCase() !== expected.offer_id.toLowerCase()
+  ) {
+    return false;
+  }
+  const setByOk =
+    expected.set_by === undefined || expected.set_by === null
+      ? e.set_by === undefined || e.set_by === null
+      : e.set_by === expected.set_by;
+  if (!setByOk) return false;
+  return expected.set_at === undefined || expected.set_at === null
+    ? e.set_at === undefined || e.set_at === null
+    : sameEntryDate(e.set_at, expected.set_at);
 }
 
 function offerColsSql() {
@@ -1144,12 +1212,27 @@ export class PostgresBrandPagesAdapter extends BrandPagesPort {
         ? row.program_orders
         : [];
 
-      const hasLinkInCountry = existingLinks.some(
+      const replacing = guard.replacing ?? [];
+      const allowedBrandWide = guard.allowedBrandWide ?? [];
+      const countryLinks = existingLinks.filter(
         (entry) =>
           entry !== null &&
           typeof entry === 'object' &&
           (entry as Record<string, unknown>).country === pick.country,
       );
+      const countryGuardOk =
+        replacing.length === 0
+          ? countryLinks.length === 0
+          : replacing.every((expected) =>
+              countryLinks.some((actual) =>
+                sameStoredMainLink(actual, expected),
+              ),
+            ) &&
+            countryLinks.every((actual) =>
+              replacing.some((expected) =>
+                sameStoredMainLink(actual, expected),
+              ),
+            );
       const hasOrderInCountry = existingOrders.some(
         (entry) =>
           entry !== null &&
@@ -1162,10 +1245,13 @@ export class PostgresBrandPagesAdapter extends BrandPagesPort {
         return (
           e.country === guard.brandWide &&
           typeof e.offer_id === 'string' &&
-          guardOffers.has(e.offer_id.toLowerCase())
+          guardOffers.has(e.offer_id.toLowerCase()) &&
+          !allowedBrandWide.some((allowed) =>
+            sameStoredMainLink(entry, allowed),
+          )
         );
       });
-      if (hasLinkInCountry || hasOrderInCountry || hasBrandWideConflict) {
+      if (!countryGuardOk || hasOrderInCountry || hasBrandWideConflict) {
         return false;
       }
 
@@ -1176,7 +1262,7 @@ export class PostgresBrandPagesAdapter extends BrandPagesPort {
             typeof entry !== 'object' ||
             (entry as Record<string, unknown>).country !== pick.country,
         ),
-        serializeEntryForJsonb(pick),
+        serializeMainLinkForJsonb(pick),
       ];
       const now = new Date();
       await exec.execute(pgSql`
@@ -1192,14 +1278,19 @@ export class PostgresBrandPagesAdapter extends BrandPagesPort {
     });
   }
 
-  async takeBackSystemPick(brandId: string, pick: SystemPick): Promise<void> {
+  async takeBackSystemPick(
+    brandId: string,
+    pick: SystemPick,
+    restore?: readonly MainLinkEntry[],
+  ): Promise<void> {
     const idHex = requireObjectIdHex(brandId, 'brandId');
     await this.runBrandWriteTx(async (exec) => {
       const row = await exec.queryOne<{
         main_links: unknown;
+        program_orders: unknown;
         extra: Record<string, unknown> | null;
       }>(pgSql`
-        SELECT main_links, extra
+        SELECT main_links, program_orders, extra
         FROM ${this.brandsTable}
         WHERE id = ${idHex}
         FOR UPDATE
@@ -1213,18 +1304,37 @@ export class PostgresBrandPagesAdapter extends BrandPagesPort {
             applyEntryKeyOrder(entry, linkKeys[idx]),
           )
         : [];
-      const pickOfferHex = pick.offer_id.toLowerCase();
-      const nextLinks = existingLinks.filter((entry) => {
-        if (entry === null || typeof entry !== 'object') return true;
-        const e = entry as Record<string, unknown>;
-        const matches =
-          e.country === pick.country &&
-          typeof e.offer_id === 'string' &&
-          e.offer_id.toLowerCase() === pickOfferHex &&
-          e.set_by === pick.set_by &&
-          sameEntryDate(e.set_at, pick.set_at);
-        return !matches;
-      });
+      const existingOrders = Array.isArray(row.program_orders)
+        ? row.program_orders
+        : [];
+      const hasRestore = (restore?.length ?? 0) > 0;
+      if (hasRestore) {
+        const hasPick = existingLinks.some((entry) =>
+          sameStoredMainLink(entry, pick),
+        );
+        const hasOtherCountryPick = existingLinks.some(
+          (entry) =>
+            entry !== null &&
+            typeof entry === 'object' &&
+            (entry as Record<string, unknown>).country === pick.country &&
+            !sameStoredMainLink(entry, pick),
+        );
+        const hasOrderInCountry = existingOrders.some(
+          (entry) =>
+            entry !== null &&
+            typeof entry === 'object' &&
+            (entry as Record<string, unknown>).country === pick.country,
+        );
+        if (!hasPick || hasOtherCountryPick || hasOrderInCountry) {
+          return;
+        }
+      }
+      const filtered = existingLinks.filter(
+        (entry) => !sameStoredMainLink(entry, pick),
+      );
+      const nextLinks = hasRestore
+        ? [...filtered, ...restore!.map(serializeMainLinkForJsonb)]
+        : filtered;
       const now = new Date();
       await exec.execute(pgSql`
         UPDATE ${this.brandsTable}

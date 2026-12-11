@@ -33,6 +33,7 @@ import {
 import {
   dropHeldLineProof,
   getHeldLineProof,
+  isHeldLineProofFreshForSms,
   isLineWebProofPurpose,
   LINE_PROOF_DEFAULT_RETURN_PATH,
 } from "@mobile/auth/lineWebProof";
@@ -360,6 +361,14 @@ export function useAddSignInStepUp(): {
               }
               const held = getHeldLineProof(key);
               if (held) {
+                if (
+                  purpose === "phone_add" &&
+                  !isHeldLineProofFreshForSms(key)
+                ) {
+                  dropHeldLineProof();
+                  setOpen({ key: requestKey, kind: "proof", request });
+                  return;
+                }
                 const pendingResolve = resolveRef.current;
                 resolveRef.current = null;
                 pendingResolve?.(held);

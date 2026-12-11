@@ -282,4 +282,86 @@ describe('MainLinkAutoPickCron (#3883)', () => {
     );
     await expect(cron.run()).resolves.toBeUndefined();
   });
+
+  it('given Option A replacements and new skip reasons > then report records previous_offer_id, replaced_reason, already_best, within_close_call and logs replacement arrow', async () => {
+    const logSpy = jest.spyOn(
+      (cron as unknown as { logger: { log: (m: string) => void } }).logger,
+      'log',
+    );
+    port.multiLinkAutoPickCandidates.mockResolvedValueOnce([
+      ...CANDIDATES.map((row) => ({
+        ...row,
+        _id: String(row._id),
+        brand_id: String(row.brand_id),
+      })),
+      {
+        _id: String(new Types.ObjectId()),
+        brand_id: String(SHOPEE),
+        source: 'involve',
+        offer_name: 'Shopee SG - App',
+        countries_iso: ['SG'],
+        ...LIVE,
+      },
+    ]);
+    brandPages.autoPickMainLinks.mockImplementation(
+      async (brandId: string, countries: string[]) =>
+        brandId === String(SHOPEE)
+          ? countries.map((country) =>
+              country === 'TH'
+                ? {
+                    country: 'TH',
+                    offer_id: 'new-pick',
+                    reason: 'highest_rate',
+                    replaced: {
+                      offer_id: 'old-pick',
+                      name: 'Shopee TH - Old',
+                      by: 'system',
+                      reason: 'better_link',
+                    },
+                    skipped: null,
+                    applied: true,
+                  }
+                : {
+                    country: 'SG',
+                    offer_id: null,
+                    reason: null,
+                    candidate: null,
+                    replaced: null,
+                    skipped: 'already_best',
+                    applied: false,
+                  },
+            )
+          : [
+              {
+                country: 'TH',
+                offer_id: null,
+                reason: null,
+                candidate: null,
+                replaced: null,
+                skipped: 'within_close_call',
+                applied: false,
+              },
+            ],
+    );
+
+    const report = await cron.pickAll('apply', NOW);
+
+    expect(report.picked).toEqual([
+      {
+        brand_id: String(SHOPEE),
+        country: 'TH',
+        offer_id: 'new-pick',
+        reason: 'highest_rate',
+        previous_offer_id: 'old-pick',
+        replaced_reason: 'better_link',
+      },
+    ]);
+    expect(report.skipped).toEqual({
+      already_best: 1,
+      within_close_call: 1,
+    });
+    expect(logSpy).toHaveBeenCalledWith(
+      `Main link auto-pick (apply) picked: ${String(SHOPEE)}:TH:old-pick->new-pick(better_link)`,
+    );
+  });
 });

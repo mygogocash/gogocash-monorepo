@@ -54,9 +54,11 @@ YAML `description`. Prefer loading **one** matching skill, not the whole set.
 | `gogocash-ship-pr` | `commit+pr`, `if ci pass merge it`, cleanup; every PR opens as a Draft and is marked ready only right before the merge, on a branch that contains `origin/main`; done means verify-gogocash proof attached |
 | `gogocash-solve-issue` | Solve a ticket end to end, status comment, batch ticket updates; attach verify proof before ready-for-review |
 | `gogocash-card-delivery` | Many Project 17 cards in parallel: live check, claim, Draft PR, fresh review, fix rounds, merge on PASS plus a green gate, close-out, recovery; bundled scripts |
+| `gogocash-swarm` | Hand-run (`/gogocash-swarm`): at most 3 workers over slices of one job, or racing on one brief, at one pinned commit; read-only workers are Explore agents and each writer gets its own checkout; one report in which every result names its commit and method; opens no PR |
 | `gogocash-prod-ops-handoff` | Production reads and guarded writes that the founder runs |
 | `gogocash-catalog-ops` | Bulk catalog Offers and tracking links via the catalog-ops CLI |
 | `gogocash-founder-decisions` | Before asking the founder or acting on his behalf: what is already decided, what is always his, how to recommend and frame a Decision Brief, how to read his short replies |
+| `gogocash-design-review` | Hand-run (`/gogocash-design-review`): read-only reviewers check a Plan before its build (the full review for a Large ticket, one reviewer for a Standard one), a doc someone must act on, or a design or plan doc against the code |
 
 ## Do not duplicate
 

@@ -14,8 +14,8 @@ import {
   type MemberActivitySource,
 } from './member-activity.port';
 import {
-  MEMBER_ACTIVITY_TYPES,
-  type MemberActivityType,
+  MEMBER_ACTIVITY_CORE_TYPES,
+  type MemberActivityCoreType,
 } from './member-activity.types';
 import type {
   MemberMessagesPageQuery,
@@ -189,7 +189,7 @@ const BASE: Record<MemberActivitySource, (n: number) => Row> = {
 };
 
 /** What each type needs beyond its record's base row to be wanted. */
-const WANTED: Record<MemberActivityType, Row> = {
+const WANTED: Record<MemberActivityCoreType, Row> = {
   withdrawal_requested: {},
   withdrawal_approved: {},
   withdrawal_paid: {},
@@ -207,7 +207,7 @@ const WANTED: Record<MemberActivityType, Row> = {
 };
 
 /** The text fields a type's search reads, when it has any. */
-const TEXT_FIELD: Partial<Record<MemberActivityType, string>> = {
+const TEXT_FIELD: Partial<Record<MemberActivityCoreType, string>> = {
   cashback_tracked: 'offer_name',
   cashback_approved: 'offer_name',
   wallet_credit: 'reason',
@@ -216,7 +216,7 @@ const TEXT_FIELD: Partial<Record<MemberActivityType, string>> = {
 
 /** A row of `type` wanted for the member, dated `at`, with `over` on top. */
 function eventRow(
-  type: MemberActivityType,
+  type: MemberActivityCoreType,
   n: number,
   at: Date | string,
   over: Row = {},
@@ -231,19 +231,19 @@ function eventRow(
 }
 
 /** The same row, but another member's. */
-const otherMembers = (type: MemberActivityType): Row =>
+const otherMembers = (type: MemberActivityCoreType): Row =>
   MEMBER_ACTIVITY_EVENT_READS[type].source === 'friend'
     ? { referred_by: OTHER_HEX }
     : { user_id: OTHER };
 
 /** The keys a read returns for a stored row of `type`. */
-function keysOf(type: MemberActivityType, stored: Row): string[] {
+function keysOf(type: MemberActivityCoreType, stored: Row): string[] {
   const fields = FIELDS[MEMBER_ACTIVITY_EVENT_READS[type].source];
   return ['_id', ...Object.keys(stored).filter((key) => fields.includes(key))];
 }
 
 const ask = (
-  type: MemberActivityType,
+  type: MemberActivityCoreType,
   over: Partial<MemberActivityEventQuery> = {},
 ): MemberActivityEventQuery => ({
   type,
@@ -300,7 +300,7 @@ export function describeMemberActivityPortContract(
   describe(`MemberActivityPort and MemberMessagesPort contract: ${name}`, () => {
     const harness = harnessOf();
     const timeline = () => harness.activity();
-    const store = (type: MemberActivityType, ...rows: Row[]) =>
+    const store = (type: MemberActivityCoreType, ...rows: Row[]) =>
       harness.store(KIND_OF[MEMBER_ACTIVITY_EVENT_READS[type].source], ...rows);
     const read = async (
       query: MemberActivityEventQuery,
@@ -370,7 +370,7 @@ export function describeMemberActivityPortContract(
       });
     });
 
-    describe.each(MEMBER_ACTIVITY_TYPES)(
+    describe.each(MEMBER_ACTIVITY_CORE_TYPES)(
       'eventRows and countEvents: %s',
       (type) => {
         const { timeField } = MEMBER_ACTIVITY_EVENT_READS[type];
@@ -494,7 +494,7 @@ export function describeMemberActivityPortContract(
     );
 
     describe('what each type keeps of its record', () => {
-      const DECOYS: Array<[MemberActivityType, string, Row]> = [
+      const DECOYS: Array<[MemberActivityCoreType, string, Row]> = [
         [
           'withdrawal_rejected',
           'a withdrawal that is not rejected',
@@ -583,7 +583,7 @@ export function describeMemberActivityPortContract(
         expect(total).toBe(1);
       });
 
-      const BRANCHES: Array<[MemberActivityType, string, Row]> = [
+      const BRANCHES: Array<[MemberActivityCoreType, string, Row]> = [
         ...(
           [
             'cashback_tracked',
@@ -591,7 +591,7 @@ export function describeMemberActivityPortContract(
             'reward',
             'invite_reward',
           ] as const
-        ).flatMap((type): Array<[MemberActivityType, string, Row]> => [
+        ).flatMap((type): Array<[MemberActivityCoreType, string, Row]> => [
           [type, 'the member link alone', {}],
           [
             type,

@@ -46,7 +46,7 @@
 
 {"file":"apps/api/src/admin/brand-match/brand-match.mongo.adapter.ts","countedUses":[{"kind":"pattern-match","enclosing":"read","count":1}]}
 
-{"file":"apps/api/src/admin/brand-pages/brand-pages.mongo.adapter.ts","countedUses":[{"kind":"array-match","enclosing":"MongoBrandPagesAdapter.moveProgramInUseSnapshot","count":1},{"kind":"array-match","enclosing":"MongoBrandPagesAdapter.saveSystemPick","count":1},{"kind":"find-and-update","enclosing":"MongoBrandPagesAdapter.writeBrandSlug","count":1}]}
+{"file":"apps/api/src/admin/brand-pages/brand-pages.mongo.adapter.ts","countedUses":[{"kind":"array-match","enclosing":"MongoBrandPagesAdapter.moveProgramInUseSnapshot","count":1},{"kind":"array-match","enclosing":"MongoBrandPagesAdapter.saveSystemPick","count":3},{"kind":"array-match","enclosing":"MongoBrandPagesAdapter.takeBackSystemPick","count":2},{"kind":"find-and-update","enclosing":"MongoBrandPagesAdapter.writeBrandSlug","count":1}]}
 
 {"file":"apps/api/src/admin/category-order/category-order.mongo.adapter.ts","countedUses":[{"kind":"bulk-write","enclosing":"MongoCategoryOrderAdapter.setPositions","count":1}]}
 
@@ -265,6 +265,8 @@
 {"file":"apps/api/src/customer-billing/customer-entitlement.mongo.adapter.ts","countedUses":[{"kind":"array-match","enclosing":"MongoCustomerEntitlementAdapter.countIncompatibleQuests","count":1},{"kind":"find-and-update","enclosing":"MongoCustomerEntitlementAdapter.activatePermit","count":1},{"kind":"find-and-update","enclosing":"MongoCustomerEntitlementAdapter.activateStartedPurchase","count":1},{"kind":"find-and-update","enclosing":"MongoCustomerEntitlementAdapter.claimAppUserId","count":1},{"kind":"find-and-update","enclosing":"MongoCustomerEntitlementAdapter.expireMembership","count":1},{"kind":"find-and-update","enclosing":"MongoCustomerEntitlementAdapter.projectMembershipBadge","count":1},{"kind":"find-and-update","enclosing":"MongoCustomerEntitlementAdapter.recordInactiveLook","count":1},{"kind":"find-and-update","enclosing":"MongoCustomerEntitlementAdapter.releaseAfterInactiveLooks","count":1},{"kind":"find-and-update","enclosing":"MongoCustomerEntitlementAdapter.releaseReservation","count":1},{"kind":"find-and-update","enclosing":"MongoCustomerEntitlementAdapter.reserveSlot","count":1},{"kind":"find-and-update","enclosing":"MongoCustomerEntitlementAdapter.startPurchase","count":1},{"kind":"find-and-update","enclosing":"MongoCustomerEntitlementAdapter.writePurchasedMembership","count":1},{"kind":"increment","enclosing":"MongoCustomerEntitlementAdapter.recordInactiveLook","count":1},{"kind":"upsert","enclosing":"MongoCustomerEntitlementAdapter.reserveSlot","count":2},{"kind":"upsert","enclosing":"MongoCustomerEntitlementAdapter.writePurchasedMembership","count":1}]}
 
 {"file":"apps/api/src/customer-billing/gogopass-billing-ledger.mongo.adapter.ts","rawDriverCalls":[{"enclosing":"MongoGoGoPassBillingLedgerAdapter.listLedgerIndexes","ordinal":1,"via":"indexes","target":""}]}
+
+{"file":"apps/api/src/customer-billing/gogopass-billing-member-data.mongo.adapter.ts","countedUses":[{"kind":"pattern-match","enclosing":"memberActivityFilter","count":6}]}
 
 {"file":"apps/api/src/customer-billing/gogopass-index-readiness.mongo.adapter.ts","rawDriverCalls":[{"enclosing":"MongoGoGoPassIndexReadinessAdapter.listIndexes","ordinal":1,"via":"collection()","target":"collectionName"}]}
 
@@ -651,8 +653,6 @@
 {"file":"apps/api/src/user/referral-reconcile.mongo.adapter.ts","rawDriverCalls":[{"enclosing":"MongoReferralReconcileAdapter.friendState","ordinal":1,"via":"collection()","target":"'affiliate_mint_reservations'"},{"enclosing":"MongoReferralReconcileAdapter.friendState","ordinal":2,"via":"collection()","target":"'conversions'"}],"countedUses":[{"kind":"distinct","enclosing":"MongoReferralReconcileAdapter.distinctConvertedUserIds","count":1},{"kind":"upsert","enclosing":"MongoReferralReconcileAdapter.upsertQuestOutboxRepaired","count":2}]}
 
 {"file":"apps/api/src/user/referral-reconcile.ts","countedUses":[{"kind":"upsert","enclosing":"reconcileReferralAttribution","count":2}]}
-
-{"file":"apps/api/src/user/referral-visit-conversion.ts","countedUses":[{"kind":"increment","enclosing":"convertReferralVisitToMember","count":1},{"kind":"upsert","enclosing":"convertReferralVisitToMember","count":1}]}
 
 {"file":"apps/api/src/user/referral-visit-converted-index.migration.ts","rawDriverCalls":[{"enclosing":"migrateReferralVisitConvertedIndex","ordinal":1,"via":"collection()","target":"REFERRAL_VISITS_COLLECTION"}]}
 

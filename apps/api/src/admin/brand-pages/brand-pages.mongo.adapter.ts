@@ -69,6 +69,16 @@ function storedMainLink(entry: MainLinkEntry): Record<string, unknown> {
   return { ...entry, offer_id: oid(entry.offer_id) };
 }
 
+/** Exact match filter for one `main_links` entry (`null` matches absent or null). */
+function mainLinkEntryFilter(entry: MainLinkEntry): Record<string, unknown> {
+  return {
+    country: entry.country,
+    offer_id: oid(entry.offer_id),
+    set_by: entry.set_by ?? null,
+    set_at: entry.set_at ?? null,
+  };
+}
+
 /** A saved order as it is stored: its ids ObjectIds; every other field, and the key order, as given. */
 function storedOrder(entry: ProgramOrderEntry): Record<string, unknown> {
   const stored: Record<string, unknown> = { ...entry };
@@ -368,24 +378,48 @@ export class MongoBrandPagesAdapter extends BrandPagesPort {
     guard: SystemPickGuard,
   ): Promise<boolean> {
     const { country } = pick;
-    const result = await this.brandModel.updateOne(
-      {
+    const replacing = guard.replacing ?? [];
+    const allowedBrandWide = guard.allowedBrandWide ?? [];
+    const brandWideElemMatch: Record<string, unknown> = {
+      country: guard.brandWide,
+      offer_id: { $in: guard.offerIds.map(oid) },
+      ...(allowedBrandWide.length
+        ? { $nor: allowedBrandWide.map(mainLinkEntryFilter) }
+        : {}),
+    };
+    const norClauses: Array<Record<string, unknown>> = [
+      { main_links: { $elemMatch: brandWideElemMatch } },
+    ];
+    let filter: Record<string, unknown>;
+    if (replacing.length) {
+      norClauses.push({
+        main_links: {
+          $elemMatch: {
+            country,
+            $nor: replacing.map(mainLinkEntryFilter),
+          },
+        },
+      });
+      filter = {
+        _id: oid(brandId),
+        'program_orders.country': { $ne: country },
+        $and: replacing.map((entry) => ({
+          main_links: { $elemMatch: mainLinkEntryFilter(entry) },
+        })),
+        $nor: norClauses,
+      };
+    } else {
+      filter = {
         _id: oid(brandId),
         // Nobody chose for the country since it was read: no pick of its
         // own, no saved order, no brand-wide pick of a link that works here.
         'main_links.country': { $ne: country },
         'program_orders.country': { $ne: country },
-        $nor: [
-          {
-            main_links: {
-              $elemMatch: {
-                country: guard.brandWide,
-                offer_id: { $in: guard.offerIds.map(oid) },
-              },
-            },
-          },
-        ],
-      },
+        $nor: norClauses,
+      };
+    }
+    const result = await this.brandModel.updateOne(
+      filter,
       [
         {
           $set: {
@@ -403,33 +437,63 @@ export class MongoBrandPagesAdapter extends BrandPagesPort {
     return Number(result?.modifiedCount) > 0;
   }
 
-  async takeBackSystemPick(brandId: string, pick: SystemPick): Promise<void> {
+  async takeBackSystemPick(
+    brandId: string,
+    pick: SystemPick,
+    restore?: readonly MainLinkEntry[],
+  ): Promise<void> {
     const entry = storedMainLink(pick);
     const same = (field: keyof SystemPick) => ({
       $eq: [`$$this.${field}`, { $literal: entry[field] }],
     });
+    const withoutPick = {
+      $filter: {
+        input: { $ifNull: ['$main_links', []] },
+        cond: {
+          $not: [
+            {
+              $and: [
+                same('country'),
+                same('offer_id'),
+                same('set_by'),
+                same('set_at'),
+              ],
+            },
+          ],
+        },
+      },
+    };
+    const hasRestore = (restore?.length ?? 0) > 0;
+    const pickFilter = mainLinkEntryFilter(pick);
     await this.brandModel.updateOne(
-      { _id: oid(brandId) },
+      hasRestore
+        ? {
+            _id: oid(brandId),
+            'program_orders.country': { $ne: pick.country },
+            main_links: { $elemMatch: pickFilter },
+            $nor: [
+              {
+                main_links: {
+                  $elemMatch: {
+                    country: pick.country,
+                    $nor: [pickFilter],
+                  },
+                },
+              },
+            ],
+          }
+        : { _id: oid(brandId) },
       [
         {
           $set: {
-            main_links: {
-              $filter: {
-                input: { $ifNull: ['$main_links', []] },
-                cond: {
-                  $not: [
-                    {
-                      $and: [
-                        same('country'),
-                        same('offer_id'),
-                        same('set_by'),
-                        same('set_at'),
-                      ],
-                    },
+            main_links: hasRestore
+              ? {
+                  $concatArrays: [
+                    withoutPick,
+                    { $literal: restore!.map(storedMainLink) },
                   ],
-                },
-              },
-            },
+                }
+              : withoutPick,
           },
         },
       ],
