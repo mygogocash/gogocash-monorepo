@@ -6,6 +6,13 @@ import { cleanup, render, screen } from "@testing-library/react";
 import { Component, type ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+const h = vi.hoisted(() => ({ search: "" }));
+
+vi.mock("next/navigation", () => ({
+  usePathname: () => "/withdraw/user-1",
+  useSearchParams: () => new URLSearchParams(h.search),
+}));
+
 /**
  * The route is a Server Component: a static import of MemberRoute put the
  * whole redesigned member tree on the classic member page's first load with
@@ -30,8 +37,38 @@ function staticImports(source: string): string[] {
   ].map((match) => match[1]);
 }
 
+/** What Turbopack throws for a chunk that will not load. */
+function chunkLoadError(): Error {
+  const error = new Error(
+    "Failed to load chunk /_next/static/chunks/abc123.js from module 42",
+  );
+  error.name = "ChunkLoadError";
+  return error;
+}
+
+/** Stands in for whatever sits above the page and catches what it throws. */
+class Outer extends Component<
+  { children: ReactNode; caught: unknown[] },
+  { up: boolean }
+> {
+  state = { up: false };
+  static getDerivedStateFromError() {
+    return { up: true };
+  }
+  componentDidCatch(error: unknown) {
+    this.props.caught.push(error);
+  }
+  render() {
+    return this.state.up ? <p>outer error page</p> : this.props.children;
+  }
+}
+
+const FAILED_LINE =
+  /Could not load the member page\. Reload to try again, or open the classic page\./;
+
 afterEach(() => {
   cleanup();
+  h.search = "";
   vi.doUnmock("./MemberRoute");
   vi.resetModules();
 });
@@ -48,7 +85,11 @@ describe("Member page: its own chunk (#8970)", () => {
     // Without "use client" the dynamic() call runs on the server side, and a
     // build kept the tree on the first load (559.9 KB, 11 Dec 2026).
     expect(lazy.startsWith('"use client";\n')).toBe(true);
-    expect(staticImports(lazy)).toEqual(["next/dynamic", "react"]);
+    expect(staticImports(lazy)).toEqual([
+      "next/dynamic",
+      "next/navigation",
+      "react",
+    ]);
     expect(lazy).toMatch(/dynamic\(\s*\(\) => import\("\.\/MemberRoute"\)/);
   });
 
@@ -61,7 +102,31 @@ describe("Member page: its own chunk (#8970)", () => {
     );
   });
 
-  it("given a chunk that fails to load > says so, with a reload", async () => {
+  it("given ?classic=1 > draws the classic page at once and never asks for the redesign's chunk, even one that cannot load", async () => {
+    // #8972 review: the classic page must not wait on the redesign's chunk,
+    // nor be lost with it.
+    h.search = "classic=1&from=users";
+    const asked = vi.fn();
+    vi.doMock("./MemberRoute", () => {
+      asked();
+      return {
+        get default(): never {
+          throw new TypeError("Failed to fetch dynamically imported module");
+        },
+      };
+    });
+    const { default: Lazy } = await import("./MemberRouteLazy");
+    render(<Lazy legacy={<p>Old member page</p>} merge />);
+    expect(screen.getByText("Old member page")).toBeTruthy();
+    // Give a load that was asked for the time to settle before looking.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(asked).not.toHaveBeenCalled();
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByText("Old member page")).toBeTruthy();
+  });
+
+  it("given a chunk that fails to load > says so, with a reload and the classic page", async () => {
     // A factory that throws is wrapped in vitest's own words, so the
     // browser's error is thrown where the loader reads the page instead.
     vi.doMock("./MemberRoute", () => ({
@@ -74,16 +139,75 @@ describe("Member page: its own chunk (#8970)", () => {
     try {
       render(<Lazy legacy={<p>Old member page</p>} />);
       const alert = await screen.findByRole("alert");
-      expect(alert.textContent).toMatch(
-        /Could not load the member page\. Reload to try again\./,
-      );
+      expect(alert.textContent).toMatch(FAILED_LINE);
       expect(screen.getByRole("button", { name: "Reload" })).toBeTruthy();
+      expect(
+        screen.getByRole("link", { name: "Open the classic page" }),
+      ).toBeTruthy();
     } finally {
       quiet.mockRestore();
     }
   });
 
-  it("given a part that throws inside the boundary (the app's lazy load) > the same words", async () => {
+  it("given the page's chunk fails once rendering (the app's lazy load throws to the boundary) > the default export says so, with a reload", async () => {
+    // The app router's `next/dynamic` throws a failed chunk to the nearest
+    // boundary instead of handing it to `loading`: only the default export's
+    // `<ChunkFailure>` can catch it (#8972 review round 1, as #7483 round 3).
+    vi.doMock("./MemberRoute", () => ({
+      default: function Broken(): never {
+        throw chunkLoadError();
+      },
+    }));
+    const { default: Lazy } = await import("./MemberRouteLazy");
+    const caught: unknown[] = [];
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      render(
+        <Outer caught={caught}>
+          <Lazy legacy={<p>Old member page</p>} />
+        </Outer>,
+      );
+      const alert = await screen.findByRole("alert");
+      expect(alert.textContent).toMatch(FAILED_LINE);
+      expect(screen.getByRole("button", { name: "Reload" })).toBeTruthy();
+      expect(screen.queryByText("outer error page")).toBeNull();
+      expect(caught).toEqual([]);
+    } finally {
+      quiet.mockRestore();
+    }
+  });
+
+  it("given the page crashes for any other reason > the default export throws it on, never the chunk line", async () => {
+    const crash = new TypeError(
+      "Cannot read properties of undefined (reading 'x')",
+    );
+    vi.doMock("./MemberRoute", () => ({
+      default: function Broken(): never {
+        throw crash;
+      },
+    }));
+    const { default: Lazy } = await import("./MemberRouteLazy");
+    const caught: unknown[] = [];
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      render(
+        <Outer caught={caught}>
+          <Lazy legacy={<p>Old member page</p>} />
+        </Outer>,
+      );
+      expect(await screen.findByText("outer error page")).toBeTruthy();
+      expect(caught).toContain(crash);
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(document.body.textContent).not.toMatch(/Could not load/);
+    } finally {
+      quiet.mockRestore();
+    }
+  });
+
+  it("given a part that throws a chunk error inside the boundary > the same words, and the classic page at the same address", async () => {
+    // The link keeps every parameter: the classic page reads `from` for its
+    // breadcrumbs and `section=scoring` to scroll to the score.
+    h.search = "from=users&section=scoring";
     const { ChunkFailure } = await import("./MemberRouteLazy");
     function Broken(): never {
       throw new Error("Loading chunk 123 failed");
@@ -95,43 +219,34 @@ describe("Member page: its own chunk (#8970)", () => {
           <Broken />
         </ChunkFailure>,
       );
-      expect(screen.getByRole("alert").textContent).toMatch(
-        /Could not load the member page\. Reload to try again\./,
-      );
+      expect(screen.getByRole("alert").textContent).toMatch(FAILED_LINE);
+      expect(
+        screen
+          .getByRole("link", { name: "Open the classic page" })
+          .getAttribute("href"),
+      ).toBe("/withdraw/user-1?from=users&section=scoring&classic=1");
     } finally {
       quiet.mockRestore();
     }
   });
 
-  it("given a crash in the page that is not a chunk > thrown on to the route's error boundary", async () => {
+  it("given a crash in a part that is not a chunk > thrown on to the boundary above", async () => {
     const { ChunkFailure } = await import("./MemberRouteLazy");
     const crash = new TypeError("Cannot read properties of undefined");
     function Broken(): never {
       throw crash;
     }
     const caught: unknown[] = [];
-    class Outer extends Component<{ children: ReactNode }, { up: boolean }> {
-      state = { up: false };
-      static getDerivedStateFromError() {
-        return { up: true };
-      }
-      componentDidCatch(error: unknown) {
-        caught.push(error);
-      }
-      render() {
-        return this.state.up ? <p>route error page</p> : this.props.children;
-      }
-    }
     const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
       render(
-        <Outer>
+        <Outer caught={caught}>
           <ChunkFailure>
             <Broken />
           </ChunkFailure>
         </Outer>,
       );
-      expect(screen.getByText("route error page")).toBeTruthy();
+      expect(screen.getByText("outer error page")).toBeTruthy();
       expect(screen.queryByRole("alert")).toBeNull();
       expect(caught).toContain(crash);
     } finally {
@@ -154,9 +269,7 @@ describe("Member page: its own chunk (#8970)", () => {
       const crash = new TypeError("Cannot read properties of undefined");
       expect(() => loading({ error: crash })).toThrow(crash);
       render(<>{loading({ error: new Error("Loading chunk 4 failed.") })}</>);
-      expect(screen.getByRole("alert").textContent).toMatch(
-        /Could not load the member page\./,
-      );
+      expect(screen.getByRole("alert").textContent).toMatch(FAILED_LINE);
     } finally {
       vi.doUnmock("next/dynamic");
     }
@@ -168,6 +281,7 @@ describe("Member page: its own chunk (#8970)", () => {
     named.name = "ChunkLoadError";
     for (const error of [
       named,
+      chunkLoadError(),
       new Error("Loading chunk 12 failed."),
       new Error("Loading CSS chunk 7 failed."),
       new TypeError("Failed to fetch dynamically imported module: /x.js"),
@@ -188,7 +302,7 @@ describe("Member page: its own chunk (#8970)", () => {
     }
   });
 
-  it("given the chunk loads > draws the page with the classic page and the merge switch passed on", async () => {
+  it("given the chunk loads > draws the page with the classic page and the merge switch passed on, on and off", async () => {
     vi.doMock("./MemberRoute", () => ({
       default: ({ legacy, merge }: { legacy: ReactNode; merge?: boolean }) => (
         <section>
@@ -203,5 +317,18 @@ describe("Member page: its own chunk (#8970)", () => {
       await screen.findByRole("heading", { name: "Member page, merge on" }),
     ).toBeTruthy();
     expect(screen.getByText("Old member page")).toBeTruthy();
+    cleanup();
+
+    // A lane with member on and merge off must not offer the merge item.
+    render(<Lazy legacy={<p>Old member page</p>} merge={false} />);
+    expect(
+      await screen.findByRole("heading", { name: "Member page, merge off" }),
+    ).toBeTruthy();
+    cleanup();
+
+    render(<Lazy legacy={<p>Old member page</p>} />);
+    expect(
+      await screen.findByRole("heading", { name: "Member page, merge off" }),
+    ).toBeTruthy();
   });
 });
