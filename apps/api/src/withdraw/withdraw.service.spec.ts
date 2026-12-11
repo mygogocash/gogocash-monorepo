@@ -5870,6 +5870,44 @@ describe('WithdrawService', () => {
       },
     );
 
+    it('#3113 Call 4: createBankTransfer > given accountClosure when a conversion is approved between the two locked balance reads (200 -> 500) > throws 409 ACCOUNT_CLOSURE_BALANCE_CHANGED and writes nothing', async () => {
+      arrangeBankTransfer();
+      // The warm-up before the lock passes `warmInto` and its answer is
+      // dropped. The first locked read still equals the 200 THB plan; the
+      // approval lands before the second locked read, the one the filing
+      // uses, which sees 500 THB. Filing 200 would leave 300 THB in a
+      // closing account.
+      let lockedReads = 0;
+      jest
+        .spyOn(mocks.service, 'checkWithdraw')
+        .mockImplementation(async (_id, _access, fx) => {
+          if ((fx as { warmInto?: unknown } | undefined)?.warmInto) {
+            return { netAmount: 15, netAmountTHB: 200 } as never;
+          }
+          lockedReads += 1;
+          return {
+            netAmount: 15,
+            netAmountTHB: lockedReads === 1 ? 200 : 500,
+          } as never;
+        });
+
+      await expect(
+        mocks.service.createBankTransfer(
+          { ...closureDto, amount_net: 200, amount_total: 200 } as never,
+          VALID_USER_ID,
+          'account-closure:v1:2',
+          { accountClosure: true },
+        ),
+      ).rejects.toMatchObject({
+        status: 409,
+        response: expect.objectContaining({
+          code: 'ACCOUNT_CLOSURE_BALANCE_CHANGED',
+        }),
+      });
+      expect(lockedReads).toBe(2);
+      expect(mocks.withdrawModel.create).not.toHaveBeenCalled();
+    });
+
     it('#3113 Call 4: createBankTransfer > given accountClosure same-key replay after balance later changed > replays without throwing ACCOUNT_CLOSURE_BALANCE_CHANGED', async () => {
       arrangeBankTransfer();
       mocks.withdrawModel.findOne.mockReturnValue(

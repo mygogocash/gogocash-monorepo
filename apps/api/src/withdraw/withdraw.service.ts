@@ -5759,21 +5759,32 @@ export class WithdrawService {
 
         let balance: Awaited<ReturnType<WithdrawService['checkWithdraw']>>;
         if (options.accountClosure) {
-          // Check full closure balance before the upper-bound refusal so both
-          // upward and downward pre-lock shifts trigger a clean single re-plan.
-          balance = await this.checkWithdraw(id, HQ_ACCESS, lockedFx);
-          const fullClosureAmount = closurePayoutAmountThb(
-            balance.netAmountTHB,
+          // A closure files the whole balance, so each locked balance read
+          // must equal the plan. The first read answers a balance that moved
+          // since planning, up or down, with the retryable 409 before the
+          // upper-bound refusal below can. The second read is the one the
+          // filing uses: a conversion approved between the two reads (that
+          // path does not take the member lock) raises the same 409, so the
+          // caller re-plans instead of filing the old amount and leaving the
+          // rise in a closing account.
+          const assertWholeBalance = (read: { netAmountTHB?: unknown }) => {
+            if (closurePayoutAmountThb(read.netAmountTHB) !== amountNet) {
+              throw new ConflictException({
+                statusCode: 409,
+                code: ACCOUNT_CLOSURE_BALANCE_CHANGED,
+                message:
+                  'Available balance changed before the account-closure payout could be filed.',
+              });
+            }
+          };
+          assertWholeBalance(await this.checkWithdraw(id, HQ_ACCESS, lockedFx));
+          balance = await this.assertWithinBalance(
+            id,
+            amountNet,
+            currency,
+            lockedFx,
           );
-          if (fullClosureAmount !== amountNet) {
-            throw new ConflictException({
-              statusCode: 409,
-              code: ACCOUNT_CLOSURE_BALANCE_CHANGED,
-              message:
-                'Available balance changed before the account-closure payout could be filed.',
-            });
-          }
-          await this.assertWithinBalance(id, amountNet, currency, lockedFx);
+          assertWholeBalance(balance);
         } else {
           await this.assertWithinBalance(id, amountNet, currency, lockedFx);
           balance = await this.checkWithdraw(id, HQ_ACCESS, lockedFx);

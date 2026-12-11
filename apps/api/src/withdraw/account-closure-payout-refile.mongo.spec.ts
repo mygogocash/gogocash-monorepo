@@ -720,5 +720,85 @@ describeLocalMongo(
         account_closure_payout: true,
       });
     });
+
+    it('a conversion approved between the two locked balance reads refuses 409 ACCOUNT_CLOSURE_BALANCE_CHANGED with no row, and fileForDeletion then files the full 500 THB', async () => {
+      const memberId = await seedPayableMember(200);
+      const realCheckRace = withdrawService.checkWithdraw.bind(withdrawService);
+      let lockedReads = 0;
+      const raceSpy = jest
+        .spyOn(withdrawService, 'checkWithdraw')
+        .mockImplementation(async (id, access, fx) => {
+          const answer = await realCheckRace(id, access, fx);
+          // The FX warm-up before the lock passes `warmInto`; only the reads
+          // under the member lock count here.
+          if ((fx as { warmInto?: unknown } | undefined)?.warmInto) {
+            return answer;
+          }
+          lockedReads += 1;
+          if (lockedReads === 1) {
+            // The first locked read saw 200 THB, equal to the plan. A 300 THB
+            // conversion is approved before the second locked read: the
+            // approval path does not take the member lock.
+            await conversionModel.collection.insertOne({
+              _id: new Types.ObjectId(),
+              conversion_id: Date.now() * 100 + 997,
+              offer_id: 1,
+              offer_name: 'shopee',
+              merchant_id: 1,
+              user_id: memberId,
+              aff_sub1: `user_id:${memberId.toHexString()}`,
+              conversion_status: 'approved',
+              currency: 'THB',
+              payout: 300,
+              sale_amount: 3000,
+              locked_cashback: 300,
+              datetime_conversion: new Date('2026-10-02T00:00:00.000Z'),
+            });
+          }
+          return answer;
+        });
+
+      try {
+        await expect(
+          withdrawService.createBankTransfer(
+            dtoFor(200) as never,
+            memberId.toHexString(),
+            ACCOUNT_CLOSURE_PAYOUT_IDEMPOTENCY_KEY,
+            { accountClosure: true },
+          ),
+        ).rejects.toMatchObject({
+          status: 409,
+          response: expect.objectContaining({
+            code: ACCOUNT_CLOSURE_BALANCE_CHANGED,
+          }),
+        });
+        expect(lockedReads).toBe(2);
+      } finally {
+        raceSpy.mockRestore();
+      }
+      expect(
+        await withdrawModel.collection.countDocuments({ user_id: memberId }),
+      ).toBe(0);
+
+      const outcome = await closureService.fileForDeletion(
+        memberId.toHexString(),
+      );
+      expect(outcome).toMatchObject({
+        kind: 'filed',
+        amount: 500,
+        currency: 'THB',
+        replayed: false,
+      });
+      const rows = await withdrawModel.collection
+        .find({ user_id: memberId })
+        .toArray();
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({
+        idempotency_key: ACCOUNT_CLOSURE_PAYOUT_IDEMPOTENCY_KEY,
+        amount_net: 500,
+        withdraw_fee_final: 0,
+        account_closure_payout: true,
+      });
+    });
   },
 );
