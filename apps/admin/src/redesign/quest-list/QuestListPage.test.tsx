@@ -510,6 +510,7 @@ describe("Quest list keeps its view in the address (#5707 S13)", () => {
     expect(within(table).getByText("Quest number 25")).toBeInTheDocument();
     expect(screen.queryByText(/Loading quest list/i)).not.toBeInTheDocument();
     await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+    expect(api.fetchAdminQuests).toHaveBeenCalledTimes(1);
     expect(address()).toBe("/quest?page=2");
     expect(
       within(screen.getByRole("table", { name: "Quests" })).getByText(
