@@ -10,6 +10,8 @@ import { Test } from '@nestjs/testing';
 import { Types } from 'mongoose';
 
 import { PdpaModule } from 'src/pdpa/pdpa.module';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 import { SpendBankConnection } from 'src/spend-data/schemas/spend-bank-connection.schema';
 import { SpendCategory } from 'src/spend-data/schemas/spend-category.schema';
 import { SpendImportJob } from 'src/spend-data/schemas/spend-import-job.schema';
@@ -22,6 +24,7 @@ import {
   SPEND_DATA_ERASURE_PORT_PROVIDER,
 } from './spend-data-erasure.mongo.adapter';
 import { SpendDataErasurePort } from './spend-data-erasure.port';
+import { PostgresSpendDataErasureAdapter } from './spend-data-erasure.postgres.adapter';
 import { SpendDataErasureService } from './spend-data-erasure.service';
 import { UserModule } from './user.module';
 
@@ -85,14 +88,44 @@ describe('GoGoSpend data wiring after the module removal (#6834)', () => {
       SpendBankConnection.name,
     ];
 
-    it('UserModule provides the port, on its MongoDB adapter, beside the service', () => {
+    it('UserModule provides the port via DATA_STORE factory, beside the service', async () => {
       const providers = metadata(MODULE_METADATA.PROVIDERS, UserModule);
       expect(providers).toContain(SPEND_DATA_ERASURE_PORT_PROVIDER);
       expect(providers).toContain(SpendDataErasureService);
-      expect(SPEND_DATA_ERASURE_PORT_PROVIDER).toStrictEqual({
-        provide: SpendDataErasurePort,
-        useClass: MongoSpendDataErasureAdapter,
-      });
+      expect(SPEND_DATA_ERASURE_PORT_PROVIDER.provide).toBe(
+        SpendDataErasurePort,
+      );
+
+      const savedDataStore = process.env.DATA_STORE;
+      const savedPostgresUrl = process.env.POSTGRES_URL;
+      try {
+        process.env.DATA_STORE = 'postgres';
+        process.env.POSTGRES_URL =
+          'postgresql://user:pass@localhost:5432/db?sslmode=require';
+        const pgModule = await Test.createTestingModule({
+          providers: [
+            SPEND_DATA_ERASURE_PORT_PROVIDER,
+            { provide: POSTGRES_POOL, useValue: { query: jest.fn() } },
+          ],
+        }).compile();
+        expect(pgModule.get(SpendDataErasurePort)).toBeInstanceOf(
+          PostgresSpendDataErasureAdapter,
+        );
+
+        await expect(
+          Test.createTestingModule({
+            providers: [
+              SPEND_DATA_ERASURE_PORT_PROVIDER,
+              { provide: POSTGRES_POOL, useValue: null },
+            ],
+          }).compile(),
+        ).rejects.toThrow(POSTGRES_POOL_MISSING_MESSAGE);
+      } finally {
+        if (savedDataStore === undefined) delete process.env.DATA_STORE;
+        else process.env.DATA_STORE = savedDataStore;
+        if (savedPostgresUrl === undefined) delete process.env.POSTGRES_URL;
+        else process.env.POSTGRES_URL = savedPostgresUrl;
+      }
     });
 
     it('the service takes the port first, as a required argument, and no model', () => {

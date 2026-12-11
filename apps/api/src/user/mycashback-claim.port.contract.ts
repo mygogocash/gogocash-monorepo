@@ -49,6 +49,15 @@ export interface MyCashbackClaimContractHarness {
   brokenPort(): MyCashbackClaimPort;
   /** True only for the broken store's own failure, never for another error. */
   isStoreDownError(error: unknown): boolean;
+  /**
+   * Optional Postgres capability flags (`0045_user_identity_and_erasure_tables.sql`
+   * declares `expires_at`, `attempts`, `verified` NOT NULL, omits `__v`, and raises
+   * SQLSTATE `23505` on unique violations).
+   */
+  supportsNullExpiresAt?: boolean;
+  supportsMissingAttemptsVerified?: boolean;
+  supportsVersionField?: boolean;
+  duplicateKeyErrorMatch?: Record<string, unknown>;
 }
 
 /**
@@ -149,6 +158,14 @@ export function describeMyCashbackClaimPortContract(
 ): void {
   describe(`MyCashbackClaimPort contract: ${name}`, () => {
     let h: MyCashbackClaimContractHarness;
+    const withVersion = (row: Row, version: number): Row =>
+      (h.supportsVersionField ?? true) ? { ...row, __v: version } : row;
+    const maybeWithoutVersion = (row: Row): Row => {
+      if (h.supportsVersionField ?? true) return row;
+      const out = { ...row };
+      delete out.__v;
+      return out;
+    };
 
     beforeAll(() => {
       // Only the clock: the driver's own timers keep running.
@@ -419,22 +436,28 @@ export function describeMyCashbackClaimPortContract(
         await h.port().storeEmailCode(memberHex(1), ADDRESS, fresh);
         const stored = await h.storedCodes();
         expect(stored).toHaveLength(4);
-        expect(stored.slice(0, 3)).toStrictEqual(rows.map(asStored));
-        expect(stored[3]).toStrictEqual({
-          _id: stored[3]._id,
-          userId: h.idOf(memberHex(1)),
-          channel: 'email',
-          target: ADDRESS,
-          ...fresh,
-          attempts: 0,
-          verified: false,
-          linkedMyCashbackIds: [],
-          conflictedMyCashbackIds: [],
-          verifiedAt: null,
-          createdAt: CONTRACT_NOW,
-          updatedAt: CONTRACT_NOW,
-          __v: 0,
-        });
+        expect(stored.slice(0, 3)).toStrictEqual(
+          rows.map(asStored).map(maybeWithoutVersion),
+        );
+        expect(stored[3]).toStrictEqual(
+          withVersion(
+            {
+              _id: stored[3]._id,
+              userId: h.idOf(memberHex(1)),
+              channel: 'email',
+              target: ADDRESS,
+              ...fresh,
+              attempts: 0,
+              verified: false,
+              linkedMyCashbackIds: [],
+              conflictedMyCashbackIds: [],
+              verifiedAt: null,
+              createdAt: CONTRACT_NOW,
+              updatedAt: CONTRACT_NOW,
+            },
+            0,
+          ),
+        );
       });
 
       it("replaces the member's email code for the address: hash, expiry, attempts back to 0, not verified, every other field kept", async () => {
@@ -454,7 +477,7 @@ export function describeMyCashbackClaimPortContract(
         ];
         await storeCodes(rows);
         await h.port().storeEmailCode(memberHex(1), ADDRESS, fresh);
-        const expected = rows.map(asStored);
+        const expected = rows.map(asStored).map(maybeWithoutVersion);
         expected[2] = {
           ...expected[2],
           ...fresh,
@@ -480,8 +503,12 @@ export function describeMyCashbackClaimPortContract(
           h.port().storeEmailCode(memberHex(1), ADDRESS, fresh),
         );
         expect(error).not.toBe(ANSWERED);
-        expect(error).toMatchObject({ code: 11000 });
-        expect(await h.storedCodes()).toStrictEqual(rows.map(asStored));
+        expect(error).toMatchObject(
+          h.duplicateKeyErrorMatch ?? { code: 11000 },
+        );
+        expect(await h.storedCodes()).toStrictEqual(
+          rows.map(asStored).map(maybeWithoutVersion),
+        );
       });
 
       it('rejects when the store is down', async () => {
@@ -507,7 +534,7 @@ export function describeMyCashbackClaimPortContract(
         await h
           .port()
           .giveUpEmailCode(memberHex(1), ADDRESS, 'synthetic-hash-given');
-        const expected = rows.map(asStored);
+        const expected = rows.map(asStored).map(maybeWithoutVersion);
         expected.splice(3, 1);
         expect(await h.storedCodes()).toStrictEqual(expected);
       });
@@ -518,7 +545,9 @@ export function describeMyCashbackClaimPortContract(
         await h
           .port()
           .giveUpEmailCode(memberHex(1), ADDRESS, 'synthetic-hash-given');
-        expect(await h.storedCodes()).toStrictEqual(rows.map(asStored));
+        expect(await h.storedCodes()).toStrictEqual(
+          rows.map(asStored).map(maybeWithoutVersion),
+        );
       });
 
       it('rejects when the store is down', async () => {
@@ -554,6 +583,7 @@ export function describeMyCashbackClaimPortContract(
       });
 
       it("answers the store's defaults for the state a stored code lacks", async () => {
+        if (!(h.supportsMissingAttemptsVerified ?? true)) return;
         await storeCodes([without(code(1), 'attempts', 'verified')]);
         expect(
           await h.port().findEmailCode(memberHex(1), ADDRESS),
@@ -589,7 +619,7 @@ export function describeMyCashbackClaimPortContract(
         ];
         await storeCodes(rows);
         await h.port().countWrongAttempt(await readCode());
-        const expected = rows.map(asStored);
+        const expected = rows.map(asStored).map(maybeWithoutVersion);
         expected[1] = { ...expected[1], attempts: 4, updatedAt: CONTRACT_NOW };
         expect(await h.storedCodes()).toStrictEqual(expected);
       });
@@ -607,7 +637,7 @@ export function describeMyCashbackClaimPortContract(
         await h.removeCode(codeHex(2));
         await storeCodes([code(2, { attempts: 5 })]);
         await h.port().countWrongAttempt(found);
-        const expected = rows.map(asStored);
+        const expected = rows.map(asStored).map(maybeWithoutVersion);
         expected[1] = { ...expected[1], attempts: 4, updatedAt: CONTRACT_NOW };
         expect(await h.storedCodes()).toStrictEqual(expected);
       });
@@ -619,16 +649,21 @@ export function describeMyCashbackClaimPortContract(
         await h.removeCode(codeHex(2));
         const error = await failureOf(() => h.port().countWrongAttempt(found));
         expect(error).not.toBe(ANSWERED);
-        expect(await h.storedCodes()).toStrictEqual([asStored(rows[0])]);
+        expect(await h.storedCodes()).toStrictEqual([
+          maybeWithoutVersion(asStored(rows[0])),
+        ]);
       });
 
       it("refuses a stored code the store's checks fail, and writes nothing", async () => {
+        if (!(h.supportsNullExpiresAt ?? true)) return;
         const rows = [without(code(1), 'expiresAt')];
         await storeCodes(rows);
         const found = await readCode();
         const error = await failureOf(() => h.port().countWrongAttempt(found));
         expect(error).not.toBe(ANSWERED);
-        expect(await h.storedCodes()).toStrictEqual(rows.map(asStored));
+        expect(await h.storedCodes()).toStrictEqual(
+          rows.map(asStored).map(maybeWithoutVersion),
+        );
       });
 
       it('rejects a code it did not read, and writes nothing', async () => {
@@ -639,7 +674,9 @@ export function describeMyCashbackClaimPortContract(
           h.port().countWrongAttempt(lookalike),
         );
         expect(error).not.toBe(ANSWERED);
-        expect(await h.storedCodes()).toStrictEqual(rows.map(asStored));
+        expect(await h.storedCodes()).toStrictEqual(
+          rows.map(asStored).map(maybeWithoutVersion),
+        );
       });
     });
 
@@ -658,17 +695,19 @@ export function describeMyCashbackClaimPortContract(
         await storeCodes(rows);
         const found = await readCode();
         await h.port().spendCode(found, spend);
-        const expected = rows.map(asStored);
-        expected[1] = {
-          ...expected[1],
-          verified: true,
-          otpHash: 'consumed',
-          verifiedAt: CONTRACT_NOW,
-          linkedMyCashbackIds: spend.linked.map((hex) => h.idOf(hex)),
-          conflictedMyCashbackIds: spend.conflicted.map((hex) => h.idOf(hex)),
-          updatedAt: CONTRACT_NOW,
-          __v: 1,
-        };
+        const expected = rows.map(asStored).map(maybeWithoutVersion);
+        expected[1] = withVersion(
+          {
+            ...expected[1],
+            verified: true,
+            otpHash: 'consumed',
+            verifiedAt: CONTRACT_NOW,
+            linkedMyCashbackIds: spend.linked.map((hex) => h.idOf(hex)),
+            conflictedMyCashbackIds: spend.conflicted.map((hex) => h.idOf(hex)),
+            updatedAt: CONTRACT_NOW,
+          },
+          1,
+        );
         expect(await h.storedCodes()).toStrictEqual(expected);
       });
 
@@ -683,7 +722,7 @@ export function describeMyCashbackClaimPortContract(
         });
         expect(await h.storedCodes()).toStrictEqual([
           {
-            ...asStored(rows[0]),
+            ...maybeWithoutVersion(asStored(rows[0])),
             verified: true,
             otpHash: 'consumed',
             verifiedAt: CONTRACT_NOW,
@@ -708,16 +747,18 @@ export function describeMyCashbackClaimPortContract(
           linked: [accountHex(1)],
           conflicted: [],
         });
-        const expected = rows.map(asStored);
-        expected[1] = {
-          ...expected[1],
-          verified: true,
-          otpHash: 'consumed',
-          verifiedAt: CONTRACT_NOW,
-          linkedMyCashbackIds: [h.idOf(accountHex(1))],
-          updatedAt: CONTRACT_NOW,
-          __v: 1,
-        };
+        const expected = rows.map(asStored).map(maybeWithoutVersion);
+        expected[1] = withVersion(
+          {
+            ...expected[1],
+            verified: true,
+            otpHash: 'consumed',
+            verifiedAt: CONTRACT_NOW,
+            linkedMyCashbackIds: [h.idOf(accountHex(1))],
+            updatedAt: CONTRACT_NOW,
+          },
+          1,
+        );
         expect(await h.storedCodes()).toStrictEqual(expected);
         const error = await failureOf(() =>
           h.port().spendCode(second, {
@@ -750,7 +791,7 @@ export function describeMyCashbackClaimPortContract(
         });
         expect(await h.storedCodes()).toStrictEqual([
           {
-            ...asStored(rows[0]),
+            ...maybeWithoutVersion(asStored(rows[0])),
             verified: true,
             otpHash: 'consumed',
             verifiedAt: minutesFromNow(1),
@@ -766,16 +807,21 @@ export function describeMyCashbackClaimPortContract(
         await h.removeCode(codeHex(2));
         const error = await failureOf(() => h.port().spendCode(found, spend));
         expect(error).not.toBe(ANSWERED);
-        expect(await h.storedCodes()).toStrictEqual([asStored(rows[0])]);
+        expect(await h.storedCodes()).toStrictEqual([
+          maybeWithoutVersion(asStored(rows[0])),
+        ]);
       });
 
       it("refuses a stored code the store's checks fail, and writes nothing", async () => {
+        if (!(h.supportsNullExpiresAt ?? true)) return;
         const rows = [without(code(1), 'expiresAt')];
         await storeCodes(rows);
         const found = await readCode();
         const error = await failureOf(() => h.port().spendCode(found, spend));
         expect(error).not.toBe(ANSWERED);
-        expect(await h.storedCodes()).toStrictEqual(rows.map(asStored));
+        expect(await h.storedCodes()).toStrictEqual(
+          rows.map(asStored).map(maybeWithoutVersion),
+        );
       });
 
       it('rejects a code it did not read, and writes nothing', async () => {
@@ -786,7 +832,9 @@ export function describeMyCashbackClaimPortContract(
           h.port().spendCode(lookalike, spend),
         );
         expect(error).not.toBe(ANSWERED);
-        expect(await h.storedCodes()).toStrictEqual(rows.map(asStored));
+        expect(await h.storedCodes()).toStrictEqual(
+          rows.map(asStored).map(maybeWithoutVersion),
+        );
       });
     });
   });

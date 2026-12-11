@@ -26,17 +26,14 @@
       "kind": "wrapper-caller",
       "file": "admin/money-operations/admin-money-operations.service.ts",
       "enclosing": "AdminMoneyOperationsService.adjudicateMyCashback",
-      "via": "inTransaction",
+      "via": "adjudicateMyCashbackLink",
       "ordinal": 1,
-      "models": [
-        "userModel"
-      ],
+      "models": [],
       "collections": [],
       "sessionPassedTo": [
-        "this.adminActivity.appendRequired",
-        "writeAdjudicatedLink"
+        "this.adminActivity.appendRequired"
       ],
-      "unresolved": false
+      "unresolved": true
     },
     {
       "kind": "wrapper-caller",
@@ -71,12 +68,12 @@
       "kind": "wrapper",
       "file": "admin/money-operations/admin-money-operations.service.ts",
       "enclosing": "AdminMoneyOperationsService.inTransaction",
-      "via": "withTransaction",
+      "via": "runInTransaction",
       "ordinal": 1,
       "models": [],
       "collections": [],
       "sessionPassedTo": [
-        "work"
+        "work (work passed in)"
       ],
       "unresolved": true
     }

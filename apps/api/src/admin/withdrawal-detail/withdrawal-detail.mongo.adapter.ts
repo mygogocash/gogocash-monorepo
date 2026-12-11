@@ -1,7 +1,11 @@
-import { Injectable } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { Injectable, type FactoryProvider } from '@nestjs/common';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
+import type { Pool } from 'pg';
 
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 import { Withdraw } from 'src/withdraw/schemas/withdraw.schema';
 import { liveCompanionMongoFilter } from 'src/withdraw/withdraw-dual-payout';
 import {
@@ -11,6 +15,7 @@ import {
   type WithdrawalCompanionRow,
   type WithdrawalDetailRow,
 } from './withdrawal-detail.port';
+import { PostgresWithdrawalDetailAdapter } from './withdrawal-detail.postgres.adapter';
 
 type Stored = Record<string, unknown>;
 
@@ -95,7 +100,28 @@ export class MongoWithdrawalDetailAdapter extends WithdrawalDetailPort {
   }
 }
 
-export const WITHDRAWAL_DETAIL_PORT_PROVIDER = {
-  provide: WithdrawalDetailPort,
-  useClass: MongoWithdrawalDetailAdapter,
-};
+export const WITHDRAWAL_DETAIL_PORT_PROVIDER: FactoryProvider<WithdrawalDetailPort> =
+  {
+    provide: WithdrawalDetailPort,
+    inject: [
+      { token: POSTGRES_POOL, optional: true },
+      { token: getModelToken(Withdraw.name), optional: true },
+    ],
+    useFactory: (
+      pool: Pool | null | undefined,
+      withdrawModel: Model<Withdraw> | undefined,
+    ): WithdrawalDetailPort => {
+      if (resolveDataStoreConfig(process.env).store === 'postgres') {
+        if (!pool) {
+          throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+        }
+        return new PostgresWithdrawalDetailAdapter(pool);
+      }
+      if (!withdrawModel) {
+        throw new Error(
+          'Withdraw model is missing for MongoDB withdrawal-detail port.',
+        );
+      }
+      return new MongoWithdrawalDetailAdapter(withdrawModel);
+    },
+  };

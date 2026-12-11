@@ -108,18 +108,32 @@ export function describeUserReadIngestCases(
         const row = await port().findLivenessById(oid(WANTED));
 
         expectPlainRow(row);
-        expect(keysOf(row as UserLivenessRow)).toEqual([
-          '_id',
-          'anonymized_at',
-          'deletion_requested_at',
-          'deletion_scheduled_for',
-          'disabled',
-          'merged_into_user_id',
-        ]);
+        const expectedKeys =
+          harness().supportsExplicitNullKeys === false
+            ? [
+                '_id',
+                'deletion_requested_at',
+                'deletion_scheduled_for',
+                'disabled',
+                'merged_into_user_id',
+              ]
+            : [
+                '_id',
+                'anonymized_at',
+                'deletion_requested_at',
+                'deletion_scheduled_for',
+                'disabled',
+                'merged_into_user_id',
+              ];
+        expect(keysOf(row as UserLivenessRow)).toEqual(expectedKeys);
         const live = row as UserLivenessRow;
         expect(hex(live._id)).toBe(WANTED);
         expect(live.disabled).toBe(false);
-        expect(live.anonymized_at).toBeNull();
+        if (harness().supportsExplicitNullKeys !== false) {
+          expect(live.anonymized_at).toBeNull();
+        } else {
+          expect(live.anonymized_at).toBeUndefined();
+        }
         expect(live.deletion_scheduled_for).toEqual(SCHEDULED);
         expect(live.deletion_requested_at).toEqual(REQUESTED);
         expect(live.merged_into_user_id).toBeInstanceOf(Types.ObjectId);
@@ -136,6 +150,7 @@ export function describeUserReadIngestCases(
       });
 
       it('answers a merge pointer that is not an id raw, as the text it is', async () => {
+        if (harness().supportsNonObjectIdMergePointers === false) return;
         await harness().store(
           wanted({ merged_into_user_id: 'closed-account' }),
         );
@@ -175,6 +190,7 @@ export function describeUserReadIngestCases(
       });
 
       it('answers a merge pointer that is not an id raw: a name, a blank and a number', async () => {
+        if (harness().supportsNonObjectIdMergePointers === false) return;
         for (const pointer of ['closed-account', '', 42]) {
           await harness().reset();
           await harness().store(wanted({ merged_into_user_id: pointer }));
@@ -229,8 +245,13 @@ export function describeUserReadIngestCases(
 
         const nulled = await port().findConversionOwnerMarketById(oid(OTHER));
         expectPlainRow(nulled);
-        expect(keysOf(nulled as UserMarketRow)).toEqual(['_id', 'market']);
-        expect((nulled as UserMarketRow).market).toBeNull();
+        if (harness().supportsExplicitNullKeys === false) {
+          expect(keysOf(nulled as UserMarketRow)).toEqual(['_id']);
+          expect((nulled as UserMarketRow).market).toBeUndefined();
+        } else {
+          expect(keysOf(nulled as UserMarketRow)).toEqual(['_id', 'market']);
+          expect((nulled as UserMarketRow).market).toBeNull();
+        }
       });
 
       it('answers null for a member who is not stored', async () => {

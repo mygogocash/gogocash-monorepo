@@ -7,6 +7,7 @@ import {
 } from '@gogocash/contracts';
 import { fakeRewardKeyStore } from 'src/test-support/reward-key-store';
 import { WalletsService } from './wallets.service';
+import { WALLETS_PORT_PROVIDER } from './wallets.mongo.adapter';
 import { walletAdjustmentEffectHash } from './wallet-adjustment-command';
 import {
   RewardKeyRefusal,
@@ -119,6 +120,7 @@ describe('WalletsService', () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         WalletsService,
+        WALLETS_PORT_PROVIDER,
         { provide: getModelToken(User.name), useValue: userModel },
         { provide: getModelToken(Conversion.name), useValue: conversionModel },
         { provide: getModelToken(Withdraw.name), useValue: withdrawModel },

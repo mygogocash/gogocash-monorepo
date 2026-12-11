@@ -1,7 +1,11 @@
-import { Injectable, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { Injectable, type FactoryProvider } from '@nestjs/common';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import type { Model, Types } from 'mongoose';
+import type { Pool } from 'pg';
 
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 import { SpendBankConnection } from 'src/spend-data/schemas/spend-bank-connection.schema';
 import { SpendCategory } from 'src/spend-data/schemas/spend-category.schema';
 import { SpendImportJob } from 'src/spend-data/schemas/spend-import-job.schema';
@@ -12,6 +16,7 @@ import {
   SpendDataErasurePort,
   type SpendSaltEdgeCustomerRef,
 } from './spend-data-erasure.port';
+import { PostgresSpendDataErasureAdapter } from './spend-data-erasure.postgres.adapter';
 
 /**
  * `SpendDataErasurePort` on MongoDB (#6404 Part 7), the only file that
@@ -78,8 +83,43 @@ export class MongoSpendDataErasureAdapter extends SpendDataErasurePort {
   }
 }
 
-/** The erasure port, on MongoDB, for UserModule's providers. */
-export const SPEND_DATA_ERASURE_PORT_PROVIDER: Provider = {
-  provide: SpendDataErasurePort,
-  useClass: MongoSpendDataErasureAdapter,
-};
+/** The erasure port for UserModule's providers. */
+export const SPEND_DATA_ERASURE_PORT_PROVIDER: FactoryProvider<SpendDataErasurePort> =
+  {
+    provide: SpendDataErasurePort,
+    inject: [
+      { token: POSTGRES_POOL, optional: true },
+      { token: getModelToken(SpendImportJob.name), optional: true },
+      { token: getModelToken(SpendWallet.name), optional: true },
+      { token: getModelToken(SpendCategory.name), optional: true },
+      { token: getModelToken(SpendTx.name), optional: true },
+      { token: getModelToken(SpendBankConnection.name), optional: true },
+    ],
+    useFactory: (
+      pool: Pool | null | undefined,
+      jobs: Model<SpendImportJob> | undefined,
+      wallets: Model<SpendWallet> | undefined,
+      categories: Model<SpendCategory> | undefined,
+      txs: Model<SpendTx> | undefined,
+      bankConnections: Model<SpendBankConnection> | undefined,
+    ): SpendDataErasurePort => {
+      if (resolveDataStoreConfig(process.env).store === 'postgres') {
+        if (!pool) {
+          throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+        }
+        return new PostgresSpendDataErasureAdapter(pool);
+      }
+      if (!jobs || !wallets || !categories || !txs || !bankConnections) {
+        throw new Error(
+          'Spend models are missing for MongoDB spend-data-erasure port.',
+        );
+      }
+      return new MongoSpendDataErasureAdapter(
+        jobs,
+        wallets,
+        categories,
+        txs,
+        bankConnections,
+      );
+    },
+  };

@@ -1,7 +1,11 @@
-import { Injectable, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { Injectable, Optional, type Provider } from '@nestjs/common';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import type { Model } from 'mongoose';
+import type { Pool } from 'pg';
 
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 import { Category } from 'src/offer/schemas/category.schema';
 
 import {
@@ -24,7 +28,9 @@ const CATEGORY_LIST_MAX_TIME_MS = 5_000;
 @Injectable()
 export class MongoBrandCategoryListAdapter extends BrandCategoryListPort {
   constructor(
-    @InjectModel(Category.name) private readonly categoryModel: Model<Category>,
+    @Optional()
+    @InjectModel(Category.name)
+    private readonly categoryModel: Model<Category>,
   ) {
     super();
   }
@@ -44,8 +50,27 @@ export class MongoBrandCategoryListAdapter extends BrandCategoryListPort {
   }
 }
 
-/** The brand category list port, on MongoDB, for BrandModule's providers. */
+/**
+ * The brand category list port provider, switching on `DATA_STORE` while
+ * keeping the Postgres adapter unloaded on MongoDB boots and failing closed when
+ * `POSTGRES_POOL` is missing on Postgres boots.
+ */
 export const BRAND_CATEGORY_LIST_PORT_PROVIDER: Provider = {
   provide: BrandCategoryListPort,
-  useClass: MongoBrandCategoryListAdapter,
+  useFactory: (
+    pool: Pool | null | undefined,
+    categoryModel: Model<Category>,
+  ): BrandCategoryListPort => {
+    if (resolveDataStoreConfig(process.env).store !== 'postgres') {
+      return new MongoBrandCategoryListAdapter(categoryModel);
+    }
+    if (!pool) throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+    const { PostgresBrandCategoryListAdapter } =
+      require('./brand-category-list.postgres.adapter') as typeof import('./brand-category-list.postgres.adapter');
+    return new PostgresBrandCategoryListAdapter(pool);
+  },
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(Category.name), optional: true },
+  ],
 };

@@ -8,6 +8,8 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
 
+import { safeMediaSrc } from "@/lib/securityPrimitives";
+
 import CategoryIcon, {
   CATEGORY_ICON_OPTIONS,
   type CategoryIconKey,
@@ -37,8 +39,7 @@ type CategoryIconPickerProps = {
  * (CodeQL js/xss-through-dom).
  */
 export function safeImageSrc(url: string | null | undefined): string | null {
-  if (!url) return null;
-  return /^(https?:\/\/|blob:|\/)/i.test(url.trim()) ? url : null;
+  return safeMediaSrc(url);
 }
 
 /**
@@ -131,6 +132,8 @@ export default function CategoryIconPicker({
     onCustomIconChange?.(null);
   };
 
+  const safePreviewSrc = safeMediaSrc(previewCustomSrc);
+
   return (
     <div className="space-y-3">
       {!labelledBy ? (
@@ -141,10 +144,10 @@ export default function CategoryIconPicker({
 
       <div className="flex items-center gap-3 rounded-xl border border-gray-200 bg-gray-50 px-3 py-2.5 dark:border-gray-800 dark:bg-white/[0.02]">
         <span className="text-brand-600 dark:text-brand-300 inline-flex h-10 w-10 items-center justify-center overflow-hidden rounded-full bg-white shadow-sm dark:bg-white/[0.03]">
-          {previewCustomSrc ? (
+          {safePreviewSrc ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img
-              src={previewCustomSrc}
+              src={safePreviewSrc}
               alt=""
               className="h-10 w-10 object-cover"
             />

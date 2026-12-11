@@ -8,7 +8,10 @@ import {
   ADMIN_V2_ROLE_PERMISSIONS_MESSAGE,
 } from '@gogocash/contracts';
 
-import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
+import {
+  MongoTransactionAdapter,
+  mongoSessionOf,
+} from 'src/data-access/transaction.mongo.adapter';
 
 import { AdminRoleService } from './admin-role.service';
 import { MongoAdminRolesAdapter } from './admin-roles.mongo.adapter';
@@ -46,7 +49,12 @@ describe('AdminRoleService', () => {
     endSession: jest.fn(async () => undefined),
   };
   const connection = { startSession: jest.fn(async () => session) };
-  const record = jest.fn(async (_role: unknown, _session: unknown) => {});
+  const recordedSessions: unknown[] = [];
+  const record = jest.fn(async (_role: unknown, tx: unknown) => {
+    if (tx && typeof tx === 'object' && 'kind' in tx) {
+      recordedSessions.push(mongoSessionOf(tx as never));
+    }
+  });
 
   const service = new AdminRoleService(
     new MongoAdminRolesAdapter(roleModel as never, userAdminModel as never),
@@ -64,7 +72,12 @@ describe('AdminRoleService', () => {
     aggregate.mockReset();
     selectLean.mockReset();
     record.mockReset();
-    record.mockResolvedValue(undefined);
+    recordedSessions.length = 0;
+    record.mockImplementation(async (_role: unknown, tx: unknown) => {
+      if (tx && typeof tx === 'object' && 'kind' in tx) {
+        recordedSessions.push(mongoSessionOf(tx as never));
+      }
+    });
     session.withTransaction.mockClear();
     session.endSession.mockClear();
     connection.startSession.mockClear();
@@ -221,8 +234,9 @@ describe('AdminRoleService', () => {
     // #5862 R-M2: the activity row goes in the same transaction.
     expect(record).toHaveBeenCalledWith(
       { id: 'ops_lead', label: 'Ops Lead', permissions: [permission] },
-      session,
+      expect.objectContaining({ kind: 'transaction-token' }),
     );
+    expect(recordedSessions).toEqual([session]);
     expect(session.endSession).toHaveBeenCalledTimes(1);
   });
 
@@ -398,8 +412,9 @@ describe('AdminRoleService', () => {
     );
     expect(record).toHaveBeenCalledWith(
       expect.objectContaining({ id: 'ops_lead', label: 'Ops Head' }),
-      session,
+      expect.objectContaining({ kind: 'transaction-token' }),
     );
+    expect(recordedSessions).toEqual([session]);
   });
 
   it('remove > refuses while holders remain', async () => {
@@ -452,8 +467,9 @@ describe('AdminRoleService', () => {
         label: 'Ops Lead',
         permissions: [ADMIN_V2_CUSTOM_ROLE_PERMISSIONS[0]],
       },
-      session,
+      expect.objectContaining({ kind: 'transaction-token' }),
     );
+    expect(recordedSessions).toEqual([session]);
   });
 
   it('existsCustomRole > is true only for non-system catalog rows', async () => {

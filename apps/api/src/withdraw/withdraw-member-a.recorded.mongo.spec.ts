@@ -107,6 +107,7 @@ import { UserContactOtpService } from './user-contact-otp.service';
 import { WithdrawController } from './withdraw.controller';
 import { MongoWithdrawReadAdapter } from './withdraw-read.mongo.adapter';
 import { WithdrawReadPort } from './withdraw-read.port';
+import { WITHDRAW_STORE_PORT_PROVIDER } from './withdraw-store.mongo.adapter';
 import { WithdrawService } from './withdraw.service';
 
 /**
@@ -185,6 +186,7 @@ import { WithdrawService } from './withdraw.service';
   controllers: [WithdrawController],
   providers: [
     WithdrawService,
+    WITHDRAW_STORE_PORT_PROVIDER,
     // #6405 Part 25a: the balance gate's reads go through this port.
     { provide: WithdrawReadPort, useClass: MongoWithdrawReadAdapter },
     AdminActivityService,

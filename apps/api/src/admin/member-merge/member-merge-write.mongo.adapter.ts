@@ -1,11 +1,15 @@
 import { Injectable, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
+import type { Pool } from 'pg';
 
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
 import {
   duplicateIn,
   isMongoDuplicateKey,
   mongoSessionOf,
+  POSTGRES_POOL_MISSING_MESSAGE,
 } from 'src/data-access/transaction.mongo.adapter';
 import type { TransactionToken } from 'src/data-access/transaction.port';
 import { User } from 'src/user/schemas/user.schema';
@@ -17,6 +21,7 @@ import {
   type MemberMergeMembershipRow,
   type MemberMergeUserRow,
 } from './member-merge-facts';
+import { PostgresMemberMergeWriteAdapter } from './member-merge-write.postgres.adapter';
 import {
   MemberMergeBusyError,
   MemberMergeWritePort,
@@ -280,5 +285,36 @@ export class MongoMemberMergeWriteAdapter extends MemberMergeWritePort {
 
 export const MEMBER_MERGE_WRITE_PORT_PROVIDER: Provider = {
   provide: MemberMergeWritePort,
-  useClass: MongoMemberMergeWriteAdapter,
+  useFactory: (
+    pool: Pool | null | undefined,
+    userModel: Model<User> | undefined,
+    memberMergeModel: Model<MemberMerge> | undefined,
+    withdrawModel: Model<Withdraw> | undefined,
+    membershipModel: Model<Membership> | undefined,
+  ): MemberMergeWritePort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) {
+        throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      }
+      return new PostgresMemberMergeWriteAdapter(pool);
+    }
+    if (!userModel || !memberMergeModel || !withdrawModel || !membershipModel) {
+      throw new Error(
+        'User, MemberMerge, Withdraw, and Membership Mongoose models are required when DATA_STORE is mongo',
+      );
+    }
+    return new MongoMemberMergeWriteAdapter(
+      userModel,
+      memberMergeModel,
+      withdrawModel,
+      membershipModel,
+    );
+  },
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(User.name), optional: true },
+    { token: getModelToken(MemberMerge.name), optional: true },
+    { token: getModelToken(Withdraw.name), optional: true },
+    { token: getModelToken(Membership.name), optional: true },
+  ],
 };

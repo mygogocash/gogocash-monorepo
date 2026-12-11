@@ -1,11 +1,24 @@
 import { Injectable, Optional, type Provider } from '@nestjs/common';
-import { InjectConnection, InjectModel } from '@nestjs/mongoose';
+import {
+  getConnectionToken,
+  getModelToken,
+  InjectConnection,
+  InjectModel,
+} from '@nestjs/mongoose';
 import { Types, type Connection, type Model, type UpdateQuery } from 'mongoose';
+import type { Pool } from 'pg';
 
 import { escapeRegexLiteral } from 'src/common/escape-regex';
 import { mongoSetUpdate } from 'src/common/mongo-query';
-import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import {
+  mongoSessionOf,
+  POSTGRES_POOL_MISSING_MESSAGE,
+} from 'src/data-access/transaction.mongo.adapter';
 import type { TransactionToken } from 'src/data-access/transaction.port';
+
+import { PostgresAdminAccountsAdapter } from './admin-accounts.postgres.adapter';
 
 import {
   AdminAccountsPort,
@@ -126,6 +139,24 @@ export class MongoAdminAccountsAdapter extends AdminAccountsPort {
     return admin ? (plain(admin) as AdminAccountRow) : null;
   }
 
+  async findAdminsByEmailIgnoreCase(
+    email: string,
+    _tx?: TransactionToken | null,
+  ): Promise<AdminAccountRow[]> {
+    const normalized = String(email).trim().toLowerCase();
+    if (!normalized) return [];
+    // Reuse `listAdmins()` rather than adding a new `$regex` driver query to a
+    // deprecated Mongo store; the admin roster is tiny (~dozens of rows).
+    const admins = await this.listAdmins();
+    return admins
+      .filter(
+        (admin) =>
+          typeof admin.email === 'string' &&
+          admin.email.trim().toLowerCase() === normalized,
+      )
+      .slice(0, 2);
+  }
+
   /**
    * `findById`, `findOne`, and the reads before `update` and
    * `updateOwnProfile`. Three of those four sent `findById(id)` and relied on
@@ -155,7 +186,10 @@ export class MongoAdminAccountsAdapter extends AdminAccountsPort {
 
   // `register` and `create`. The created document holds the hash it was
   // given; the answer leaves it out, as both callers did.
-  async createAdmin(fields: object): Promise<AdminAccountRow> {
+  async createAdmin(
+    fields: object,
+    _tx: TransactionToken | null,
+  ): Promise<AdminAccountRow> {
     const created = await this.userAdmin.create(fields as Partial<UserAdmin>);
     const { password: _password, ...row } = plain(created);
     return row as AdminAccountRow;
@@ -356,5 +390,27 @@ export class MongoAdminAccountsAdapter extends AdminAccountsPort {
 /** The admin accounts port, as `AdminModule` provides it (#6402 Part 14). */
 export const ADMIN_ACCOUNTS_PORT_PROVIDER: Provider = {
   provide: AdminAccountsPort,
-  useClass: MongoAdminAccountsAdapter,
+  useFactory: (
+    pool: Pool | null | undefined,
+    userAdmin: Model<UserAdmin> | undefined,
+    connection: Connection | undefined,
+  ): AdminAccountsPort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) {
+        throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      }
+      return new PostgresAdminAccountsAdapter(pool);
+    }
+    if (!userAdmin) {
+      throw new Error(
+        'UserAdmin Mongoose model is required when DATA_STORE is mongo',
+      );
+    }
+    return new MongoAdminAccountsAdapter(userAdmin, connection);
+  },
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(UserAdmin.name), optional: true },
+    { token: getConnectionToken(), optional: true },
+  ],
 };

@@ -1,4 +1,4 @@
-import { Injectable, type Provider } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import type { Model } from 'mongoose';
 
@@ -66,8 +66,3 @@ export class MongoReauthProofAdapter extends ReauthProofPort {
       : (spent as unknown as ReauthProofRow);
   }
 }
-
-export const REAUTH_PROOF_PORT_PROVIDER: Provider = {
-  provide: ReauthProofPort,
-  useClass: MongoReauthProofAdapter,
-};

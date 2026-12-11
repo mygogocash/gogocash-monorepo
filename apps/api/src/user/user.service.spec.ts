@@ -4,10 +4,11 @@ jest.mock('src/auth/firebase-admin.provider', () => ({
 
 import { Test, TestingModule } from '@nestjs/testing';
 import { getModelToken } from '@nestjs/mongoose';
-import { Types } from 'mongoose';
+import { createConnection, Types } from 'mongoose';
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Logger,
   UnauthorizedException,
   ValidationPipe,
@@ -15,9 +16,19 @@ import {
 import { IsOptional, IsString } from 'class-validator';
 import { GLOBAL_VALIDATION_PIPE_OPTIONS } from 'src/common/validation-pipe.options';
 import { UpdateUserDto } from './dto/update-user.dto';
-import { USER_LIST_PROJECTION, UserService } from './user.service';
+import {
+  PENDING_DELETION_PROJECTION,
+  PENDING_DELETION_READ_CAP,
+  USER_LIST_PROJECTION,
+  UserService,
+} from './user.service';
+import { HQ_ACCESS } from 'src/admin/scope/admin-geo-scope';
+import { USER_ACCOUNT_PORT_PROVIDER } from './user-account.mongo.adapter';
+import { MongoUserErasureAdapter } from './user-erasure.mongo.adapter';
+import { UserErasurePort } from './user-erasure.port';
+import { USER_SERVICE_AUX_PORT_PROVIDER } from './user-service-aux.mongo.adapter';
 import { WithdrawMethod } from 'src/withdraw/schemas/withdrawMethod.schema';
-import { User } from './schemas/user.schema';
+import { User, UserSchema } from './schemas/user.schema';
 import { UserMyCashback } from './schemas/user-my-cashback.schema';
 import { QuestTaskActivity } from 'src/point/schemas/quest-task-activity.schema';
 import { MongoQuestOutboxAdapter } from 'src/quest-task-engine/quest-outbox.mongo.adapter';
@@ -110,6 +121,9 @@ describe('UserService', () => {
     const moduleRef: TestingModule = await Test.createTestingModule({
       providers: [
         UserService,
+        USER_ACCOUNT_PORT_PROVIDER,
+        { provide: UserErasurePort, useClass: MongoUserErasureAdapter },
+        USER_SERVICE_AUX_PORT_PROVIDER,
         { provide: getModelToken(User.name), useValue: userModel },
         { provide: getModelToken(UserMyCashback.name), useValue: {} },
         {
@@ -2218,6 +2232,242 @@ describe('UserService', () => {
     });
   });
 
+  // Founder, 10 Dec 2026: one admin list of the members who asked to delete
+  // their account, to open and review. "Pending" is the nightly purge's own
+  // test without its due date, so a request the purge has not reached yet
+  // still shows.
+  describe('findPendingDeletions', () => {
+    const PENDING = {
+      deletion_scheduled_for: { $ne: null },
+      anonymized_at: null,
+      deletion_follows_user_id: null,
+    };
+    const TH_ACCESS = {
+      scope: { kind: 'country' as const, countryCodes: ['TH'] },
+      countrySet: ['TH'] as const,
+    };
+    const EMPTY_PAGE = {
+      data: [],
+      pagination: { page: 1, limit: 10, total: 0, totalPages: 0 },
+      truncated: false,
+    };
+    const chainOf = () =>
+      find.mock.results[0].value as {
+        select: jest.Mock;
+        skip: jest.Mock;
+        limit: jest.Mock;
+      };
+    const answerRows = (rows: Record<string, unknown>[]) =>
+      find.mockReturnValue({
+        select: jest.fn().mockReturnThis(),
+        skip: jest.fn().mockReturnThis(),
+        limit: jest.fn().mockReturnThis(),
+        exec: jest.fn().mockResolvedValue(rows),
+      });
+
+    it('findPendingDeletions > given head office > then it reads only scheduled deletions that are not done, capped one past the limit', async () => {
+      await service.findPendingDeletions(
+        1,
+        10,
+        undefined,
+        undefined,
+        HQ_ACCESS,
+      );
+
+      expect(find).toHaveBeenCalledWith(PENDING);
+      expect(chainOf().select).toHaveBeenCalledWith(
+        PENDING_DELETION_PROJECTION,
+      );
+      expect(chainOf().skip).toHaveBeenCalledWith(0);
+      expect(chainOf().limit).toHaveBeenCalledWith(
+        PENDING_DELETION_READ_CAP + 1,
+      );
+    });
+
+    it("findPendingDeletions > given a merged account that follows a member's deletion > then it is left out, so a member's cancel never leaves it on the list", async () => {
+      await service.findPendingDeletions(
+        1,
+        10,
+        undefined,
+        undefined,
+        HQ_ACCESS,
+      );
+
+      expect(find.mock.calls[0][0]).toMatchObject({
+        deletion_follows_user_id: null,
+      });
+    });
+
+    it('findPendingDeletions > given a scope whose halves disagree > then it refuses with the out-of-scope 403 and reads nothing', async () => {
+      await expect(
+        service.findPendingDeletions(1, 10, undefined, undefined, {
+          scope: { kind: 'country' as const, countryCodes: ['TH'] },
+          countrySet: 'all',
+        }),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      expect(find).not.toHaveBeenCalled();
+    });
+
+    it('findPendingDeletions > the projection carries who, where and when, nothing more', () => {
+      expect(PENDING_DELETION_PROJECTION).toEqual({
+        _id: 1,
+        username: 1,
+        email: 1,
+        market: 1,
+        deletion_requested_at: 1,
+        deletion_scheduled_for: 1,
+      });
+      for (const field of [
+        'address',
+        'mobile',
+        'verified_phone_e164',
+        'birthdate',
+        'legal_address',
+        'id_firebase',
+        'credit_score',
+      ]) {
+        expect(PENDING_DELETION_PROJECTION).not.toHaveProperty(field);
+      }
+    });
+
+    it('findPendingDeletions > given rows in store order > then the soonest deletion comes first and a row with no date comes last', async () => {
+      answerRows([
+        { _id: 'b', deletion_scheduled_for: new Date('2026-12-20T05:00:00Z') },
+        { _id: 'z', deletion_scheduled_for: null },
+        { _id: 'c', deletion_scheduled_for: '2026-12-11T05:00:00.000Z' },
+        { _id: 'a', deletion_scheduled_for: new Date('2026-12-20T05:00:00Z') },
+      ]);
+
+      const result = await service.findPendingDeletions(
+        1,
+        10,
+        undefined,
+        undefined,
+        HQ_ACCESS,
+      );
+
+      expect(result.data.map((row) => row._id)).toEqual(['c', 'a', 'b', 'z']);
+      expect(result.pagination).toEqual({
+        page: 1,
+        limit: 10,
+        total: 4,
+        totalPages: 1,
+      });
+      expect(result.truncated).toBe(false);
+    });
+
+    it('findPendingDeletions > given page 2 of 5 rows > then it serves rows six to ten of the sorted list', async () => {
+      answerRows(
+        Array.from({ length: 12 }, (_, i) => ({
+          _id: `row-${String(i).padStart(2, '0')}`,
+          // Store order runs latest first, so a page cut before the sort fails.
+          deletion_scheduled_for: new Date(Date.UTC(2026, 11, 30 - i, 5)),
+        })),
+      );
+
+      const result = await service.findPendingDeletions(
+        2,
+        5,
+        undefined,
+        undefined,
+        HQ_ACCESS,
+      );
+
+      expect(result.data.map((row) => row._id)).toEqual([
+        'row-06',
+        'row-05',
+        'row-04',
+        'row-03',
+        'row-02',
+      ]);
+      expect(result.pagination).toEqual({
+        page: 2,
+        limit: 5,
+        total: 12,
+        totalPages: 3,
+      });
+    });
+
+    it('findPendingDeletions > given more rows than the cap > then it says the list was cut', async () => {
+      answerRows(
+        Array.from({ length: PENDING_DELETION_READ_CAP + 1 }, (_, i) => ({
+          _id: `row-${i}`,
+          deletion_scheduled_for: new Date(Date.UTC(2026, 11, 11, 0, i)),
+        })),
+      );
+
+      const result = await service.findPendingDeletions(
+        1,
+        10,
+        undefined,
+        undefined,
+        HQ_ACCESS,
+      );
+
+      expect(result.truncated).toBe(true);
+      expect(result.pagination.total).toBe(PENDING_DELETION_READ_CAP);
+      expect(result.data).toHaveLength(10);
+    });
+
+    it('findPendingDeletions > given a TH country admin > then a member outside Thailand is never read', async () => {
+      await service.findPendingDeletions(
+        1,
+        10,
+        undefined,
+        undefined,
+        TH_ACCESS,
+      );
+
+      expect(find).toHaveBeenCalledWith({
+        market: { $in: ['TH'] },
+        ...PENDING,
+      });
+    });
+
+    it('findPendingDeletions > given a search > then it narrows the pending list, never widens it', async () => {
+      await service.findPendingDeletions(1, 10, ' ann ', undefined, HQ_ACCESS);
+
+      expect(find).toHaveBeenCalledWith({
+        $or: [
+          { username: { $regex: 'ann', $options: 'i' } },
+          { email: { $regex: 'ann', $options: 'i' } },
+          { address: { $regex: 'ann', $options: 'i' } },
+          { mobile: { $regex: 'ann', $options: 'i' } },
+        ],
+        ...PENDING,
+      });
+    });
+
+    it('findPendingDeletions > given a TH country admin who asks for VN > then it answers an empty page and reads nothing', async () => {
+      const result = await service.findPendingDeletions(
+        1,
+        10,
+        undefined,
+        'VN',
+        TH_ACCESS,
+      );
+
+      expect(result).toEqual(EMPTY_PAGE);
+      expect(find).not.toHaveBeenCalled();
+    });
+
+    it('findPendingDeletions > given an assignment with no country > then it answers an empty page and reads nothing', async () => {
+      const result = await service.findPendingDeletions(
+        1,
+        10,
+        undefined,
+        undefined,
+        {
+          scope: { kind: 'region' as const, regionIds: ['missing-region'] },
+          countrySet: [] as const,
+        },
+      );
+
+      expect(result).toEqual(EMPTY_PAGE);
+      expect(find).not.toHaveBeenCalled();
+    });
+  });
+
   describe('updateLocale', () => {
     const userId = new Types.ObjectId().toString();
 
@@ -2232,6 +2482,9 @@ describe('UserService', () => {
       const moduleRef = await Test.createTestingModule({
         providers: [
           UserService,
+          USER_ACCOUNT_PORT_PROVIDER,
+          { provide: UserErasurePort, useClass: MongoUserErasureAdapter },
+          USER_SERVICE_AUX_PORT_PROVIDER,
           {
             provide: getModelToken(User.name),
             useValue: { findOneAndUpdate, findById, findByIdAndUpdate },
@@ -2351,6 +2604,9 @@ describe('UserService', () => {
       return Test.createTestingModule({
         providers: [
           UserService,
+          USER_ACCOUNT_PORT_PROVIDER,
+          { provide: UserErasurePort, useClass: MongoUserErasureAdapter },
+          USER_SERVICE_AUX_PORT_PROVIDER,
           { provide: getModelToken(User.name), useValue: userModel },
           {
             provide: getModelToken(UserMyCashback.name),
@@ -2668,6 +2924,71 @@ describe('UserService', () => {
       expect(query._id.$in.map(String)).toEqual([linkedId.toString()]);
       expect(result.sumBalance).toEqual({
         THB: { currency: 'THB', amount: 7 },
+      });
+    });
+
+    it('getBalanceMyCashback > given a hydrated member with no stored market (defaulted TH) > then a Thai admin is refused 403 while HQ and the member succeed (#6962)', async () => {
+      const linkedId = new Types.ObjectId();
+      const UserDocumentModel = createConnection().model(User.name, UserSchema);
+      const noStoredMarketDoc = UserDocumentModel.hydrate({
+        _id: new Types.ObjectId(userId),
+        mycashback_linked_ids: [linkedId],
+      });
+      expect(noStoredMarketDoc.market).toBe('TH');
+
+      const mockFindOneWithLean = (leanRow: Record<string, unknown> | null) =>
+        jest.fn().mockImplementation(() => {
+          const result = Promise.resolve(noStoredMarketDoc);
+          (result as unknown as { select: jest.Mock }).select = jest
+            .fn()
+            .mockReturnValue({
+              lean: jest.fn().mockReturnValue({
+                exec: jest.fn().mockResolvedValue(leanRow),
+              }),
+            });
+          return result;
+        });
+
+      const myCashbackFind = jest.fn().mockReturnValue({
+        lean: jest
+          .fn()
+          .mockResolvedValue([
+            { _id: linkedId, balance: [{ currency: 'THB', amount: 7 }] },
+          ]),
+      });
+      const moduleRef = await buildService({
+        user: noStoredMarketDoc as unknown as Record<string, unknown>,
+        myCashbackFind,
+      });
+      const userModel = moduleRef.get(getModelToken(User.name));
+      userModel.findOne = mockFindOneWithLean({
+        _id: new Types.ObjectId(userId),
+      });
+      const scoped = moduleRef.get<UserService>(UserService);
+
+      await expect(
+        scoped.getBalanceMyCashback(userId, {
+          scope: { kind: 'country', countryCodes: ['TH'] },
+          countrySet: ['TH'],
+        }),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      expect(myCashbackFind).not.toHaveBeenCalled();
+
+      await expect(scoped.getBalanceMyCashback(userId)).resolves.toMatchObject({
+        sumBalance: { THB: { currency: 'THB', amount: 7 } },
+      });
+
+      userModel.findOne = mockFindOneWithLean({
+        _id: new Types.ObjectId(userId),
+        market: 'TH',
+      });
+      await expect(
+        scoped.getBalanceMyCashback(userId, {
+          scope: { kind: 'country', countryCodes: ['TH'] },
+          countrySet: ['TH'],
+        }),
+      ).resolves.toMatchObject({
+        sumBalance: { THB: { currency: 'THB', amount: 7 } },
       });
     });
   });

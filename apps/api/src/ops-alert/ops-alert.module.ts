@@ -7,6 +7,8 @@ import {
   PosthogPersonDeletion,
   PosthogPersonDeletionSchema,
 } from 'src/analytics/schemas/posthog-person-deletion.schema';
+import { DataAccessModule } from 'src/data-access/data-access.module';
+import { createStorePortProvider } from 'src/data-access/postgres/store-provider';
 import { EmailModule } from 'src/email/email.module';
 import { NotificationSkipCounterModule } from 'src/notification/notification-skip-counter.module';
 import { Deeplink, DeeplinkSchema } from 'src/involve/schemas/deeplink.schema';
@@ -46,15 +48,25 @@ import {
   SchedulerHeartbeatSchema,
 } from './schemas/scheduler-heartbeat.schema';
 import { ALERT_DIGESTS_PORT_PROVIDER } from './alert-digests.mongo.adapter';
-import { ALERT_LEDGER_PORT_PROVIDER } from './alert-ledger.mongo.adapter';
+import { MongoAlertLedgerAdapter } from './alert-ledger.mongo.adapter';
+import { AlertLedgerPort } from './alert-ledger.port';
+import { PostgresAlertLedgerAdapter } from './alert-ledger.postgres.adapter';
 import { ALERT_SWEEPS_PORT_PROVIDER } from './alert-sweeps.mongo.adapter';
 import { DAILY_REPORT_PORT_PROVIDER } from './daily-report.mongo.adapter';
-import { PARTNER_ORDER_NOTICE_PORT_PROVIDER } from './partner-order-notice.mongo.adapter';
+import { MongoPartnerOrderNoticeAdapter } from './partner-order-notice.mongo.adapter';
+import { PartnerOrderNoticePort } from './partner-order-notice.port';
+import { PostgresPartnerOrderNoticeAdapter } from './partner-order-notice.postgres.adapter';
 import { REFERRAL_DIGESTS_PORT_PROVIDER } from './referral-digests.mongo.adapter';
-import { SCHEDULER_HEALTH_PORT_PROVIDER } from './scheduler-health.mongo.adapter';
-import { SHOP_ORDERS_WATCH_RUNS_PORT_PROVIDER } from './shop-orders-watch-runs.mongo.adapter';
+import { MongoSchedulerHealthAdapter } from './scheduler-health.mongo.adapter';
+import { SchedulerHealthPort } from './scheduler-health.port';
+import { PostgresSchedulerHealthAdapter } from './scheduler-health.postgres.adapter';
+import { MongoShopOrdersWatchRunsAdapter } from './shop-orders-watch-runs.mongo.adapter';
+import { ShopOrdersWatchRunsPort } from './shop-orders-watch-runs.port';
+import { PostgresShopOrdersWatchRunsAdapter } from './shop-orders-watch-runs.postgres.adapter';
 import { TAP_REPORTS_PORT_PROVIDER } from './tap-reports.mongo.adapter';
-import { UNTAGGED_ORDER_ALERT_SETTINGS_PORT_PROVIDER } from './untagged-order-alert-settings.mongo.adapter';
+import { MongoUntaggedOrderAlertSettingsAdapter } from './untagged-order-alert-settings.mongo.adapter';
+import { UntaggedOrderAlertSettingsPort } from './untagged-order-alert-settings.port';
+import { PostgresUntaggedOrderAlertSettingsAdapter } from './untagged-order-alert-settings.postgres.adapter';
 import { ScheduledFlowHealthService } from './scheduled-flow-health.service';
 import {
   ScheduledFlowHealth,
@@ -114,6 +126,7 @@ import {
 @Module({
   imports: [
     EmailModule,
+    DataAccessModule,
     // #5813: counts the alerts `OpsAlertService` skips (no ops mailbox, a
     // repeat). `@Optional()` in the service, so this import is load-bearing
     // and its spec asserts it. It registers only the counter's own model, so
@@ -207,11 +220,31 @@ import {
     OpsDailyReportCron,
     WithdrawSlaReminderService,
     WithdrawSlaReminderCron,
-    SCHEDULER_HEALTH_PORT_PROVIDER,
-    ALERT_LEDGER_PORT_PROVIDER,
-    PARTNER_ORDER_NOTICE_PORT_PROVIDER,
-    UNTAGGED_ORDER_ALERT_SETTINGS_PORT_PROVIDER,
-    SHOP_ORDERS_WATCH_RUNS_PORT_PROVIDER,
+    ...createStorePortProvider(
+      SchedulerHealthPort,
+      MongoSchedulerHealthAdapter,
+      (pool) => new PostgresSchedulerHealthAdapter(pool),
+    ),
+    ...createStorePortProvider(
+      AlertLedgerPort,
+      MongoAlertLedgerAdapter,
+      (pool) => new PostgresAlertLedgerAdapter(pool),
+    ),
+    ...createStorePortProvider(
+      PartnerOrderNoticePort,
+      MongoPartnerOrderNoticeAdapter,
+      (pool) => new PostgresPartnerOrderNoticeAdapter(pool),
+    ),
+    ...createStorePortProvider(
+      UntaggedOrderAlertSettingsPort,
+      MongoUntaggedOrderAlertSettingsAdapter,
+      (pool) => new PostgresUntaggedOrderAlertSettingsAdapter(pool),
+    ),
+    ...createStorePortProvider(
+      ShopOrdersWatchRunsPort,
+      MongoShopOrdersWatchRunsAdapter,
+      (pool) => new PostgresShopOrdersWatchRunsAdapter(pool),
+    ),
     // #6401 Part 6: the tracking-tap reads of the daily report, the weekly
     // report and the shop-orders watch. The adapter takes the Offer and
     // Conversion models registered above.

@@ -64,6 +64,11 @@ const COLUMNS = [
   'terms_and_conditions',
   'created_at',
   'updated_at',
+  'offer_id_kind',
+  'offer_id_raw',
+  'extra',
+  'version',
+  'seq',
 ] as const;
 
 type Column = (typeof COLUMNS)[number];
@@ -86,6 +91,7 @@ const TEXT_COLUMNS = [
   'description',
   'code',
   'offer_id',
+  'offer_id_kind',
   'start_date',
   'end_date',
   'start_time',
@@ -108,7 +114,10 @@ const OTHER_OFFER = '64b0c0ffee000000000000a2';
 
 function blank(overrides: Partial<Stored>): Stored {
   const row = Object.fromEntries(
-    COLUMNS.map((column) => [column, null]),
+    COLUMNS.filter((column) => column !== 'seq').map((column) => [
+      column,
+      null,
+    ]),
   ) as Stored;
   row.offer_id_present = false;
   row.archived_at_present = false;
@@ -178,7 +187,10 @@ describeLive('the coupons table on PostgreSQL (#6412 Part 6a)', () => {
       .map((column) => `"${column}"::text AS "${column}"`)
       .join(', ');
     const plain = COLUMNS.filter(
-      (column) => !TIME_COLUMNS.has(column) && !DECIMAL_COLUMNS.has(column),
+      (column) =>
+        column !== 'seq' &&
+        !TIME_COLUMNS.has(column) &&
+        !DECIMAL_COLUMNS.has(column),
     )
       .map((column) => `"${column}"`)
       .join(', ');
@@ -248,10 +260,14 @@ describeLive('the coupons table on PostgreSQL (#6412 Part 6a)', () => {
         type: 'timestamp with time zone',
       })),
       { attname: 'discount', type: exact },
+      { attname: 'extra', type: 'jsonb' },
       { attname: 'max_cap', type: exact },
+      { attname: 'offer_id_raw', type: 'jsonb' },
       { attname: 'quantity', type: exact },
       { attname: 'quantity_used', type: 'integer' },
+      { attname: 'seq', type: 'bigint' },
       { attname: 'usage_per_user', type: exact },
+      { attname: 'version', type: 'integer' },
     ].sort((left, right) => left.attname.localeCompare(right.attname));
     expect(
       types.sort((left, right) => left.attname.localeCompare(right.attname)),

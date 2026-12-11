@@ -50,11 +50,7 @@ export default function AuthGuard({ children }: { children: React.ReactNode }) {
     router.replace(`/signin?callbackUrl=${encodeURIComponent(path)}`);
   }, [mounted, status, router, pathname]);
 
-  if (!mounted) {
-    return <AuthPlaceholder message="Loading…" />;
-  }
-
-  if (status === "loading") {
+  if (!mounted || status === "loading") {
     return <AuthPlaceholder message="Loading…" />;
   }
 

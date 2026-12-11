@@ -1,10 +1,14 @@
 import { Injectable, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import { Model, Types, type PipelineStage } from 'mongoose';
+import type { Pool } from 'pg';
 
 import { WalletAdjustment } from 'src/admin/wallets/schemas/wallet-adjustment.schema';
 import { anomalousApprovedConversionStatusMongoMatch } from 'src/common/conversion-status';
 import { escapeRegexLiteral } from 'src/common/escape-regex';
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 import { Point } from 'src/point/schemas/point.schema';
 import { UserMyCashback } from 'src/user/schemas/user-my-cashback.schema';
 import { User } from 'src/user/schemas/user.schema';
@@ -30,7 +34,8 @@ import {
   type MemberActivitySource,
   type MyCashbackAccountRow,
 } from './member-activity.port';
-import type { MemberActivityType } from './member-activity.types';
+import { PostgresMemberActivityAdapter } from './member-activity.postgres.adapter';
+import type { MemberActivityCoreType } from './member-activity.types';
 
 /**
  * Friends are listed for Thailand only, the same pin as the Referrals tab
@@ -48,7 +53,7 @@ const PURCHASE: Record<string, unknown> = { ...notASyntheticPayoutFilter };
  */
 const EVENT_WHERE: Readonly<
   Record<
-    MemberActivityType,
+    MemberActivityCoreType,
     { where: Record<string, unknown>; searchFields: readonly string[] }
   >
 > = {
@@ -372,8 +377,43 @@ function memberClause(
   }
 }
 
-/** The timeline port, on MongoDB, for the admin module's providers. */
+/** The timeline port, switched via `DATA_STORE` for the admin module's providers. */
 export const MEMBER_ACTIVITY_PORT_PROVIDER: Provider = {
   provide: MemberActivityPort,
-  useClass: MongoMemberActivityAdapter,
+  useFactory: (
+    pool: Pool | undefined,
+    userModel?: Model<User>,
+    userMyCashbackModel?: Model<UserMyCashback>,
+    withdrawModel?: Model<Withdraw>,
+    conversionModel?: Model<Conversion>,
+    walletAdjustmentModel?: Model<WalletAdjustment>,
+    pointModel?: Model<Point>,
+    feeRateModel?: Model<FeeRate>,
+  ) => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) {
+        throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      }
+      return new PostgresMemberActivityAdapter(pool);
+    }
+    return new MongoMemberActivityAdapter(
+      userModel!,
+      userMyCashbackModel!,
+      withdrawModel!,
+      conversionModel!,
+      walletAdjustmentModel!,
+      pointModel!,
+      feeRateModel!,
+    );
+  },
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(User.name), optional: true },
+    { token: getModelToken(UserMyCashback.name), optional: true },
+    { token: getModelToken(Withdraw.name), optional: true },
+    { token: getModelToken(Conversion.name), optional: true },
+    { token: getModelToken(WalletAdjustment.name), optional: true },
+    { token: getModelToken(Point.name), optional: true },
+    { token: getModelToken(FeeRate.name), optional: true },
+  ],
 };

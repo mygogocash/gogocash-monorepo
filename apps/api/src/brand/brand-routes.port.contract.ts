@@ -4,7 +4,7 @@ import { expectPlainRow } from 'src/test-support/mongo-port-contract';
 import type { BrandRoutesPort } from './brand-routes.port';
 
 /**
- * The brand routes port's contract (#6464 Parts 8 to 11): what every adapter of
+ * The brand routes port's contract (#6464 Parts 8 to 13): what every adapter of
  * `BrandRoutesPort` keeps, written against the port only. It runs on a real
  * replica set (`brand-routes.port.contract.mongo.spec.ts`) and on the
  * in-memory stand-in (`brand-routes.port.contract.fake.spec.ts`, which CI
@@ -96,6 +96,44 @@ import type { BrandRoutesPort } from './brand-routes.port';
  *   defaults for fields the row lacks); null for another brand, another
  *   source, an id stored as the other type and a program that shares none
  *   of the three; in a run it sees an Impact program the run created.
+ * - **`listLiveBrandsNamed` (Part 12):** the brands stored with `disabled`
+ *   false whose name is exactly one asked for, each with its id and the
+ *   match fields only, each as stored; a disabled brand, one with no stored
+ *   `disabled`, a name not asked for, and a name with spaces around it or in
+ *   another case are not listed; two live brands with one name are both
+ *   listed; no names list none.
+ * - **`listImpactProgramsOfBrands` (Part 12):** the Impact programs of the
+ *   brands asked for, disabled or not, each with its id and the bulk fields
+ *   only, each as stored; another source and another brand are not listed;
+ *   no brands list none; read outside any run.
+ * - **`findBrandDefaultCountry` (Part 12):** that brand, disabled or not,
+ *   with its id and default country only (its id only when it has none);
+ *   null for an id between two stored ones.
+ * - **`isShopSlugHeldByAnother` (Part 12):** true for a slug another brand
+ *   holds, disabled or not; false for one only that brand holds, or none.
+ * - **`setImpactProgramRates` (Part 12):** sets the fields on that Impact
+ *   program of that brand, stamps the write time, keeps its other fields,
+ *   and answers it as stored before the write; another brand, another
+ *   source, the other fee mode and an unknown id answer null and write
+ *   nothing; a refused value rejects and writes nothing; written outside
+ *   any run.
+ * - **`findWholeBrand` (Part 13):** that brand, disabled or not, every
+ *   stored field as stored; null for an id between two stored ones.
+ * - **`findProgramSource` (Part 13):** that program of that brand, with its
+ *   id and source only (its id only when it has none); null for a program
+ *   of another brand and an id between two stored ones.
+ * - **`findProgramTerms` (Part 13):** that program of that brand, with its
+ *   id and the terms fields only, each exactly as stored (a cap or rate
+ *   stored as text stays text, a null stays null, a missing field stays
+ *   absent); null for a program of another brand and an unknown id.
+ * - **`setProgramOfBrand` (Part 13):** sets the fields on that program of
+ *   that brand, a zero and a false included, stamps the write time, keeps
+ *   its other fields, and answers it after the write as the offer schema
+ *   reads it (its defaults for fields the row lacks); another brand and an
+ *   unknown id answer null and write nothing; a refused value rejects and
+ *   writes nothing; two saves of different fields started together both
+ *   land; the same save sent twice leaves the program as the first left
+ *   it; written outside any run.
  * - **A store failure throws:** every method rejects with the store's error
  *   against the broken store; none answers false, null or an empty list.
  *
@@ -168,6 +206,28 @@ const ID = {
   impactManual: '646408c0ffee0000000000f8',
   impactNumberProvider: '646408c0ffee0000000000f9',
   impactStringOffer: '646408c0ffee0000000000fa',
+  // Part 12: the bulk import's brands, programs and decoys.
+  bulkBrandBelow: '646408c0ffee0000000000d1',
+  bulkBrand: '646408c0ffee0000000000d2',
+  bulkBrandAbove: '646408c0ffee0000000000d3',
+  bulkDisabled: '646408c0ffee0000000000d5',
+  bulkNoDisabled: '646408c0ffee0000000000d6',
+  bulkSpaced: '646408c0ffee0000000000d7',
+  bulkLower: '646408c0ffee0000000000d8',
+  bulkProgramBelow: '646408c0ffee0000000000d9',
+  bulkProgram: '646408c0ffee0000000000da',
+  bulkProgramAbove: '646408c0ffee0000000000db',
+  bulkProgramBetween: '646408c0ffee0000000000dc',
+  // Part 13: the integration save's brands, programs and decoys.
+  saveBrandBelow: '646408c0ffee0000000000a1',
+  saveBrand: '646408c0ffee0000000000a2',
+  saveBrandAbove: '646408c0ffee0000000000a3',
+  saveBrandBetween: '646408c0ffee0000000000a4',
+  saveProgramBelow: '646408c0ffee0000000000a5',
+  saveProgram: '646408c0ffee0000000000a6',
+  saveProgramAbove: '646408c0ffee0000000000a7',
+  saveProgramBetween: '646408c0ffee0000000000a8',
+  saveProgramOther: '646408c0ffee0000000000a9',
 };
 
 /** Part 11: the Impact click URL and its campaign. */
@@ -2476,6 +2536,1052 @@ export function describeBrandRoutesPortContract(
       });
     });
 
+    describe('listLiveBrandsNamed', () => {
+      const MATCH_FIELDS = [
+        '_id',
+        'brand_name',
+        'default_country',
+        'shop_slug',
+        'shop_visible',
+      ];
+      const projected = (row: Row) =>
+        Object.fromEntries(
+          MATCH_FIELDS.filter((key) =>
+            Object.prototype.hasOwnProperty.call(row, key),
+          ).map((key) => [key, row[key]]),
+        );
+      const byId = (rows: Row[]) =>
+        [...rows].sort((a, b) => String(a._id).localeCompare(String(b._id)));
+
+      it('lists the live brands with exactly those names, each with its id and the match fields only, each as stored', async () => {
+        await h.insert({
+          brands: [
+            storedBrand(h.idOf(ID.bulkBrand), 'bulk-alpha', {
+              brand_name: 'Bulk Alpha',
+              default_country: 'VN',
+              shop_slug: 'bulk-alpha-shop',
+              shop_visible: true,
+            }),
+            // Live, with none of the optional match fields stored.
+            storedBrand(h.idOf(ID.bulkBrandAbove), 'bulk-beta', {
+              brand_name: 'Bulk Beta',
+            }),
+            // A disabled brand with a name asked for.
+            storedBrand(h.idOf(ID.bulkDisabled), 'bulk-alpha-off', {
+              brand_name: 'Bulk Alpha',
+              disabled: true,
+              shop_slug: 'bulk-alpha-off-shop',
+            }),
+            // A live brand with a name nobody asked for.
+            storedBrand(h.idOf(ID.bulkBrandBelow), 'bulk-delta', {
+              brand_name: 'Bulk Delta',
+            }),
+            // The name asked for, spaced and lower-cased: no trim, no folding.
+            storedBrand(h.idOf(ID.bulkSpaced), 'bulk-alpha-spaced', {
+              brand_name: ' Bulk Alpha',
+            }),
+            storedBrand(h.idOf(ID.bulkLower), 'bulk-alpha-lower', {
+              brand_name: 'bulk alpha',
+            }),
+          ],
+        });
+        // A brand asked for with no stored `disabled`.
+        const noDisabled = storedBrand(
+          h.idOf(ID.bulkNoDisabled),
+          'bulk-gamma',
+          {
+            brand_name: 'Bulk Gamma',
+          },
+        );
+        delete noDisabled.disabled;
+        await h.insert({ brands: [noDisabled] });
+
+        const answer = await h
+          .port()
+          .listLiveBrandsNamed(['Bulk Alpha', 'Bulk Beta', 'Bulk Gamma']);
+
+        answer.forEach((row) => expectPlainRow(row));
+        const stored = await h.stored('brands');
+        const wanted = stored.filter((row) =>
+          [ID.bulkBrand, ID.bulkBrandAbove].includes(String(row._id)),
+        );
+        expect(byId(answer as unknown as Row[])).toStrictEqual(
+          wanted.map(projected),
+        );
+        expect(byId(answer as unknown as Row[])[1]).toStrictEqual({
+          _id: h.idOf(ID.bulkBrandAbove),
+          brand_name: 'Bulk Beta',
+          default_country: 'TH',
+        });
+      });
+
+      it('lists both live brands that share one name, and none for an empty list of names', async () => {
+        await h.insert({
+          brands: [
+            storedBrand(h.idOf(ID.bulkBrand), 'bulk-twin-one', {
+              brand_name: 'Bulk Twin',
+            }),
+            storedBrand(h.idOf(ID.bulkBrandAbove), 'bulk-twin-two', {
+              brand_name: 'Bulk Twin',
+            }),
+          ],
+        });
+
+        const twins = await h.port().listLiveBrandsNamed(['Bulk Twin']);
+        expect(twins.map((row) => String(row._id)).sort()).toStrictEqual([
+          ID.bulkBrand,
+          ID.bulkBrandAbove,
+        ]);
+        await expect(h.port().listLiveBrandsNamed([])).resolves.toStrictEqual(
+          [],
+        );
+      });
+    });
+
+    describe('listImpactProgramsOfBrands', () => {
+      const BULK_FIELDS = [
+        '_id',
+        'brand_id',
+        'tracking_link',
+        'provider_external_id',
+        'offer_id',
+        'fee_mode',
+      ];
+      const projected = (row: Row) =>
+        Object.fromEntries(
+          BULK_FIELDS.filter((key) =>
+            Object.prototype.hasOwnProperty.call(row, key),
+          ).map((key) => [key, row[key]]),
+        );
+      const seed = async () => {
+        const withoutProviderId = storedImpactProgram(
+          h.idOf(ID.bulkProgramAbove),
+          h.idOf(ID.brandAbove),
+          {
+            offer_id: 641202,
+            tracking_link: 'https://example.sjv.io/c/111/222/641202',
+            fee_mode: 'manual',
+            disabled: true,
+          },
+        );
+        delete withoutProviderId.provider_external_id;
+        await h.insert({
+          offers: [
+            // The brand's Impact program, every bulk field stored, and more.
+            storedImpactProgram(h.idOf(ID.bulkProgram), h.idOf(ID.brand), {
+              offer_id: 641201,
+              provider_external_id: '641201',
+              tracking_link: 'https://example.sjv.io/c/111/222/641201',
+              fee_mode: 'auto',
+              commission_store: 4.5,
+            }),
+            // The other brand's Impact program: disabled, manual fee, no provider id.
+            withoutProviderId,
+            // The brand's program of another source.
+            {
+              ...storedProgram(h.idOf(ID.bulkProgramBelow), h.idOf(ID.brand)),
+              offer_id: 641203,
+            },
+            // An Impact program of a brand not asked for.
+            storedImpactProgram(
+              h.idOf(ID.bulkProgramBetween),
+              h.idOf(ID.brandBetween),
+              {
+                offer_id: 641204,
+                provider_external_id: '641204',
+              },
+            ),
+          ],
+        });
+      };
+
+      it('lists the Impact programs of those brands, disabled or not, each with its id and the bulk fields only, each as stored', async () => {
+        await seed();
+
+        const answer = await h
+          .port()
+          .listImpactProgramsOfBrands([id('brand'), id('brandAbove')]);
+
+        answer.forEach((row) => expectPlainRow(row));
+        const stored = await h.stored('offers');
+        expect(
+          [...(answer as unknown as Row[])].sort((a, b) =>
+            String(a._id).localeCompare(String(b._id)),
+          ),
+        ).toStrictEqual(
+          stored
+            .filter((row) =>
+              [ID.bulkProgram, ID.bulkProgramAbove].includes(String(row._id)),
+            )
+            .map(projected),
+        );
+        expect(
+          answer.find((row) => String(row._id) === ID.bulkProgram),
+        ).toStrictEqual({
+          _id: h.idOf(ID.bulkProgram),
+          brand_id: h.idOf(ID.brand),
+          tracking_link: 'https://example.sjv.io/c/111/222/641201',
+          provider_external_id: '641201',
+          offer_id: 641201,
+          fee_mode: 'auto',
+        });
+      });
+
+      it('lists none for an empty list of brands, and none for a brand with no Impact program', async () => {
+        await seed();
+
+        await expect(
+          h.port().listImpactProgramsOfBrands([]),
+        ).resolves.toStrictEqual([]);
+        await expect(
+          h.port().listImpactProgramsOfBrands([id('brandBelow')]),
+        ).resolves.toStrictEqual([]);
+      });
+
+      it('reads outside any run: an Impact program a run created and has not committed is not seen', async () => {
+        let during: unknown = 'not read';
+
+        await h.transactions().run(async (tx) => {
+          await h.port().createProgram(
+            {
+              ...newManualProgram(h.idOf(ID.created), h.idOf(ID.brand), 641205),
+              source: 'impact',
+            } as never,
+            tx,
+          );
+          during = await h.port().listImpactProgramsOfBrands([id('brand')]);
+        });
+
+        expect(during).toStrictEqual([]);
+        expect(
+          (await h.port().listImpactProgramsOfBrands([id('brand')])).map(
+            (row) => String(row._id),
+          ),
+        ).toStrictEqual([ID.created]);
+      });
+    });
+
+    describe('findBrandDefaultCountry', () => {
+      const seed = async () => {
+        await h.insert({
+          brands: [
+            storedBrand(h.idOf(ID.brandBelow), 'country-below', {
+              default_country: 'MY',
+            }),
+            storedBrand(h.idOf(ID.brand), 'country-brand', {
+              default_country: 'VN',
+              disabled: true,
+            }),
+            storedBrand(h.idOf(ID.brandAbove), 'country-above', {
+              default_country: 'SG',
+            }),
+          ],
+        });
+      };
+
+      it('answers that brand, disabled or not, with its id and default country only', async () => {
+        await seed();
+
+        const answer = await h.port().findBrandDefaultCountry(id('brand'));
+
+        expectPlainRow(answer);
+        expect(answer).toStrictEqual({
+          _id: h.idOf(ID.brand),
+          default_country: 'VN',
+        });
+      });
+
+      it('answers its id only when it has no default country stored, and null for an id no brand has, between two stored ones', async () => {
+        await seed();
+        const bare = storedBrand(h.idOf(ID.bulkBrand), 'country-bare');
+        delete bare.default_country;
+        await h.insert({ brands: [bare] });
+
+        await expect(
+          h.port().findBrandDefaultCountry(id('bulkBrand')),
+        ).resolves.toStrictEqual({ _id: h.idOf(ID.bulkBrand) });
+        await expect(
+          h.port().findBrandDefaultCountry(id('brandBetween')),
+        ).resolves.toBeNull();
+      });
+    });
+
+    describe('isShopSlugHeldByAnother', () => {
+      const seed = async () => {
+        await h.insert({
+          brands: [
+            storedBrand(h.idOf(ID.brandBelow), 'slug-below', {
+              shop_slug: 'held-live',
+            }),
+            storedBrand(h.idOf(ID.brand), 'slug-brand', {
+              shop_slug: 'own-slug',
+            }),
+            storedBrand(h.idOf(ID.brandAbove), 'slug-above', {
+              shop_slug: 'held-off',
+              disabled: true,
+            }),
+          ],
+        });
+      };
+
+      it('answers true for a slug another brand holds, disabled or not', async () => {
+        await seed();
+
+        await expect(
+          h.port().isShopSlugHeldByAnother('held-live', id('brand')),
+        ).resolves.toBe(true);
+        await expect(
+          h.port().isShopSlugHeldByAnother('held-off', id('brand')),
+        ).resolves.toBe(true);
+        await expect(
+          h.port().isShopSlugHeldByAnother('own-slug', id('brandBelow')),
+        ).resolves.toBe(true);
+      });
+
+      it('answers false for a slug only that brand holds, and for a slug no brand holds', async () => {
+        await seed();
+
+        await expect(
+          h.port().isShopSlugHeldByAnother('own-slug', id('brand')),
+        ).resolves.toBe(false);
+        await expect(
+          h.port().isShopSlugHeldByAnother('held-live', id('brandBelow')),
+        ).resolves.toBe(false);
+        await expect(
+          h.port().isShopSlugHeldByAnother('free-slug', id('brand')),
+        ).resolves.toBe(false);
+      });
+    });
+
+    describe('setImpactProgramRates', () => {
+      const RATES = {
+        commissions: [{ Commission: '9%', type: 'percent' }],
+        commission_store: 6.3,
+      };
+      const ref = (
+        brand: 'brand' | 'brandAbove',
+        program: keyof typeof ID,
+        feeMode?: 'manual' | 'not-manual',
+      ) => ({
+        brandId: id(brand),
+        programId: id(program),
+        ...(feeMode === undefined ? {} : { feeMode }),
+      });
+      const storedRow = async (key: keyof typeof ID) =>
+        (await h.stored('offers')).find((row) => String(row._id) === ID[key]);
+      const seed = async () => {
+        await h.insert({
+          offers: [
+            storedHelperProgram(h.idOf(ID.bulkProgramBelow), h.idOf(ID.brand), {
+              offer_id: 641211,
+              commission_store: 1.5,
+            }),
+            storedHelperProgram(h.idOf(ID.bulkProgram), h.idOf(ID.brand), {
+              offer_id: 641212,
+              fee_mode: 'auto',
+            }),
+            // Another brand's Impact program.
+            storedHelperProgram(
+              h.idOf(ID.bulkProgramAbove),
+              h.idOf(ID.brandAbove),
+              { offer_id: 641213, commission_store: 2.5 },
+            ),
+            // The brand's program with another source.
+            storedHelperProgram(
+              h.idOf(ID.bulkProgramBetween),
+              h.idOf(ID.brand),
+              { offer_id: 641214, source: 'involve' },
+            ),
+          ],
+        });
+      };
+
+      it('sets the rates on that Impact program of that brand, stamps the write time, keeps its other fields, and answers it as stored before the write', async () => {
+        await seed();
+        const before = await h.stored('offers');
+
+        const answer = await h
+          .port()
+          .setImpactProgramRates(ref('brand', 'bulkProgram'), RATES);
+
+        expectPlainRow(answer);
+        const beforeRow = before.find(
+          (row) => String(row._id) === ID.bulkProgram,
+        )!;
+        expect(answer).toStrictEqual(beforeRow);
+        expect(beforeRow.commission_store).toBe(4.5);
+        expect(beforeRow.updatedAt).toStrictEqual(STAMPED_AT);
+        const after = await h.stored('offers');
+        expect(
+          after.find((row) => String(row._id) === ID.bulkProgram),
+        ).toStrictEqual({ ...beforeRow, ...RATES, updatedAt: WRITTEN_AT });
+        expect(
+          after.filter((row) => String(row._id) !== ID.bulkProgram),
+        ).toStrictEqual(
+          before.filter((row) => String(row._id) !== ID.bulkProgram),
+        );
+      });
+
+      it('answers null, and writes nothing, for a program of another brand, another source, or an id no program has', async () => {
+        await seed();
+        const before = await h.stored('offers');
+
+        await expect(
+          h
+            .port()
+            .setImpactProgramRates(ref('brand', 'bulkProgramAbove'), RATES),
+        ).resolves.toBeNull();
+        await expect(
+          h
+            .port()
+            .setImpactProgramRates(ref('brandAbove', 'bulkProgram'), RATES),
+        ).resolves.toBeNull();
+        await expect(
+          h
+            .port()
+            .setImpactProgramRates(ref('brand', 'bulkProgramBetween'), RATES),
+        ).resolves.toBeNull();
+        await expect(
+          h.port().setImpactProgramRates(ref('brand', 'helperBetween'), RATES),
+        ).resolves.toBeNull();
+        expect(await h.stored('offers')).toStrictEqual(before);
+      });
+
+      it('with not-manual, writes a program whose fee mode is auto or not stored and never a manual one; with manual, only a manual one', async () => {
+        await h.insert({
+          offers: [
+            // No fee mode stored (the helper program has none).
+            storedHelperProgram(h.idOf(ID.helper), h.idOf(ID.brand), {
+              offer_id: 641215,
+              commission_store: 3.5,
+            }),
+            storedHelperProgram(h.idOf(ID.helperAbove), h.idOf(ID.brand), {
+              offer_id: 641216,
+              fee_mode: 'manual',
+              commission_store: 7.5,
+            }),
+            storedHelperProgram(h.idOf(ID.helperBelow), h.idOf(ID.brand), {
+              offer_id: 641217,
+              fee_mode: 'auto',
+              commission_store: 8.5,
+            }),
+          ],
+        });
+        const partnerOnly = { commissions: RATES.commissions };
+
+        await expect(
+          h
+            .port()
+            .setImpactProgramRates(
+              ref('brand', 'helperAbove', 'not-manual'),
+              RATES,
+            ),
+        ).resolves.toBeNull();
+        expect((await storedRow('helperAbove'))?.commission_store).toBe(7.5);
+        await expect(
+          h
+            .port()
+            .setImpactProgramRates(
+              ref('brand', 'helperBelow', 'manual'),
+              RATES,
+            ),
+        ).resolves.toBeNull();
+        expect((await storedRow('helperBelow'))?.commission_store).toBe(8.5);
+
+        await expect(
+          h
+            .port()
+            .setImpactProgramRates(ref('brand', 'helper', 'not-manual'), RATES),
+        ).resolves.toMatchObject({ commission_store: 3.5 });
+        expect(await storedRow('helper')).toMatchObject({
+          ...RATES,
+          updatedAt: WRITTEN_AT,
+        });
+        await expect(
+          h
+            .port()
+            .setImpactProgramRates(
+              ref('brand', 'helperBelow', 'not-manual'),
+              RATES,
+            ),
+        ).resolves.toMatchObject({ commission_store: 8.5 });
+        expect((await storedRow('helperBelow'))?.commission_store).toBe(6.3);
+        await expect(
+          h
+            .port()
+            .setImpactProgramRates(
+              ref('brand', 'helperAbove', 'manual'),
+              partnerOnly,
+            ),
+        ).resolves.toMatchObject({ commission_store: 7.5 });
+        expect(await storedRow('helperAbove')).toMatchObject({
+          commission_store: 7.5,
+          commissions: RATES.commissions,
+          updatedAt: WRITTEN_AT,
+        });
+      });
+
+      it('rejects a value the offer schema refuses, and writes nothing', async () => {
+        await seed();
+        const before = await h.stored('offers');
+
+        const error = await rejectionOf(
+          h.port().setImpactProgramRates(ref('brand', 'bulkProgram'), {
+            ...RATES,
+            fee_mode: 'sideways',
+          }),
+        );
+
+        expect((error as Error).name).toBe('ValidationError');
+        expect((error as Error).message).toContain('fee_mode');
+        expect(await h.stored('offers')).toStrictEqual(before);
+      });
+
+      it('writes outside any run: a program a run created and has not committed is not matched, and stays as the run wrote it', async () => {
+        let during: unknown = 'not written';
+
+        await h.transactions().run(async (tx) => {
+          await h.port().createProgram(
+            {
+              ...newManualProgram(h.idOf(ID.created), h.idOf(ID.brand), 641218),
+              source: 'impact',
+            } as never,
+            tx,
+          );
+          during = await h
+            .port()
+            .setImpactProgramRates(ref('brand', 'created'), RATES);
+        });
+
+        expect(during).toBeNull();
+        expect(await storedRow('created')).toMatchObject({
+          commission_store: 0,
+          commissions: [],
+        });
+      });
+    });
+
+    describe('findWholeBrand (Part 13)', () => {
+      const seed = async () => {
+        await h.insert({
+          brands: [
+            // Stored first, so a read that drops the id would answer it.
+            storedBrand(h.idOf(ID.saveBrandBelow), 'save-below', {
+              brand_name: 'Save Below',
+              default_country: 'MY',
+            }),
+            storedBrand(h.idOf(ID.saveBrand), 'save-brand', {
+              brand_name: 'Save Brand',
+              default_country: 'VN',
+              disabled: true,
+              description: 'A disabled brand, read whole',
+              shop_slug: 'save-brand-shop',
+              route_mode: 'route-priority',
+            }),
+            storedBrand(h.idOf(ID.saveBrandAbove), 'save-above', {
+              brand_name: 'Save Above',
+              default_country: 'SG',
+            }),
+          ],
+        });
+      };
+
+      it('answers that brand, disabled or not, every stored field as stored', async () => {
+        await seed();
+
+        const answer = await h.port().findWholeBrand(id('saveBrand'));
+
+        expectPlainRow(answer);
+        const stored = (await h.stored('brands')).find(
+          (row) => String(row._id) === ID.saveBrand,
+        );
+        expect(answer).toStrictEqual(stored);
+        expect(answer).toMatchObject({
+          _id: h.idOf(ID.saveBrand),
+          brand_name: 'Save Brand',
+          disabled: true,
+          description: 'A disabled brand, read whole',
+          updatedAt: STAMPED_AT,
+        });
+      });
+
+      it('answers a brand with no stored disabled as stored, and null for an id between two stored ones', async () => {
+        await seed();
+        const bare = storedBrand(h.idOf(ID.saveBrandBetween), 'save-bare', {
+          brand_name: 'Save Bare',
+        });
+        delete bare.disabled;
+        await h.insert({ brands: [bare] });
+
+        const answer = await h.port().findWholeBrand(id('saveBrandBetween'));
+        expect(answer).toStrictEqual(
+          (await h.stored('brands')).find(
+            (row) => String(row._id) === ID.saveBrandBetween,
+          ),
+        );
+        expect(answer).not.toHaveProperty('disabled');
+        await h.reset();
+        await seed();
+        await expect(
+          h.port().findWholeBrand(id('saveBrandBetween')),
+        ).resolves.toBeNull();
+      });
+    });
+
+    describe('findProgramSource (Part 13)', () => {
+      const seed = async () => {
+        await h.insert({
+          offers: [
+            // Same brand, another source, stored first.
+            {
+              ...storedProgram(
+                h.idOf(ID.saveProgramBelow),
+                h.idOf(ID.saveBrand),
+              ),
+              source: 'involve',
+            },
+            {
+              ...storedProgram(h.idOf(ID.saveProgram), h.idOf(ID.saveBrand)),
+              source: 'accesstrade',
+              tracking_link: 'https://track.example/source',
+            },
+            {
+              ...storedProgram(
+                h.idOf(ID.saveProgramAbove),
+                h.idOf(ID.saveBrand),
+              ),
+              source: 'impact',
+            },
+            // Another brand's program.
+            {
+              ...storedProgram(
+                h.idOf(ID.saveProgramOther),
+                h.idOf(ID.saveBrandAbove),
+              ),
+              source: 'optimise',
+            },
+          ],
+        });
+      };
+
+      it('answers that program of that brand with its id and source only', async () => {
+        await seed();
+
+        const answer = await h
+          .port()
+          .findProgramSource(id('saveBrand'), id('saveProgram'));
+
+        expectPlainRow(answer);
+        expect(answer).toStrictEqual({
+          _id: h.idOf(ID.saveProgram),
+          source: 'accesstrade',
+        });
+      });
+
+      it('answers null for a program of another brand, and for an id between two stored ones', async () => {
+        await seed();
+
+        await expect(
+          h.port().findProgramSource(id('saveBrand'), id('saveProgramOther')),
+        ).resolves.toBeNull();
+        await expect(
+          h.port().findProgramSource(id('saveBrandAbove'), id('saveProgram')),
+        ).resolves.toBeNull();
+        await expect(
+          h.port().findProgramSource(id('saveBrand'), id('saveProgramBetween')),
+        ).resolves.toBeNull();
+      });
+
+      it('answers its id only for a program with no source stored', async () => {
+        const bare = storedProgram(
+          h.idOf(ID.saveProgram),
+          h.idOf(ID.saveBrand),
+        );
+        delete bare.source;
+        await h.insert({ offers: [bare] });
+
+        await expect(
+          h.port().findProgramSource(id('saveBrand'), id('saveProgram')),
+        ).resolves.toStrictEqual({ _id: h.idOf(ID.saveProgram) });
+      });
+    });
+
+    describe('findProgramTerms (Part 13)', () => {
+      const TERMS_FIELDS = [
+        '_id',
+        'source',
+        'offer_id',
+        'max_cap',
+        'commission_store',
+        'currency',
+        'cap_currency',
+        'upsize_max_cap',
+      ];
+      const projected = (row: Row) =>
+        Object.fromEntries(
+          TERMS_FIELDS.filter((key) =>
+            Object.prototype.hasOwnProperty.call(row, key),
+          ).map((key) => [key, row[key]]),
+        );
+      const seed = async () => {
+        await h.insert({
+          offers: [
+            // Same brand, other terms, stored first.
+            storedHelperProgram(
+              h.idOf(ID.saveProgramBelow),
+              h.idOf(ID.saveBrand),
+              {
+                offer_id: 641301,
+                max_cap: 40,
+                commission_store: 1.5,
+                currency: 'MYR',
+              },
+            ),
+            storedHelperProgram(h.idOf(ID.saveProgram), h.idOf(ID.saveBrand), {
+              offer_id: 641302,
+              max_cap: 120,
+              commission_store: 4.5,
+              currency: 'USD',
+              cap_currency: 'THB',
+              upsize_max_cap: 300,
+            }),
+            // Another brand's program.
+            storedHelperProgram(
+              h.idOf(ID.saveProgramOther),
+              h.idOf(ID.saveBrandAbove),
+              { offer_id: 641303, max_cap: 70, commission_store: 2.5 },
+            ),
+          ],
+        });
+      };
+
+      it('answers that program of that brand with its id and the terms fields only, each as stored', async () => {
+        await seed();
+
+        const answer = await h
+          .port()
+          .findProgramTerms(id('saveBrand'), id('saveProgram'));
+
+        expectPlainRow(answer);
+        const stored = (await h.stored('offers')).find(
+          (row) => String(row._id) === ID.saveProgram,
+        )!;
+        expect(answer).toStrictEqual(projected(stored));
+        expect(answer).toStrictEqual({
+          _id: h.idOf(ID.saveProgram),
+          source: 'impact',
+          offer_id: 641302,
+          max_cap: 120,
+          commission_store: 4.5,
+          currency: 'USD',
+          cap_currency: 'THB',
+          upsize_max_cap: 300,
+        });
+      });
+
+      it('answers each value exactly as stored: a cap or rate stored as text stays text, a null stays null, and a field not stored stays absent', async () => {
+        await h.insert({
+          offers: [
+            {
+              _id: h.idOf(ID.saveProgram),
+              brand_id: h.idOf(ID.saveBrand),
+              offer_name: 'Legacy terms',
+              source: 'manual',
+              offer_id: 'legacy-641304',
+              max_cap: '5',
+              commission_store: '4.5',
+              cap_currency: null,
+            },
+          ],
+        });
+
+        await expect(
+          h.port().findProgramTerms(id('saveBrand'), id('saveProgram')),
+        ).resolves.toStrictEqual({
+          _id: h.idOf(ID.saveProgram),
+          source: 'manual',
+          offer_id: 'legacy-641304',
+          max_cap: '5',
+          commission_store: '4.5',
+          cap_currency: null,
+        });
+      });
+
+      it('answers null for a program of another brand, and for an id between two stored ones', async () => {
+        await seed();
+
+        await expect(
+          h.port().findProgramTerms(id('saveBrand'), id('saveProgramOther')),
+        ).resolves.toBeNull();
+        await expect(
+          h.port().findProgramTerms(id('saveBrandAbove'), id('saveProgram')),
+        ).resolves.toBeNull();
+        await expect(
+          h.port().findProgramTerms(id('saveBrand'), id('saveProgramAbove')),
+        ).resolves.toBeNull();
+      });
+    });
+
+    describe('setProgramOfBrand (Part 13)', () => {
+      /** Every field the integration save can set, each unlike its seed. */
+      const SAVE = {
+        tracking_link: 'https://track.example/saved',
+        partner_availability: 'unavailable',
+        partner_hidden_reason: null,
+        partner_hidden_by_label: null,
+        commission_store: 6.3,
+        max_cap: 250,
+        status: 'approved',
+        disabled: false,
+        cap_currency: null,
+      };
+      const storedRow = async (key: keyof typeof ID) =>
+        (await h.stored('offers')).find((row) => String(row._id) === ID[key]);
+      const seed = async () => {
+        await h.insert({
+          offers: [
+            // Same brand, stored first: a write that drops the id lands here.
+            storedHelperProgram(
+              h.idOf(ID.saveProgramBelow),
+              h.idOf(ID.saveBrand),
+              { offer_id: 641311, commission_store: 1.5, max_cap: 40 },
+            ),
+            storedHelperProgram(h.idOf(ID.saveProgram), h.idOf(ID.saveBrand), {
+              offer_id: 641312,
+              partner_availability: 'available',
+              partner_hidden_reason: 'link_paused',
+              partner_hidden_by_label: 'Ops',
+              cap_currency: 'USD',
+            }),
+            // Another brand's program.
+            storedHelperProgram(
+              h.idOf(ID.saveProgramOther),
+              h.idOf(ID.saveBrandAbove),
+              { offer_id: 641313, commission_store: 2.5 },
+            ),
+          ],
+        });
+      };
+
+      it('sets the fields on that program of that brand, stamps the write time, keeps its other fields, and answers it after the write', async () => {
+        await seed();
+        const before = await h.stored('offers');
+        const beforeRow = before.find(
+          (row) => String(row._id) === ID.saveProgram,
+        )!;
+        // Each field the save sets is stored with another value first.
+        expect(beforeRow).toMatchObject({
+          tracking_link: 'https://track.example/helper',
+          partner_availability: 'available',
+          partner_hidden_reason: 'link_paused',
+          partner_hidden_by_label: 'Ops',
+          commission_store: 4.5,
+          max_cap: 100,
+          status: 'pending_review',
+          disabled: true,
+          cap_currency: 'USD',
+          updatedAt: STAMPED_AT,
+        });
+
+        const answer = await h
+          .port()
+          .setProgramOfBrand(id('saveBrand'), id('saveProgram'), SAVE);
+
+        expectPlainRow(answer);
+        const after = await h.stored('offers');
+        const written = after.find((row) => String(row._id) === ID.saveProgram);
+        expect(written).toStrictEqual({
+          ...beforeRow,
+          ...SAVE,
+          updatedAt: WRITTEN_AT,
+        });
+        expect(answer).toMatchObject(written!);
+        expect(answer).toMatchObject({
+          _id: h.idOf(ID.saveProgram),
+          tracking_link: 'https://track.example/saved',
+          partner_availability: 'unavailable',
+          partner_hidden_reason: null,
+          partner_hidden_by_label: null,
+          commission_store: 6.3,
+          max_cap: 250,
+          status: 'approved',
+          disabled: false,
+          cap_currency: null,
+          updatedAt: WRITTEN_AT,
+        });
+        expect(
+          after.filter((row) => String(row._id) !== ID.saveProgram),
+        ).toStrictEqual(
+          before.filter((row) => String(row._id) !== ID.saveProgram),
+        );
+      });
+
+      it('writes a zero and a false as given', async () => {
+        await seed();
+
+        const answer = await h
+          .port()
+          .setProgramOfBrand(id('saveBrand'), id('saveProgram'), {
+            max_cap: 0,
+            commission_store: 0,
+            disabled: false,
+          });
+
+        expect(answer).toMatchObject({
+          max_cap: 0,
+          commission_store: 0,
+          disabled: false,
+        });
+        expect(await storedRow('saveProgram')).toMatchObject({
+          max_cap: 0,
+          commission_store: 0,
+          disabled: false,
+          updatedAt: WRITTEN_AT,
+        });
+      });
+
+      it("answers the row as the offer schema reads it: the schema's defaults for fields the row lacks", async () => {
+        await h.insert({
+          offers: [
+            {
+              _id: h.idOf(ID.saveProgram),
+              brand_id: h.idOf(ID.saveBrand),
+              offer_id: 641314,
+              offer_name: 'Bare program',
+              source: 'manual',
+            },
+          ],
+        });
+
+        const answer = await h
+          .port()
+          .setProgramOfBrand(id('saveBrand'), id('saveProgram'), {
+            commission_store: 2,
+          });
+
+        expectPlainRow(answer);
+        expect(answer).toMatchObject({
+          _id: h.idOf(ID.saveProgram),
+          commission_store: 2,
+          status: 'approved',
+          extra_point: 1,
+          competitor_rates: [],
+          upsize_max_cap: null,
+          partner_last_sync_state: 'never',
+        });
+        const stored = await storedRow('saveProgram');
+        expect(stored).not.toHaveProperty('extra_point');
+        expect(stored).not.toHaveProperty('upsize_max_cap');
+      });
+
+      it('answers null, and writes nothing, for a program of another brand, or an id no program has', async () => {
+        await seed();
+        const before = await h.stored('offers');
+
+        await expect(
+          h
+            .port()
+            .setProgramOfBrand(id('saveBrand'), id('saveProgramOther'), SAVE),
+        ).resolves.toBeNull();
+        await expect(
+          h
+            .port()
+            .setProgramOfBrand(id('saveBrandAbove'), id('saveProgram'), SAVE),
+        ).resolves.toBeNull();
+        await expect(
+          h
+            .port()
+            .setProgramOfBrand(id('saveBrand'), id('saveProgramBetween'), SAVE),
+        ).resolves.toBeNull();
+        expect(await h.stored('offers')).toStrictEqual(before);
+      });
+
+      it('rejects a value the offer schema refuses, and writes nothing', async () => {
+        await seed();
+        const before = await h.stored('offers');
+
+        const error = await rejectionOf(
+          h.port().setProgramOfBrand(id('saveBrand'), id('saveProgram'), {
+            commission_store: 7,
+            partner_availability: 'sideways',
+          }),
+        );
+
+        expect((error as Error).name).toBe('ValidationError');
+        expect((error as Error).message).toContain('partner_availability');
+        expect(await h.stored('offers')).toStrictEqual(before);
+      });
+
+      it('two saves of different fields, started together, both land: neither puts back the field the other wrote', async () => {
+        await seed();
+        let open!: () => void;
+        const barrier = new Promise<void>((resolve) => {
+          open = resolve;
+        });
+        const worker = async (set: Record<string, unknown>) => {
+          await barrier;
+          return h
+            .port()
+            .setProgramOfBrand(id('saveBrand'), id('saveProgram'), set);
+        };
+        const rateSave = worker({ commission_store: 6.3 });
+        const capSave = worker({ max_cap: 250 });
+        open();
+
+        const [rateAnswer, capAnswer] = await Promise.all([rateSave, capSave]);
+
+        expect(rateAnswer).toMatchObject({ commission_store: 6.3 });
+        expect(capAnswer).toMatchObject({ max_cap: 250 });
+        expect(await storedRow('saveProgram')).toMatchObject({
+          commission_store: 6.3,
+          max_cap: 250,
+          updatedAt: WRITTEN_AT,
+        });
+      });
+
+      it('the same save sent twice leaves the program as the first left it, and answers it the same way both times', async () => {
+        await seed();
+
+        const first = await h
+          .port()
+          .setProgramOfBrand(id('saveBrand'), id('saveProgram'), SAVE);
+        const afterFirst = await h.stored('offers');
+        const second = await h
+          .port()
+          .setProgramOfBrand(id('saveBrand'), id('saveProgram'), SAVE);
+
+        expect(second).toStrictEqual(first);
+        expect(await h.stored('offers')).toStrictEqual(afterFirst);
+      });
+
+      it('writes outside any run: a program a run created and has not committed is not matched, and stays as the run wrote it', async () => {
+        let during: unknown = 'not written';
+
+        await h.transactions().run(async (tx) => {
+          await h
+            .port()
+            .createProgram(
+              newManualProgram(
+                h.idOf(ID.created),
+                h.idOf(ID.saveBrand),
+                641315,
+              ) as never,
+              tx,
+            );
+          during = await h
+            .port()
+            .setProgramOfBrand(id('saveBrand'), id('created'), {
+              commission_store: 6.3,
+            });
+        });
+
+        expect(during).toBeNull();
+        expect(await storedRow('created')).toMatchObject({
+          commission_store: 0,
+        });
+      });
+    });
+
     describe('a store failure throws', () => {
       it("isProgramOfBrand rejects with the store's error, never false", async () => {
         const error = await rejectionOf(
@@ -2704,6 +3810,88 @@ export function describeBrandRoutesPortContract(
             tx,
           ),
         );
+      });
+
+      it("listLiveBrandsNamed rejects with the store's error, never an empty list", async () => {
+        const error = await rejectionOf(
+          h.brokenPort().listLiveBrandsNamed(['Bulk Alpha']),
+        );
+
+        expect(h.isStoreDownError(error)).toBe(true);
+      });
+
+      it("listImpactProgramsOfBrands rejects with the store's error, never an empty list", async () => {
+        const error = await rejectionOf(
+          h.brokenPort().listImpactProgramsOfBrands([id('brand')]),
+        );
+
+        expect(h.isStoreDownError(error)).toBe(true);
+      });
+
+      it("findBrandDefaultCountry rejects with the store's error, never null", async () => {
+        const error = await rejectionOf(
+          h.brokenPort().findBrandDefaultCountry(id('brand')),
+        );
+
+        expect(h.isStoreDownError(error)).toBe(true);
+      });
+
+      it("isShopSlugHeldByAnother rejects with the store's error, never false", async () => {
+        const error = await rejectionOf(
+          h.brokenPort().isShopSlugHeldByAnother('held-live', id('brand')),
+        );
+
+        expect(h.isStoreDownError(error)).toBe(true);
+      });
+
+      it("setImpactProgramRates rejects with the store's error, never null, with and without a fee mode", async () => {
+        for (const feeMode of [undefined, 'not-manual', 'manual'] as const) {
+          const error = await rejectionOf(
+            h.brokenPort().setImpactProgramRates(
+              {
+                brandId: id('brand'),
+                programId: id('bulkProgram'),
+                ...(feeMode === undefined ? {} : { feeMode }),
+              },
+              { commission_store: 6.3 },
+            ),
+          );
+          expect(h.isStoreDownError(error)).toBe(true);
+        }
+      });
+
+      it("findWholeBrand rejects with the store's error, never null (Part 13)", async () => {
+        const error = await rejectionOf(
+          h.brokenPort().findWholeBrand(id('saveBrand')),
+        );
+
+        expect(h.isStoreDownError(error)).toBe(true);
+      });
+
+      it("findProgramSource rejects with the store's error, never null (Part 13)", async () => {
+        const error = await rejectionOf(
+          h.brokenPort().findProgramSource(id('saveBrand'), id('saveProgram')),
+        );
+
+        expect(h.isStoreDownError(error)).toBe(true);
+      });
+
+      it("findProgramTerms rejects with the store's error, never null (Part 13)", async () => {
+        const error = await rejectionOf(
+          h.brokenPort().findProgramTerms(id('saveBrand'), id('saveProgram')),
+        );
+
+        expect(h.isStoreDownError(error)).toBe(true);
+      });
+
+      it("setProgramOfBrand rejects with the store's error, never null (Part 13)", async () => {
+        const error = await rejectionOf(
+          h.brokenPort().setProgramOfBrand(id('saveBrand'), id('saveProgram'), {
+            commission_store: 6.3,
+          }),
+        );
+
+        expect(h.isStoreDownError(error)).toBe(true);
       });
     });
   });

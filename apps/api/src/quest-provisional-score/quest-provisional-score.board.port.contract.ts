@@ -23,6 +23,17 @@ import type { QuestProvisionalScoreBoardPort } from './quest-provisional-score.b
 export type BoardCollection =
   'quests' | 'users' | 'projections' | 'jobs' | 'leases';
 
+export interface BoardContractHarnessCapabilities {
+  /** PostgreSQL `quests` (0030_quests.sql) has `name`, not `title`. */
+  questNameField?: 'title' | 'name';
+  /** PostgreSQL `quests` lacks `provisional_scoring_frozen_at_is_null` marker. */
+  omitFrozenAtNull?: boolean;
+  /** PostgreSQL `score` is typed double precision; string decoys cannot insert. */
+  skipStringScoreDecoy?: boolean;
+  /** PostgreSQL `users.id` is NOT NULL PRIMARY KEY. */
+  skipNullUserIdSeed?: boolean;
+}
+
 export interface BoardContractHarness {
   port(): QuestProvisionalScoreBoardPort;
   reset(): Promise<void>;
@@ -31,6 +42,7 @@ export interface BoardContractHarness {
   /** The same port over a store whose every read fails. */
   brokenPort(): QuestProvisionalScoreBoardPort;
   isStoreFailure(error: unknown): boolean;
+  capabilities?: BoardContractHarnessCapabilities;
 }
 
 type Row = Record<string, unknown>;
@@ -188,6 +200,16 @@ export function describeBoardPortContract(
   describe(`${name}: the quest provisional-score board port`, () => {
     const harness = makeHarness();
     const port = () => harness.port();
+    const caps = harness.capabilities ?? {};
+    const questNameKey = caps.questNameField ?? 'title';
+    const expectedScoring = caps.omitFrozenAtNull
+      ? Object.fromEntries(
+          Object.entries(SCORING).filter(([key]) => key !== 'frozen_at'),
+        )
+      : SCORING;
+    const boardRowsSeed = caps.skipStringScoreDecoy
+      ? BOARD_ROWS.filter((row) => typeof row.score !== 'string')
+      : BOARD_ROWS;
 
     beforeEach(async () => {
       await harness.reset();
@@ -207,28 +229,28 @@ export function describeBoardPortContract(
         await harness.seed('quests', [
           {
             _id: OTHER_QUEST,
-            title: 'Other',
+            [questNameKey]: 'Other',
             provisional_scoring: { ...SCORING, state: 'shadow' },
           },
-          { _id: QUEST, title: 'Quest', provisional_scoring: SCORING },
+          { _id: QUEST, [questNameKey]: 'Quest', provisional_scoring: SCORING },
         ]);
         const quest = await port().findQuestById(QUEST.toHexString());
         expectPlainRow(quest);
         expect(quest).toStrictEqual({
           _id: QUEST,
-          title: 'Quest',
-          provisional_scoring: SCORING,
+          [questNameKey]: 'Quest',
+          provisional_scoring: expectedScoring,
         });
       });
 
       it('answers a quest stored without a scoring configuration without one', async () => {
         await harness.seed('quests', [
           { _id: OTHER_QUEST, provisional_scoring: SCORING },
-          { _id: QUEST, title: 'Plain' },
+          { _id: QUEST, [questNameKey]: 'Plain' },
         ]);
         expect(await port().findQuestById(QUEST.toHexString())).toStrictEqual({
           _id: QUEST,
-          title: 'Plain',
+          [questNameKey]: 'Plain',
         });
       });
 
@@ -258,7 +280,7 @@ export function describeBoardPortContract(
 
       it('ranks the quest members at the version with a score above 0, highest first, then the lower member id, skipping every decoy', async () => {
         await harness.seed('users', BOARD_USERS);
-        await harness.seed('projections', BOARD_ROWS);
+        await harness.seed('projections', boardRowsSeed);
         const rows = await board();
         expectPlainRow(rows);
         expect(rows).toStrictEqual([
@@ -272,15 +294,20 @@ export function describeBoardPortContract(
       });
 
       it('answers one member alone, after another member and a row stored without a member', async () => {
-        await harness.seed('users', [
-          {
-            _id: null,
-            id_firebase: 'fb-null',
-            username: 'stored-without-an-id',
-          },
-          user(3),
-          user(4),
-        ]);
+        await harness.seed(
+          'users',
+          caps.skipNullUserIdSeed
+            ? [user(3), user(4)]
+            : [
+                {
+                  _id: null,
+                  id_firebase: 'fb-null',
+                  username: 'stored-without-an-id',
+                },
+                user(3),
+                user(4),
+              ],
+        );
         await harness.seed('projections', [
           projection(30, { score: 900 }, ['user_id']),
           projection(4, { score: 500 }),
@@ -293,7 +320,7 @@ export function describeBoardPortContract(
 
       it('answers no row for a member without one', async () => {
         await harness.seed('users', BOARD_USERS);
-        await harness.seed('projections', BOARD_ROWS);
+        await harness.seed('projections', boardRowsSeed);
         expect(await board(member(9).toHexString())).toStrictEqual([]);
       });
 
@@ -417,7 +444,7 @@ export function describeBoardPortContract(
       it("answers the quest's evidence rows at the version, members that still exist, highest score first, then the lower member id, with exactly the evidence fields", async () => {
         await harness.seed('users', BOARD_USERS);
         await harness.seed('projections', [
-          ...BOARD_ROWS.slice(0, -1),
+          ...boardRowsSeed.slice(0, -1),
           projection(8, { score: 30 }, ['projected_at']),
         ]);
         const rows = await port().adminProjectionRows(QUEST.toHexString(), 2);

@@ -1,23 +1,24 @@
-import { Injectable, Logger, Optional } from '@nestjs/common';
-import { InjectConnection, InjectModel } from '@nestjs/mongoose';
-import { Connection, Model, Types } from 'mongoose';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
+import type { Types } from 'mongoose';
 
-import { normalizeReferralCode } from '../common/referral-code';
 import { isLegacyCronEnabled } from '../common/legacy-cron-gate';
 import {
   type ReferralReconcileMode,
   referralReconcileMode,
 } from './referral-reconcile-gate';
-import { reconcileReferralAttribution } from './referral-reconcile';
-import { advanceReferralMemberSteps } from './referral-step-advance';
 import {
-  QuestOutbox,
-  QuestOutboxDocument,
-} from 'src/quest-task-engine/schemas/quest-outbox.schema';
-import { ReferralClaim } from './schemas/referral-claim.schema';
-import { ReferralFunnelDay } from './schemas/referral-funnel-day.schema';
-import { ReferralVisit } from './schemas/referral-visit.schema';
-import { User } from './schemas/user.schema';
+  reconcileReferralAttribution,
+  type ReferralReconcileDeps,
+} from './referral-reconcile';
+import {
+  ReferralReconcilePort,
+  type ReconcileFriendState,
+} from './referral-reconcile.port';
+import {
+  advanceReferralMemberSteps,
+  type ReferralStepAdvanceDeps,
+} from './referral-step-advance';
+import type { ReferralMemberStep } from './referral-member-step';
 
 /**
  * The nightly repair, and the forward funnel catching up.
@@ -42,29 +43,13 @@ export class ReferralReconcileService {
   private readonly logger = new Logger(ReferralReconcileService.name);
 
   constructor(
-    @InjectConnection() private readonly connection: Connection,
-    @InjectModel(User.name) private readonly userModel: Model<User>,
     @Optional()
-    @InjectModel(ReferralVisit.name)
-    private readonly visitModel?: Model<ReferralVisit>,
-    @Optional()
-    @InjectModel(ReferralClaim.name)
-    private readonly claimModel?: Model<ReferralClaim>,
-    @Optional()
-    @InjectModel(ReferralFunnelDay.name)
-    private readonly funnelModel?: Model<ReferralFunnelDay>,
-    /*
-     * Where a rescued invitation's JOIN POINTS are queued. Optional like its
-     * siblings so a missing registration cannot stop the repair running, and
-     * counted in the summary when it is absent rather than passing silently.
-     */
-    @Optional()
-    @InjectModel(QuestOutbox.name)
-    private readonly questOutboxModel?: Model<QuestOutboxDocument>,
+    @Inject(ReferralReconcilePort)
+    private readonly port?: ReferralReconcilePort,
   ) {}
 
   mode(): ReferralReconcileMode {
-    if (!this.visitModel || !this.claimModel || !this.funnelModel) return 'off';
+    if (!this.port || !this.port.isReady()) return 'off';
     return referralReconcileMode({
       apply: process.env.REFERRAL_RECONCILE_APPLY,
       cronEnabled: isLegacyCronEnabled(),
@@ -77,29 +62,13 @@ export class ReferralReconcileService {
    */
   async run(): Promise<void> {
     const mode = this.mode();
-    if (mode === 'off') return;
+    if (mode === 'off' || !this.port) return;
     const apply = mode === 'apply';
 
     try {
-      const credited = await reconcileReferralAttribution(
-        {
-          claimModel: this.claimModel!,
-          resolveCode: (code) => this.resolveCode(code),
-          questOutboxModel: this.questOutboxModel as never,
-          userModel: this.userModel as never,
-          visitModel: this.visitModel as never,
-        },
-        { apply },
-      );
-
-      const steps = await advanceReferralMemberSteps(
-        {
-          friendState: (friendId) => this.friendState(friendId),
-          funnelModel: this.funnelModel!,
-          visitModel: this.visitModel as never,
-        },
-        { apply },
-      );
+      const { credited, steps } = await executeReferralReconcile(this.port, {
+        apply,
+      });
 
       this.logger.log(
         `Referral reconcile (${mode}): examined=${credited.examined} ` +
@@ -124,75 +93,127 @@ export class ReferralReconcileService {
       );
     }
   }
+}
 
-  /**
-   * An invite value to an account, in either shape a link can carry.
-   *
-   * `?ref=K7M2QX` stores the six-character code and the older `?referral_id=`
-   * stores the inviter's raw id. Plenty of the second are still in circulation,
-   * so reading only the first would reconcile half the funnel to nobody.
-   */
-  private async resolveCode(code: string): Promise<string | null> {
-    const raw = code.trim();
-    try {
-      if (raw.length === 24 && Types.ObjectId.isValid(raw)) {
-        const byId = await this.userModel
-          .findById(raw)
-          .select('_id')
-          .lean()
-          .exec();
-        return byId ? String((byId as { _id: unknown })._id) : null;
-      }
-      const normalized = normalizeReferralCode(raw);
-      if (!normalized) return null;
-      const owner = await this.userModel
-        .findOne({ referral_code: normalized })
-        .select('_id')
-        .lean()
-        .exec();
-      return owner ? String((owner as { _id: unknown })._id) : null;
-    } catch {
-      return null;
-    }
-  }
+export interface ExecuteReferralReconcileOptions {
+  apply: boolean;
+  limit?: number;
+}
 
-  private async friendState(friendId: Types.ObjectId): Promise<{
-    phoneVerified: boolean;
-    activated: boolean;
-    conversionApproved: boolean;
-  }> {
-    const db = this.connection.db;
-    if (!db) {
-      return {
-        activated: false,
-        conversionApproved: false,
-        phoneVerified: false,
-      };
-    }
-
-    const [member, activation, conversion] = await Promise.all([
-      this.userModel
-        .findById(friendId)
-        .select('verified_phone_e164')
-        .lean()
-        .exec(),
-      db.collection('affiliate_mint_reservations').findOne({
-        status: { $in: ['provider_succeeded', 'committed'] },
-        user_id: friendId,
+export async function executeReferralReconcile(
+  port: ReferralReconcilePort,
+  options: ExecuteReferralReconcileOptions,
+): Promise<{
+  credited: Awaited<ReturnType<typeof reconcileReferralAttribution>>;
+  steps: Awaited<ReturnType<typeof advanceReferralMemberSteps>>;
+}> {
+  const apply = options.apply === true;
+  const reconcileDeps: ReferralReconcileDeps = {
+    claimModel: {
+      create: (doc) => port.createApprovedClaim(doc),
+    },
+    resolveCode: (code) => port.resolveCode(code),
+    questOutboxModel: {
+      updateOne: (_filter, update) => {
+        const doc = (update.$setOnInsert ?? {}) as Record<string, unknown>;
+        return port.upsertQuestOutboxRepaired(doc);
+      },
+    },
+    userModel: {
+      find: (filter) => ({
+        limit: (count) => ({
+          lean: () => ({
+            exec: async () => {
+              const rawIn = (filter._id as { $in?: unknown[] } | undefined)
+                ?.$in;
+              const ids = Array.isArray(rawIn)
+                ? (rawIn as Types.ObjectId[])
+                : [];
+              return (await port.findUsersWithoutInviter(
+                ids,
+                count,
+              )) as unknown as Record<string, unknown>[];
+            },
+          }),
+        }),
       }),
-      db.collection('conversions').findOne({
-        conversion_status: { $in: ['approved', 'paid'] },
-        user_id: friendId,
+      findById: (id) => ({
+        select: () => ({
+          lean: () => ({
+            exec: async () => {
+              const referredBy = await port.readReferredBy(String(id));
+              return referredBy === null
+                ? null
+                : { _id: id, referred_by: referredBy };
+            },
+          }),
+        }),
       }),
-    ]);
+      updateOne: async (filter, update) => {
+        const friendId = filter._id as Types.ObjectId;
+        const inviterId = String(
+          (update.$set as { referred_by?: unknown } | undefined)?.referred_by ??
+            '',
+        );
+        const modified = await port.setInviterIfUnset(friendId, inviterId);
+        return { modifiedCount: modified ? 1 : 0 };
+      },
+    },
+    visitModel: {
+      find: (filter) => ({
+        lean: () => ({
+          exec: () =>
+            port.findVisitsByConvertedUserId(
+              filter.converted_user_id as Types.ObjectId,
+            ),
+        }),
+        limit: (count) => ({
+          lean: () => ({
+            exec: async () =>
+              (await port.findConvertedVisitsWithReferralCode(
+                count,
+              )) as unknown as Record<string, unknown>[],
+          }),
+        }),
+      }),
+    },
+  };
 
-    return {
-      activated: Boolean(activation),
-      conversionApproved: Boolean(conversion),
-      phoneVerified: Boolean(
-        (member as { verified_phone_e164?: unknown } | null)
-          ?.verified_phone_e164,
-      ),
-    };
-  }
+  const credited = await reconcileReferralAttribution(reconcileDeps, {
+    apply,
+    ...(options.limit !== undefined ? { limit: options.limit } : {}),
+  });
+
+  const stepDeps: ReferralStepAdvanceDeps = {
+    friendState: (friendId): Promise<ReconcileFriendState> =>
+      port.friendState(friendId),
+    funnelModel: {
+      updateOne: async () => undefined,
+    },
+    visitModel: {
+      distinct: () => port.distinctConvertedUserIds(),
+      find: (filter) => ({
+        lean: () => ({
+          exec: () =>
+            port.findVisitsByConvertedUserId(
+              filter.converted_user_id as Types.ObjectId,
+            ),
+        }),
+      }),
+      updateMany: async (filter, update) => {
+        const userId = filter.converted_user_id as Types.ObjectId;
+        const step = (
+          update.$addToSet as { steps_reached?: ReferralMemberStep }
+        )?.steps_reached;
+        const now = (update.$set as { last_seen_at?: Date } | undefined)
+          ?.last_seen_at;
+        if (step) {
+          await port.recordReferralMemberStep({ now, step, userId });
+        }
+      },
+    },
+  };
+
+  const steps = await advanceReferralMemberSteps(stepDeps, { apply });
+  return { credited, steps };
 }

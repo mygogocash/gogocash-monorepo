@@ -135,6 +135,10 @@ describe("PopupStatusPage: drawn states", () => {
       await screen.findByRole("heading", { level: 2, name: "Not showing" }),
     ).toBeTruthy();
     expect(await screen.findByText("Pop-up 2")).toBeTruthy();
+    const table = screen.getByRole("table", { name: "Not showing" });
+    expect(
+      within(table).getByRole("columnheader", { name: "Reason" }),
+    ).toBeTruthy();
     expect(screen.getAllByText("Starts later").length).toBeGreaterThan(0);
     expect(screen.getAllByText("Needs a picture").length).toBeGreaterThan(0);
     expect(screen.getByText("Empty slot")).toBeTruthy();
@@ -257,5 +261,21 @@ describe("PopupStatusPage: on a phone, below 768px (#5707)", () => {
     renderPage();
     const list = await screen.findByRole("list", { name: "Not showing" });
     expect(within(list).queryAllByRole("link")).toHaveLength(0);
+  });
+
+  it("drops unsafe javascript: popup image URLs in the phone preview", async () => {
+    const unsafe = FIXTURE_POPUPS_1A.map((popup, index) =>
+      index === 0
+        ? {
+            ...popup,
+            imageDesktop: "javascript:alert(1)",
+            imageMobile: "javascript:alert(1)",
+          }
+        : popup,
+    );
+    api.fetchAdminAppOpenPopups.mockResolvedValue(unsafe);
+    const { container } = renderPage();
+    await screen.findByText("Pop-up 1");
+    expect(container.querySelector("img")).toBeNull();
   });
 });

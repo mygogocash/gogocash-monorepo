@@ -5,6 +5,11 @@ import React, { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { SUPPORT_BUTTON_CLASS } from "@/components/ui/button/SupportButton";
+import {
+  classicSkinScope,
+  isClassicSkinOn,
+  SKIN_MENU_ITEM,
+} from "@/redesign/classicSkin";
 
 /**
  * The row menu every admin table uses.
@@ -171,6 +176,9 @@ export default function RowActionsMenu({
             ref={menuRef}
             role="menu"
             aria-label={menuLabel ?? label}
+            // Outside the frame's content area, so the menu carries the
+            // classic skin's scope itself (src/redesign/classicSkin.ts).
+            {...classicSkinScope()}
             style={{
               position: "fixed",
               top: anchor.top,
@@ -180,7 +188,9 @@ export default function RowActionsMenu({
             className="min-w-[11rem] rounded-lg border border-gray-200 bg-white py-1 shadow-lg dark:border-gray-600 dark:bg-gray-900"
           >
             {visible.map((action) => {
-              const tone = ITEM_TONE[action.tone ?? "default"];
+              const tone = (isClassicSkinOn() ? SKIN_MENU_ITEM : ITEM_TONE)[
+                action.tone ?? "default"
+              ];
               const className = `${ITEM_BASE} ${
                 action.disabled ? ITEM_DISABLED : tone
               }`;

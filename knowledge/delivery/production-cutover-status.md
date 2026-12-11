@@ -1,36 +1,44 @@
 ---
 type: Environment
 title: Production cutover status
-description: Canonical production is Railway. DNS cutover is done; cron ownership and Cloud Run scale-to-zero still need founder close-out.
+description: Live production runs end-to-end on Cloudflare Workers, Cloudflare Containers (Singapore), and Neon PostgreSQL 19; all Railway app/API/worker services are deleted.
 tags: [audience:internal, delivery, money-path]
-timestamp: 2026-07-28T00:00:00Z
+timestamp: 2026-12-10T14:00:00Z
 ---
 
 # Production cutover status
 
-**Canonical production is Railway**, backed by Railway Mongo `rs0`.
-DNS cutover is done. Cloud Run is parked for rollback.
+**Live production (Dec 2026 — cutover complete):**
+- **Web & Admin:** **Cloudflare Workers** (`gogocash-customer-web` on `app.gogocash.co` / `gogocash.co` / `www`, and Google/passkey-authenticated OpenNext `gogocash-admin` on `admin.gogocash.co`), deployed by `.depot/workflows/cloudflare-workers.yml`.
+- **API & Worker:** **Cloudflare Containers** (`durable_object` scheduling pinned to Singapore `sin22` via `locationHint: "apac-se"`, `standard-1` instances), deployed by `.depot/workflows/cloudflare-api-container.yml`:
+  - `gogocash-api` (`gogocash-api-do`) serving `api.gogocash.co` (`keep_warm=true`, `CRON_ENABLED=false`)
+  - `gogocash-worker` (`gogocash-worker-do`) owning all background schedules (`CRON_ENABLED=true`, `SCHEDULER_LOCK_ENABLED=1`, public HTTP disabled with `404 WORKER_HTTP_DISABLED`, heartbeat attested via `CLOUDFLARE_APPLICATION_ID` + `CLOUDFLARE_SERVICE_NAME`)
+  - `gogocash-api-preview` (`gogocash-api-preview-do`) serving `api-preview.gogocash.co`
+- **Database:** **Neon PostgreSQL 19** (AWS Singapore `ap-southeast-1`, `DATA_STORE=postgres`), with encrypted pg_dump backups to private Cloudflare R2 via `.depot/workflows/postgres-backup.yml`.
+- **Railway & DNS:** Zero Railway DNS records remain (all 8 live hostnames use proxied `AAAA 100::` Worker routes). All 4 retired Railway services (`gogocash-api`, `gogocash-worker`, `gogocash-api-preview`, `mongo-preview`) were deleted on 2026-12-10. Only `MongoDB` and `mongo-backup` remain on Railway production as a 7-day read-only archive copy (eligible for deletion after ~2026-12-17).
 
-## Verified 2026-07-28
+## Verified 2026-12-10
+
+| Surface      | Live production runtime                                                               | Rollback / archive copy                                                |
+| ------------ | ------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| Customer web | Cloudflare Worker `gogocash-customer-web` (`app.gogocash.co`, `gogocash.co`, `www`)   | Cloudflare Worker version rollback; Cloud Run parked                   |
+| Admin        | Cloudflare Worker `gogocash-admin` (`admin.gogocash.co`)                              | Cloudflare Worker version rollback; Cloud Run parked                   |
+| API          | Cloudflare Container `gogocash-api` / `gogocash-api-do` (`api.gogocash.co`, SG)       | Cloudflare Worker version rollback (`wrangler rollback`); Cloud Run parked |
+| Worker       | Cloudflare Container `gogocash-worker` / `gogocash-worker-do` (cron/quest/withdrawals) | Never run schedulers on two stacks simultaneously                      |
+| Database     | Neon PostgreSQL 19 (AWS Singapore, `production` branch) + encrypted R2 pg_dump        | Railway `MongoDB` + `mongo-backup` (7-day archive only); Atlas parked  |
+
+## Historical Railway cutover baseline (2026-07-28)
+
+Prior to the Dec 2026 Neon PostgreSQL 19 and Cloudflare Workers edge cutovers,
+canonical production moved from GCP Cloud Run / Atlas to Railway + Mongo `rs0`:
 
 | Fact                       | Evidence                                                                                                                                                                                                                                                                                                                                 |
 | -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Canonical hosts on Railway | `api` / `app` / `admin.gogocash.co` are **ACTIVE** Railway custom domains on the production services. Responses include `x-railway-*` headers.                                                                                                                                                                                           |
-| Legacy beta aliases        | `beta` and `admin-beta` are redirect-only compatibility entrances; `api-beta` remains a direct alias temporarily for installed old clients. New production output uses canonical hosts only.                                                                                                                                             |
-| Live database              | Production service inventory contains one `MongoDB` service for internal `rs0`. The immutable 2026-07-28 archive restored with users 760, conversions 47,696, usermycashbacks 1,410,613, points 16,891, offers 262, and withdraws 96.                                                                                                    |
-| Source containment         | Production mobile, admin, API, and backup source triggers all watch `production` (`npm run railway:lane-check`). Exact-SHA isolation still needs dedicated preview services per [#1087](https://github.com/mygogocash/gogocash-monorepo/issues/1087) — see [railway-preview-service-split](../../docs/railway-preview-service-split.md). |
-| Scheduler ownership        | Railway production API has cron, quest-task v2, and withdrawals **enabled** (redeploy SUCCESS).                                                                                                                                                                                                                                          |
-| Cloud Run parked           | Project `cogent-coyote-472808-m1` services `gogocash` / `admin` / `gogocash-web` / `web-new`: `minScale` 0, `maxScale` 1 (`maxScale` 0 rejected by API). API kill switches leave cron, quest-task v2, and withdrawals **disabled**. Traffic on that revision.                                                                            |
-| Atlas                      | Rollback copy only.                                                                                                                                                                                                                                                                                                                      |
-
-## Host split
-
-|              | Railway — live prod                                  | Cloud Run — parked rollback         |
-| ------------ | ---------------------------------------------------- | ----------------------------------- |
-| Customer web | `app.gogocash.co` (`beta` redirects inbound)         | parked (`gogocash-web` / `web-new`) |
-| API          | `api.gogocash.co` (`api-beta` old-client bridge)     | parked (`gogocash`)                 |
-| Admin        | `admin.gogocash.co` (`admin-beta` redirects inbound) | parked (`admin`)                    |
-| Database     | Railway `MongoDB` service, `rs0`                     | Atlas retained as rollback copy     |
+| Legacy beta aliases        | `beta`, `admin-beta`, and `api-beta` are retired; new production output uses canonical hosts only.                                                                                                                                                                                                                                       |
+| Immutable 2026-07-28 Mongo baseline | Restored with users 760, conversions 47,696, usermycashbacks 1,410,613, points 16,891, offers 262, and withdraws 96.                                                                                                                                                                                                            |
+| Source containment         | Production Railway services watch `production` (`npm run railway:lane-check`). Dedicated preview services enforce exact-SHA isolation per [#1087](https://github.com/mygogocash/gogocash-monorepo/issues/1087) — see [railway-preview-service-split](../../docs/railway-preview-service-split.md).                                         |
+| Scheduler ownership        | Railway production owns cron, quest-task v2, and withdrawals. Cloud Run kill switches leave them **disabled**.                                                                                                                                                                                                                           |
+| Cloud Run parked           | Project `cogent-coyote-472808-m1` services `gogocash` / `admin` / `gogocash-web` / `web-new`: `minScale` 0, `maxScale` 1 (`maxScale` 0 rejected by API).                                                                                                                                                                                 |
 
 ## Issue #974 resolution
 
@@ -43,11 +51,11 @@ new deploy mechanism.
 
 ## Remaining founder close-out
 
-1. Confirm Cloud Run stays at scale-to-zero (min 0 / max 1) and is not deleted for ≥7 days.
-2. Keep Atlas as the rollback copy; rotate its password after the rollback window if it was exposed.
-3. Do not re-enable Cloud Run schedulers while Railway owns the money path.
+1. After ~7 days (~2026-12-17), delete the last 2 Railway archive services (`MongoDB` + `mongo-backup`) once Neon PG 19 + R2 backups have soaked cleanly.
+2. Confirm Cloud Run stays at scale-to-zero (min 0 / max 1) and keep Atlas parked until you explicitly choose to decommission legacy GCP/Atlas.
+3. Never re-enable Cloud Run or Railway schedulers while Cloudflare Container `gogocash-worker` owns the money path.
 
-DNS remains the emergency lever: pointing `*.gogocash.co` Cloudflare records back at Cloud Run is instant at the edge. Re-confirm against Cloudflare before acting on host claims in an incident.
+Cloudflare Worker version rollback (`wrangler rollback`) is instant at the edge across web, admin, API, and worker. Re-confirm against Cloudflare before acting on host claims in an incident.
 
 ## Canonical output contract
 

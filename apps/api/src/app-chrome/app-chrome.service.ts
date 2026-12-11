@@ -83,17 +83,17 @@ export class AppChromeService implements OnApplicationBootstrap {
   async seedLaunchFavorites(): Promise<void> {
     try {
       const updatedAt = new Date();
-      for (const [market, destination] of Object.entries(
-        APP_CHROME_LAUNCH_SEED,
-      )) {
-        await this.cells.insertCellIfAbsent({
-          market,
-          slot: 'bottom_nav_4',
-          destination,
-          updated_at: updatedAt,
-          updated_by: APP_CHROME_SEED_ACTOR,
-        });
-      }
+      await Promise.all(
+        Object.entries(APP_CHROME_LAUNCH_SEED).map(([market, destination]) =>
+          this.cells.insertCellIfAbsent({
+            market,
+            slot: 'bottom_nav_4',
+            destination,
+            updated_at: updatedAt,
+            updated_by: APP_CHROME_SEED_ACTOR,
+          }),
+        ),
+      );
       this.logger.log('app_chrome_launch_seed_ready');
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);

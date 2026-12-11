@@ -1,4 +1,8 @@
 import { applyMigrationFile } from 'src/data-access/postgres/apply-migration';
+import {
+  type PgPoolConnection,
+  type PgPoolExecutor,
+} from 'src/data-access/postgres/pg-sql';
 import { sqlStateOf } from 'src/data-access/postgres/transaction-retry';
 import {
   externalPostgresConfigured,
@@ -6,10 +10,6 @@ import {
   startTestPostgres,
   type TestPostgres,
 } from 'src/test-support/local-postgres';
-import {
-  prismaOnPool,
-  type SpecPrismaClient,
-} from 'src/test-support/prisma-on-pool';
 
 import { bangkokDayKey } from 'src/utils/bangkok-day';
 
@@ -185,22 +185,21 @@ async function storedRows(
 }
 
 function harness(
-  prisma: SpecPrismaClient,
   pool: Pool,
   schema: string,
   brokenSchema: string,
   slowSchema: string,
 ) {
   return {
-    port: () => new PostgresShopOrdersWatchRunsAdapter(prisma, schema),
+    port: () => new PostgresShopOrdersWatchRunsAdapter(pool, schema),
     reset: async () => {
       await pool.query(`TRUNCATE "${schema}".${TABLE}`);
     },
     stored: () => storedRows(pool, schema),
     store: (row: Record<string, unknown>) => insertRow(pool, schema, row),
     brokenPort: () =>
-      new PostgresShopOrdersWatchRunsAdapter(prisma, brokenSchema),
-    slowPort: () => new PostgresShopOrdersWatchRunsAdapter(prisma, slowSchema),
+      new PostgresShopOrdersWatchRunsAdapter(pool, brokenSchema),
+    slowPort: () => new PostgresShopOrdersWatchRunsAdapter(pool, slowSchema),
     msPerRow: SLOW_MS_PER_ROW,
     slowReadMs: SLOW_ROWS * SLOW_MS_PER_ROW,
     isTimeLimitError: isStatementTimeout,
@@ -214,7 +213,6 @@ describePostgres(
     let server: TestPostgres;
     let schema: string;
     let pool: Pool;
-    let prisma: SpecPrismaClient;
     let brokenSchema: string;
     let slowSchema: string;
 
@@ -224,7 +222,6 @@ describePostgres(
       brokenSchema = await server.createSchema('broken');
       slowSchema = await server.createSchema('slow');
       pool = server.newPool();
-      prisma = await prismaOnPool(pool);
       await applyMigrationFile(pool, MIGRATION, schema);
       await applyMigrationFile(pool, MIGRATION, slowSchema);
       await pool.query(`ALTER TABLE "${slowSchema}".${TABLE} RENAME TO rows`);
@@ -272,16 +269,15 @@ describePostgres(
     });
 
     afterAll(async () => {
-      await prisma?.$disconnect().catch(() => undefined);
       await server?.stop();
     });
 
     describeShopOrdersWatchRunsPortContract('PostgreSQL', () =>
-      harness(prisma, pool, schema, brokenSchema, slowSchema),
+      harness(pool, schema, brokenSchema, slowSchema),
     );
 
     it('refuses a schema name that is not lowercase letters, digits and _', () => {
-      const client = {} as unknown as SpecPrismaClient;
+      const client = {} as PgPoolConnection;
       expect(
         () => new PostgresShopOrdersWatchRunsAdapter(client, 'a"; DROP'),
       ).toThrow(/schema name/);
@@ -305,7 +301,7 @@ describePostgres(
     });
 
     describe('missing-field and scope-widening', () => {
-      const port = () => new PostgresShopOrdersWatchRunsAdapter(prisma, schema);
+      const port = () => new PostgresShopOrdersWatchRunsAdapter(pool, schema);
 
       beforeEach(async () => {
         await pool.query(`TRUNCATE "${schema}".${TABLE}`);
@@ -462,7 +458,7 @@ describePostgres(
     });
 
     describe('the Bangkok day, the 90-day cutoff and the shop cap', () => {
-      const port = () => new PostgresShopOrdersWatchRunsAdapter(prisma, schema);
+      const port = () => new PostgresShopOrdersWatchRunsAdapter(pool, schema);
       const ranAt = new Date('2026-10-28T17:30:00.000Z');
 
       beforeEach(async () => {
@@ -582,7 +578,7 @@ describePostgres(
     });
 
     describe('the last write wins at a fixed time', () => {
-      const port = () => new PostgresShopOrdersWatchRunsAdapter(prisma, schema);
+      const port = () => new PostgresShopOrdersWatchRunsAdapter(pool, schema);
       const later = new Date('2026-11-02T03:04:05.006Z');
       const earlier = new Date('2026-11-01T01:02:03.004Z');
 
@@ -636,7 +632,7 @@ describePostgres(
     });
 
     describe('distinct counts and a tap reason a later write clears', () => {
-      const port = () => new PostgresShopOrdersWatchRunsAdapter(prisma, schema);
+      const port = () => new PostgresShopOrdersWatchRunsAdapter(pool, schema);
       const day = '2026-10-29';
       const counts = {
         programmes: 12,
@@ -679,21 +675,20 @@ describePostgres(
 
     describe('a read that fails does not answer empty', () => {
       it('listNewest throws when the second read rejects', async () => {
-        let reads = 0;
         const tx = {
-          $queryRaw: async () => {
-            reads += 1;
-            if (reads === 1) return [];
+          query: async () => {
             throw new Error('select failed');
           },
-          $executeRaw: async () => 0,
+          queryOne: async () => null,
+          execute: async () => 0,
         };
-        const client = {
-          $transaction: async (fn: (inner: typeof tx) => Promise<unknown>) =>
-            fn(tx),
-          $queryRaw: async () => [],
-          $executeRaw: async () => 0,
-        } as unknown as SpecPrismaClient;
+        const client: PgPoolExecutor = {
+          runWithStatementTimeout: async (_timeout, fn) => fn(tx),
+          runInPoolTransaction: async (fn) => fn(tx),
+          query: async () => [],
+          queryOne: async () => null,
+          execute: async () => 0,
+        };
         const error = await new PostgresShopOrdersWatchRunsAdapter(
           client,
           'main',
@@ -708,21 +703,20 @@ describePostgres(
       });
 
       it('findDay throws when the second read rejects', async () => {
-        let reads = 0;
         const tx = {
-          $queryRaw: async () => {
-            reads += 1;
-            if (reads === 1) return [];
+          query: async () => {
             throw new Error('select failed');
           },
-          $executeRaw: async () => 0,
+          queryOne: async () => null,
+          execute: async () => 0,
         };
-        const client = {
-          $transaction: async (fn: (inner: typeof tx) => Promise<unknown>) =>
-            fn(tx),
-          $queryRaw: async () => [],
-          $executeRaw: async () => 0,
-        } as unknown as SpecPrismaClient;
+        const client: PgPoolExecutor = {
+          runWithStatementTimeout: async (_timeout, fn) => fn(tx),
+          runInPoolTransaction: async (fn) => fn(tx),
+          query: async () => [],
+          queryOne: async () => null,
+          execute: async () => 0,
+        };
         const error = await new PostgresShopOrdersWatchRunsAdapter(
           client,
           'main',
@@ -737,21 +731,17 @@ describePostgres(
       });
 
       it('listNewest throws when the first read rejects', async () => {
-        let reads = 0;
-        const tx = {
-          $queryRaw: async () => {
-            reads += 1;
-            if (reads === 1) throw new Error('set_config failed');
-            return [];
+        const client: PgPoolExecutor = {
+          runWithStatementTimeout: async () => {
+            throw new Error('set_config failed');
           },
-          $executeRaw: async () => 0,
+          runInPoolTransaction: async () => {
+            throw new Error('set_config failed');
+          },
+          query: async () => [],
+          queryOne: async () => null,
+          execute: async () => 0,
         };
-        const client = {
-          $transaction: async (fn: (inner: typeof tx) => Promise<unknown>) =>
-            fn(tx),
-          $queryRaw: async () => [],
-          $executeRaw: async () => 0,
-        } as unknown as SpecPrismaClient;
         const error = await new PostgresShopOrdersWatchRunsAdapter(
           client,
           'main',
@@ -766,21 +756,17 @@ describePostgres(
       });
 
       it('findDay throws when the first read rejects', async () => {
-        let reads = 0;
-        const tx = {
-          $queryRaw: async () => {
-            reads += 1;
-            if (reads === 1) throw new Error('set_config failed');
-            return [];
+        const client: PgPoolExecutor = {
+          runWithStatementTimeout: async () => {
+            throw new Error('set_config failed');
           },
-          $executeRaw: async () => 0,
+          runInPoolTransaction: async () => {
+            throw new Error('set_config failed');
+          },
+          query: async () => [],
+          queryOne: async () => null,
+          execute: async () => 0,
         };
-        const client = {
-          $transaction: async (fn: (inner: typeof tx) => Promise<unknown>) =>
-            fn(tx),
-          $queryRaw: async () => [],
-          $executeRaw: async () => 0,
-        } as unknown as SpecPrismaClient;
         const error = await new PostgresShopOrdersWatchRunsAdapter(
           client,
           'main',
@@ -800,7 +786,6 @@ describePostgres(
       : describe;
     describeZones('with the database TimeZone Asia/Bangkok', () => {
       let zonePool: Pool;
-      let zonePrisma: SpecPrismaClient;
       let database: string;
 
       beforeAll(async () => {
@@ -812,11 +797,9 @@ describePostgres(
           `ALTER DATABASE ${database} SET TimeZone = 'Asia/Bangkok'`,
         );
         zonePool = server.newPool();
-        zonePrisma = await prismaOnPool(server.newPool(2));
       });
 
       afterAll(async () => {
-        await zonePrisma?.$disconnect().catch(() => undefined);
         await server
           .newPool(1)
           .query(`ALTER DATABASE ${database} RESET TimeZone`);
@@ -825,7 +808,7 @@ describePostgres(
       it('reads the stored instant back as the same UTC instant', async () => {
         await zonePool.query(`TRUNCATE "${schema}".${TABLE}`);
         const at = new Date('2026-10-28T17:00:00.000Z');
-        const port = new PostgresShopOrdersWatchRunsAdapter(zonePrisma, schema);
+        const port = new PostgresShopOrdersWatchRunsAdapter(zonePool, schema);
         await port.replaceDay(write({ _id: '2026-10-29', ran_at: at }));
         const found = await port.findDay('2026-10-29');
         expect(found?.ran_at).toEqual(at);

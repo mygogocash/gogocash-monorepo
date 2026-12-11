@@ -943,6 +943,54 @@ describe('Quest provisional-score operator runtime', () => {
     ).not.toBe(expected);
   });
 
+  // Product rule, 6 Dec 2026: a quest starting on or after 1 Jan 2027 Bangkok
+  // never reads a brand's own extra_point, so a change to one is not drift in
+  // that quest's economics and must not stop its operator run. Its own tasks
+  // still bind.
+  it('given a January 2027 quest > then brand extra points do not bind and its tasks still do', () => {
+    const quest = {
+      _id: new Types.ObjectId('6a43f952106c296bf96389be'),
+      start_date: new Date('2026-12-31T17:00:00.000Z'),
+      end_date: new Date('2027-01-31T17:00:00.000Z'),
+      status: 'open',
+      reward_model: 'legacy_v1',
+      rewards: [],
+      tasks: [
+        {
+          task_type: 'brand_purchase',
+          merchant_id: 10,
+          points: 20,
+          enabled: true,
+        },
+      ],
+      provisional_scoring: null,
+    };
+    const offers = [
+      {
+        _id: new Types.ObjectId('000000000000000000000121'),
+        merchant_id: 10,
+        extra_point: 20,
+        disabled: false,
+        status: 'approved',
+        updatedAt: new Date('2027-01-01T00:00:00.000Z'),
+      },
+    ];
+    const expected = questScoreOperationalEvidenceHash(quest, offers);
+
+    expect(
+      questScoreOperationalEvidenceHash(quest, [
+        { ...offers[0], extra_point: 21 },
+      ]),
+    ).toBe(expected);
+    expect(questScoreOperationalEvidenceHash(quest, [])).toBe(expected);
+    expect(
+      questScoreOperationalEvidenceHash(
+        { ...quest, tasks: [{ ...quest.tasks[0], points: 21 }] },
+        offers,
+      ),
+    ).not.toBe(expected);
+  });
+
   it('stops before batch writes when operational economics drift', async () => {
     const moneyBoundaryHash = jest.fn();
     const runtime = Object.create(

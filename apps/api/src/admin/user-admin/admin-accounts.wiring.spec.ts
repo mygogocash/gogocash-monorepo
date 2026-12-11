@@ -10,7 +10,13 @@ import { JwtService } from '@nestjs/jwt';
 import { getConnectionToken, getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
 import { Types } from 'mongoose';
+import type { Pool } from 'pg';
 
+import {
+  DataAccessModule,
+  POSTGRES_POOL,
+} from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 import { TransactionPort } from 'src/data-access/transaction.port';
 import { RejectionReasonService } from 'src/involve/rejection-reason.service';
 
@@ -29,6 +35,7 @@ import {
   MongoAdminAccountsAdapter,
 } from './admin-accounts.mongo.adapter';
 import { AdminAccountsPort } from './admin-accounts.port';
+import { PostgresAdminAccountsAdapter } from './admin-accounts.postgres.adapter';
 import { AdminLoginLockout } from './admin-login-lockout';
 import { UserAdmin } from './schemas/user-admin.schema';
 import { fakeAdminAccountsStore } from './testing/fake-admin-accounts-store';
@@ -136,7 +143,7 @@ describe("the admin accounts port's wiring (#6402 Part 14)", () => {
     ) as unknown[];
     expect(params.indexOf(AdminAccountsPort)).toBe(0);
     expect(params.indexOf(TransactionPort)).toBe(params.length - 1);
-    expect(params.length).toBe(40);
+    expect(params.length).toBe(29);
     expect(params.filter((param) => param === AdminAccountsPort)).toHaveLength(
       1,
     );
@@ -229,8 +236,50 @@ describe("the admin accounts port's wiring (#6402 Part 14)", () => {
     expect(entries).toContain('admin/user-admin');
     expect(entries).toContain('admin/rejection-reasons');
     expect(entries).not.toContain('admin/user-admin/admin-login-lockout.ts');
-    expect(lint).toContain(
+    expect(lint).not.toContain(
       "file: 'admin/user-admin/user-admin-service.ts',\n    call: 'mongoSessionOf(tx)',",
     );
+  });
+
+  it('switches AdminAccountsPort on DATA_STORE and fails closed without POSTGRES_POOL', async () => {
+    const originalDataStore = process.env.DATA_STORE;
+    const originalPostgresUrl = process.env.POSTGRES_URL;
+    try {
+      expect(Reflect.getMetadata(MODULE_METADATA.IMPORTS, AdminModule)).toEqual(
+        expect.arrayContaining([DataAccessModule]),
+      );
+      const fakePool = {
+        query: jest.fn(),
+        connect: jest.fn(),
+        end: jest.fn(),
+      } as unknown as Pool;
+      process.env.DATA_STORE = 'postgres';
+      process.env.POSTGRES_URL =
+        'postgresql://user:pass@localhost:5432/gogocash_test?sslmode=require';
+
+      const pgRef = await Test.createTestingModule({
+        providers: [
+          { provide: POSTGRES_POOL, useValue: fakePool },
+          ADMIN_ACCOUNTS_PORT_PROVIDER,
+        ],
+      }).compile();
+      expect(pgRef.get(AdminAccountsPort)).toBeInstanceOf(
+        PostgresAdminAccountsAdapter,
+      );
+
+      await expect(
+        Test.createTestingModule({
+          providers: [
+            { provide: POSTGRES_POOL, useValue: null },
+            ADMIN_ACCOUNTS_PORT_PROVIDER,
+          ],
+        }).compile(),
+      ).rejects.toThrow(POSTGRES_POOL_MISSING_MESSAGE);
+    } finally {
+      if (originalDataStore === undefined) delete process.env.DATA_STORE;
+      else process.env.DATA_STORE = originalDataStore;
+      if (originalPostgresUrl === undefined) delete process.env.POSTGRES_URL;
+      else process.env.POSTGRES_URL = originalPostgresUrl;
+    }
   });
 });

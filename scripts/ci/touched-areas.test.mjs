@@ -547,14 +547,17 @@ function runCliThroughPipe(first, rest, cliArg) {
   try {
     const firstFile = join(dir, 'first.txt');
     const restFile = join(dir, 'rest.txt');
+    const runnerFile = join(dir, 'pipe-runner.sh');
     writeFileSync(firstFile, first);
     writeFileSync(restFile, rest);
+    writeFileSync(
+      runnerFile,
+      '#!/bin/sh\n{ cat "$1"; sleep 1; cat "$2"; } | "$3" "$4" "$5"\n',
+    );
     return spawnSync(
       '/bin/sh',
       [
-        '-c',
-        '{ cat "$1"; sleep 1; cat "$2"; } | "$3" "$4" "$5"',
-        'sh',
+        runnerFile,
         firstFile,
         restFile,
         process.execPath,

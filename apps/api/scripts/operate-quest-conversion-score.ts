@@ -34,6 +34,7 @@ import {
   sep,
 } from 'node:path';
 import { ObjectId, type ClientSession, type Db } from 'mongodb';
+import { resolveScriptDataStore } from './pg-script-client';
 import { assertGoGoPassQuestCompatible } from 'src/customer-billing/gogopass-quest-compatibility';
 import {
   QUEST_PROVISIONAL_SCORE_REQUIRED_INDEXES,
@@ -1493,7 +1494,18 @@ export async function reserveQuestScorePrivateReport(
   };
 }
 
+export function assertQuestScoreOperatorDataStore(
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): void {
+  if (resolveScriptDataStore(env) === 'postgres') {
+    throw new Error(
+      'DATA_STORE=postgres is not supported yet for operate-quest-conversion-score — QuestProvisionalScoreOperatorPort and quest_conversion_score_operations table (pending Wave 3E) are not available on Postgres. Failing closed.',
+    );
+  }
+}
+
 async function main() {
+  assertQuestScoreOperatorDataStore(process.env);
   const options = parseQuestScoreCliArgs(process.argv.slice(2));
   const uri = process.env.MONGO_URI?.trim();
   if (!uri) throw new Error('MONGO_URI is required');

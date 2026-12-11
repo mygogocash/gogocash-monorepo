@@ -32,6 +32,11 @@
  * called, so the page's three reads run together.
  */
 
+import type {
+  GoGoPassBillingEventType,
+  GoGoPassBillingPeriodType,
+} from './gogopass-billing-ledger.contract';
+
 /** The account a member read starts from: only the fields the reader reads. */
 export type GoGoPassBillingMemberAccount = {
   /** Each: absent when not stored, otherwise as stored. */
@@ -49,6 +54,46 @@ export type GoGoPassBillingMemberRowsKey = {
 
 /** One ledger row, with only the member-read fields (see the port's header). */
 export type GoGoPassBillingMemberLedgerRow = Record<string, unknown>;
+
+/** #4069 S1d: filter for reading one member's GoGoPass rows into Activity. */
+export type GoGoPassBillingActivityFilter = {
+  /** Ledger `event_type` values requested (non-empty). */
+  eventTypes: readonly GoGoPassBillingEventType[];
+  /** Inclusive lower bound on `observed_at`, when present. */
+  start?: Date;
+  /** Exclusive upper bound on `observed_at`, when present. */
+  endExclusive?: Date;
+  /**
+   * Optional literal case-insensitive search text applied to rows whose
+   * `event_type` is not already matched by title: matches `_id` (when 24
+   * hex chars), `product_id`, `new_product_id`, `reason` (with space/underscore
+   * parity), unmapped non-unknown `store` values (with space/underscore parity),
+   * `environment` (when `'sandbox'`), any mapped store token in
+   * `storeTokensMatchingSearch`, any visible period token in
+   * `periodTokensMatchingSearch`, and trial-start rows when `matchTrialStart`
+   * is true.
+   */
+  search?: string;
+  /**
+   * Event types whose fixed timeline title already contains `search`.
+   * When `'initial'` is included and `matchTrialStart` is false, `'initial'`
+   * title matching excludes `period_type: 'trial'` rows (whose rendered title
+   * is `'GoGoPass trial started'`).
+   */
+  titleMatchedEventTypes?: readonly GoGoPassBillingEventType[];
+  /** True when `search` matches `'GoGoPass trial started'` and `'initial'` is wanted. */
+  matchTrialStart?: boolean;
+  /** Raw store tokens whose display label contains `search` (e.g. `app_store`). */
+  storeTokensMatchingSearch?: readonly string[];
+  /**
+   * Store tokens that have an explicit display label (plus `'unknown'`), so
+   * raw `store` substring matching never false-matches internal tokens such as
+   * `rc_billing` or hidden `unknown`.
+   */
+  mappedStoreTokens?: readonly string[];
+  /** Visible non-normal `period_type` values whose display label contains `search`. */
+  periodTokensMatchingSearch?: readonly GoGoPassBillingPeriodType[];
+};
 
 export abstract class GoGoPassBillingMemberDataPort {
   /**
@@ -90,4 +135,21 @@ export abstract class GoGoPassBillingMemberDataPort {
   abstract memberRowsOldestFirst(
     key: GoGoPassBillingMemberRowsKey,
   ): Promise<GoGoPassBillingMemberLedgerRow[]>;
+
+  /**
+   * #4069 S1d: the member's newest `limit` billing rows matching `filter`
+   * (with a valid `observed_at` date), newest `observed_at` first and highest
+   * `_id` first. Applies the same member-read rules and field allowlist.
+   */
+  abstract memberActivityRows(
+    key: GoGoPassBillingMemberRowsKey,
+    filter: GoGoPassBillingActivityFilter,
+    limit: number,
+  ): Promise<GoGoPassBillingMemberLedgerRow[]>;
+
+  /** #4069 S1d: count of rows `memberActivityRows` keeps for `filter`. */
+  abstract countMemberActivityRows(
+    key: GoGoPassBillingMemberRowsKey,
+    filter: GoGoPassBillingActivityFilter,
+  ): Promise<number>;
 }

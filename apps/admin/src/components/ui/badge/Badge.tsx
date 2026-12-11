@@ -1,5 +1,7 @@
 import React from "react";
 
+import { isClassicSkinOn, skinBadgeClasses } from "@/redesign/classicSkin";
+
 type BadgeVariant = "light" | "solid";
 type BadgeSize = "sm" | "md";
 type BadgeColor =
@@ -60,9 +62,15 @@ const Badge: React.FC<BadgeProps> = ({
   // Get styles based on size and color variant
   const sizeClass = sizeStyles[size];
   const colorStyles = variants[variant][color];
+  // Under the classic skin a badge is the kit's status pill, light or solid.
+  // A solid one too: under the skin error-500 reads error-400 in dark
+  // (globals.css), where the solid badge's white text would draw 2.06:1.
+  const className = isClassicSkinOn()
+    ? skinBadgeClasses(color, size)
+    : `${baseStyles} ${sizeClass} ${colorStyles}`;
 
   return (
-    <span className={`${baseStyles} ${sizeClass} ${colorStyles}`}>
+    <span className={className}>
       {startIcon && <span className="mr-1">{startIcon}</span>}
       {children}
       {endIcon && <span className="ml-1">{endIcon}</span>}

@@ -442,9 +442,11 @@ export default function AppMenuPanel({
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const nextView = await apiClient.getAppChrome();
+      const [nextView, nextAccess] = await Promise.all([
+        apiClient.getAppChrome(),
+        apiClient.getProductAccess().catch(() => null),
+      ]);
       setView(nextView);
-      const nextAccess = await apiClient.getProductAccess().catch(() => null);
       setAccess(nextAccess);
     } catch (error) {
       applyFailure(error);
@@ -457,10 +459,14 @@ export default function AppMenuPanel({
     let cancelled = false;
     void (async () => {
       try {
-        const next = await apiClient.getAppChrome();
-        if (!cancelled) setView(next);
-        const nextAccess = await apiClient.getProductAccess().catch(() => null);
-        if (!cancelled) setAccess(nextAccess);
+        const [next, nextAccess] = await Promise.all([
+          apiClient.getAppChrome(),
+          apiClient.getProductAccess().catch(() => null),
+        ]);
+        if (!cancelled) {
+          setView(next);
+          setAccess(nextAccess);
+        }
       } catch (error) {
         if (!cancelled) applyFailure(error);
       } finally {

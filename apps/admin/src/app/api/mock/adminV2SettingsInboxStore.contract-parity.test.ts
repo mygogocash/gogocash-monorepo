@@ -2,6 +2,8 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { escapeRegExp } from "@/lib/securityPrimitives";
+
 import {
   ADMIN_V2_CATALOG_PRODUCT_STATUSES,
   ADMIN_V2_COMMERCE_ORDER_STATUSES,
@@ -477,7 +479,7 @@ describe("Admin v2 Phase 6 mock matches the contract (#4380)", () => {
       const key = String(event.key);
       const source = API_EVENT_CATALOG.match(
         new RegExp(
-          `'${key.replace(/\./g, "\\.")}': \\{\\s*key: '[^']+',\\s*category: '(\\w+)',\\s*channels: (\\w+),\\s*alwaysSend: (true|false),\\s*label: '([^']+)'`,
+          `'${escapeRegExp(key)}': \\{\\s*key: '[^']+',\\s*category: '(\\w+)',\\s*channels: (\\w+),\\s*alwaysSend: (true|false),\\s*label: '([^']+)'`,
         ),
       );
       expect(source, key).toBeTruthy();

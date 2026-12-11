@@ -1324,7 +1324,7 @@ test("two growths that add the same value to the same file write different rows,
   assert.notEqual(second.status, 0, "a new row carries its file's hash");
   assert.match(
     gitOk(root, "diff", "--name-only", "--diff-filter=U"),
-    new RegExp(BASELINE_APP.replace(/[./]/g, "\\$&")),
+    new RegExp(BASELINE_APP.replace(/[\\./]/g, "\\$&")),
   );
 });
 

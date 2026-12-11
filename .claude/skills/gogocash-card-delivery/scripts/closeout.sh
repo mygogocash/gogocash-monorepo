@@ -326,6 +326,12 @@ else
     echo "bots review: $bvs (exit $bvx)"
     [ "$bvx" = 0 ] && [ "$bvs" = "PASS $H" ] || { echo "BOTS NOT PASSED on $H: wait for the bots, fix what they found, or review with Opus and pass --reviewer opus"; exit 3; }
   fi
+  if [ "$reviewer" = opus ]; then
+    opus_ok=$(ghk pr view "$pr" --repo "$R" --json comments,reviews --jq '((.comments // []) + (.reviews // [])) | map(.body // "") | join("\n")' 2>/dev/null) \
+      || { echo "cannot read PR $pr comments for Opus PASS marker"; exit 7; }
+    printf '%s\n' "$opus_ok" | grep -qF "<!-- opus-review: PASS head:$H -->" \
+      || { echo "OPUS NOT PASSED on $H (missing <!-- opus-review: PASS head:$H --> marker)"; exit 7; }
+  fi
   if [ "$DRAFT" = "true" ]; then ghk pr ready "$pr" --repo "$R" >/dev/null || { echo "could not mark ready"; exit 4; }; fi
   ghk pr merge "$pr" --repo "$R" --squash --match-head-commit "$H" 2>&1 | tail -1
   merged_at=$SECONDS

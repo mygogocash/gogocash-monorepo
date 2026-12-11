@@ -1,8 +1,13 @@
 import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 
+import { DataAccessModule } from 'src/data-access/data-access.module';
+import { createStorePortProvider } from 'src/data-access/postgres/store-provider';
+
 import { MemberSignInIndexReporter } from './member-sign-in-index.reporter';
-import { MEMBER_SIGN_IN_PORT_PROVIDER } from './member-sign-in.mongo.adapter';
+import { MongoMemberSignInAdapter } from './member-sign-in.mongo.adapter';
+import { MemberSignInPort } from './member-sign-in.port';
+import { PostgresMemberSignInAdapter } from './member-sign-in.postgres.adapter';
 import { MemberSignInService } from './member-sign-in.service';
 import {
   MemberSignInEvent,
@@ -19,12 +24,17 @@ import {
  */
 @Module({
   imports: [
+    DataAccessModule,
     MongooseModule.forFeature([
       { name: MemberSignInEvent.name, schema: MemberSignInEventSchema },
     ]),
   ],
   providers: [
-    MEMBER_SIGN_IN_PORT_PROVIDER,
+    ...createStorePortProvider(
+      MemberSignInPort,
+      MongoMemberSignInAdapter,
+      (pool) => new PostgresMemberSignInAdapter(pool),
+    ),
     MemberSignInService,
     MemberSignInIndexReporter,
   ],

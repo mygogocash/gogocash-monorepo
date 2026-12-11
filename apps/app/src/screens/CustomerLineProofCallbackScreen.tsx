@@ -35,6 +35,10 @@ const FAILURE_COPY: Record<
 > = {
   expired: STEP_UP_ERROR_COPY.FRESH_SIGN_IN_REQUIRED,
   mismatch: STEP_UP_ERROR_COPY.SIGN_IN_MISMATCH,
+  // No session, or another account's, when LINE sent the member back.
+  session: STEP_UP_ERROR_COPY.SESSION_REAUTH_REQUIRED,
+  // Retrying cannot help until the updated Terms are accepted.
+  terms: STEP_UP_ERROR_COPY.TERMS_REACCEPTANCE_REQUIRED,
   unavailable: STEP_UP_ERROR_COPY.AUTH_SERVICE_UNAVAILABLE,
 };
 

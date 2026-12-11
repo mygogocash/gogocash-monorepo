@@ -2,6 +2,9 @@ import { Module } from '@nestjs/common';
 import { JwtModule } from '@nestjs/jwt';
 import { MongooseModule } from '@nestjs/mongoose';
 
+import { DataAccessModule } from 'src/data-access/data-access.module';
+import { createStorePortProvider } from 'src/data-access/postgres/store-provider';
+
 import { AdminActivityModule } from '../activity/admin-activity.module';
 import { AuthAdminGuard } from '../jwt-auth-admin.guard';
 import { AdminRoleModule } from '../roles/admin-role.module';
@@ -13,7 +16,9 @@ import {
 } from './schemas/tracking-test-order.schema';
 import { TrackingTestOrdersAdminController } from './tracking-test-orders-admin.controller';
 import { TrackingTestOrdersService } from './tracking-test-orders.service';
-import { TRACKING_TEST_ORDERS_PORT_PROVIDER } from './tracking-test-orders.mongo.adapter';
+import { MongoTrackingTestOrdersAdapter } from './tracking-test-orders.mongo.adapter';
+import { TrackingTestOrdersPort } from './tracking-test-orders.port';
+import { PostgresTrackingTestOrdersAdapter } from './tracking-test-orders.postgres.adapter';
 
 /**
  * #3133 B4: the admin test-order log, /admin/tracking-test-orders/*.
@@ -23,6 +28,7 @@ import { TRACKING_TEST_ORDERS_PORT_PROVIDER } from './tracking-test-orders.mongo
 @Module({
   imports: [
     JwtModule.register({ secret: process.env.JWT_ADMIN_SECRET }),
+    DataAccessModule,
     AdminActivityModule,
     AdminRoleModule,
     AdminScopeModule,
@@ -33,7 +39,11 @@ import { TRACKING_TEST_ORDERS_PORT_PROVIDER } from './tracking-test-orders.mongo
   controllers: [TrackingTestOrdersAdminController],
   providers: [
     TrackingTestOrdersService,
-    TRACKING_TEST_ORDERS_PORT_PROVIDER,
+    ...createStorePortProvider(
+      TrackingTestOrdersPort,
+      MongoTrackingTestOrdersAdapter,
+      (pool) => new PostgresTrackingTestOrdersAdapter(pool),
+    ),
     AuthAdminGuard,
     RolesGuard,
   ],

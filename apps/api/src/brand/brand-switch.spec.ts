@@ -16,6 +16,8 @@ import { BrandSchema } from './schemas/brand.schema';
 import { MongoBrandReadAdapter } from './brand-read.mongo.adapter';
 import { MongoBrandWriteAdapter } from './brand-write.mongo.adapter';
 import { MongoBrandRoutesAdapter } from './brand-routes.mongo.adapter';
+import { MongoBrandOpsAdapter } from './brand-ops.mongo.adapter';
+import { openTransactionSession } from './testing/open-transaction-session';
 
 /*
  * #3981: switch a brand off with a recorded reason, keep its programs, and
@@ -248,7 +250,7 @@ function setup({
     ),
     withIntegrityMutation: jest.fn(
       async (writer: (session: unknown) => Promise<unknown>) => {
-        const session = { id: 'integrity-session' };
+        const session = openTransactionSession({ id: 'integrity-session' });
         try {
           return await writer(session);
         } catch (error) {
@@ -296,21 +298,13 @@ function setup({
     })),
   };
   const service = new BrandService(
-    store.brandModel as never,
-    store.offerModel as never,
-    brandRouteModel as never,
-    unused, // AffiliateProductImport
-    unused, // CatalogProduct
-    unused, // FeeRate
     unused, // CatalogService
     categoryIntegrity as never,
     unused, // PolicyMediaAssetRegistryService
     unused, // PolicyMediaWriteService
     adminActivity as never,
     unused, // AffiliateProviderRegistry
-    brandGroupingModel as never,
     unused, // ProgrammeRulesService
-    undefined, // BrandTermsVersion
     undefined, // BrandCategoryResolver
     // #6464 Part 4: the guards read through the port, over the same models.
     new MongoBrandReadAdapter(
@@ -326,6 +320,14 @@ function setup({
       brandRouteModel as never,
       store.brandModel as never,
       store.offerModel as never,
+    ),
+    new MongoBrandOpsAdapter(
+      store.brandModel as never,
+      store.offerModel as never,
+      unused, // AffiliateProductImport
+      unused, // CatalogProduct
+      unused, // FeeRate
+      brandGroupingModel as never,
     ),
   );
   return { service, adminActivity, categoryIntegrity, events, ...store };

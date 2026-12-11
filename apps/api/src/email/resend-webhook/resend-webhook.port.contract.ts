@@ -41,6 +41,15 @@ export interface ResendWebhookContractHarness {
   }>;
   /** A port whose database fails every read and refuses every write. */
   brokenPort(): ResendWebhookPort;
+  /**
+   * Expected indexes for `ensureStorage()`. Defaults to MongoDB's native TTL
+   * and sparse index metadata; Postgres overrides to check real `pg_indexes`.
+   */
+  expectedIndexes?: () => {
+    inbox: ContractIndex[];
+    notificationLedger: ContractIndex[];
+    opsAlertLedger: ContractIndex[];
+  };
 }
 
 const OCCURRED = new Date('2026-11-07T01:02:00.000Z');
@@ -74,33 +83,36 @@ export function describeResendWebhookPortContract(
     });
 
     describe('ensureStorage', () => {
-      const expected = async () => ({
-        inbox: [
-          { name: '_id_', key: { _id: 1 } },
-          {
-            name: 'createdAt_1',
-            key: { createdAt: 1 },
-            ttlSeconds: THIRTY_FIVE_DAYS,
-          },
-          { name: 'webhook_id_1', key: { webhook_id: 1 }, unique: true },
-        ],
-        notificationLedger: [
-          { name: '_id_', key: { _id: 1 } },
-          {
-            name: 'provider_message_id_1',
-            key: { provider_message_id: 1 },
-            sparse: true,
-          },
-        ],
-        opsAlertLedger: [
-          { name: '_id_', key: { _id: 1 } },
-          {
-            name: 'provider_message_id_1',
-            key: { provider_message_id: 1 },
-            sparse: true,
-          },
-        ],
-      });
+      const expected = async () =>
+        h.expectedIndexes
+          ? h.expectedIndexes()
+          : {
+              inbox: [
+                { name: '_id_', key: { _id: 1 } },
+                {
+                  name: 'createdAt_1',
+                  key: { createdAt: 1 },
+                  ttlSeconds: THIRTY_FIVE_DAYS,
+                },
+                { name: 'webhook_id_1', key: { webhook_id: 1 }, unique: true },
+              ],
+              notificationLedger: [
+                { name: '_id_', key: { _id: 1 } },
+                {
+                  name: 'provider_message_id_1',
+                  key: { provider_message_id: 1 },
+                  sparse: true,
+                },
+              ],
+              opsAlertLedger: [
+                { name: '_id_', key: { _id: 1 } },
+                {
+                  name: 'provider_message_id_1',
+                  key: { provider_message_id: 1 },
+                  sparse: true,
+                },
+              ],
+            };
       const built = async () => {
         const all = await h.indexes();
         return {
@@ -705,6 +717,8 @@ export interface ResendWebhookMemberAddressHarness {
   members(): Promise<Array<Record<string, unknown>>>;
   /** A port whose database fails every read and refuses every write. */
   brokenPort(): ResendWebhookPort;
+  /** False when the store enforces a unique index on `users.email` (Postgres `0005` `email_1`). */
+  supportsDuplicateEmails?: boolean;
 }
 
 const ADDRESS = 'contract.member@example.com';
@@ -969,7 +983,15 @@ export function describeResendWebhookMemberAddressContract(
       );
 
       it('writes only the member with that id, even when another member with the same address was stored first', async () => {
-        const other = member({ _id: OTHER_MEMBER_ID });
+        const other = member({
+          _id: OTHER_MEMBER_ID,
+          ...(h.supportsDuplicateEmails === false
+            ? {
+                email: 'other.contract.member@example.com',
+                phone: '+66000000002',
+              }
+            : {}),
+        });
         await h.storeMember(other);
         await h.storeMember(member());
         await expect(

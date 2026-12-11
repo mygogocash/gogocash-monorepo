@@ -1,9 +1,21 @@
 import { Injectable, Optional, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import type { ClientSession, Model, QueryFilter, Types } from 'mongoose';
+import type { Pool } from 'pg';
 
 import type { AdminV2MaxCapCurrency } from '@gogocash/contracts';
 import { Brand, type BrandMainLink } from 'src/brand/schemas/brand.schema';
+import {
+  requirePlainString,
+  requireStrictFiniteNumber,
+} from 'src/common/mongo-query';
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import {
+  POSTGRES_POOL_MISSING_MESSAGE,
+  mongoSessionOf,
+} from 'src/data-access/transaction.mongo.adapter';
+import type { TransactionToken } from 'src/data-access/transaction.port';
 import {
   BRAND_MINT_CIRCUIT_COOLDOWN_MS,
   BRAND_MINT_CIRCUIT_FAILURE_THRESHOLD,
@@ -51,18 +63,35 @@ import {
 import type { MultiLinkCandidate } from './multi-link-brands';
 import { PartnerFeedBaseline } from './schemas/partner-feed-baseline.schema';
 
+function isTransactionToken(value: unknown): value is TransactionToken {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    (value as { kind?: unknown }).kind === 'transaction-token'
+  );
+}
+
+function resolveSession(
+  session?: ClientSession | TransactionToken,
+): ClientSession | undefined {
+  if (!session) return undefined;
+  return isTransactionToken(session) ? mongoSessionOf(session) : session;
+}
+
 /** The hide sweep hands a session as a trailing argument, or none at all. */
 function sessionExtra(
-  session?: ClientSession,
+  session?: ClientSession | TransactionToken,
 ): [] | [{ session: ClientSession }] {
-  return session ? [{ session }] : [];
+  const resolved = resolveSession(session);
+  return resolved ? [{ session: resolved }] : [];
 }
 
 /** The guard's writes take `{ session }`, or `{}` without one. */
 function sessionOptions(
-  session?: ClientSession,
+  session?: ClientSession | TransactionToken,
 ): { session: ClientSession } | Record<string, never> {
-  return session ? { session } : {};
+  const resolved = resolveSession(session);
+  return resolved ? { session: resolved } : {};
 }
 
 /** The compare-and-set's filter: neither cap is a number above 0. */
@@ -254,7 +283,7 @@ export class MongoAffiliateCatalogueAdapter extends AffiliateCataloguePort {
     patch: Record<string, unknown>;
     actor: CatalogueActor;
     now: Date;
-    session?: ClientSession;
+    session?: ClientSession | TransactionToken;
   }): Promise<CatalogueSweepRow[]> {
     const extra = sessionExtra(input.session);
     const newlyHidden = (await this.offerModel
@@ -308,7 +337,7 @@ export class MongoAffiliateCatalogueAdapter extends AffiliateCataloguePort {
 
   async clearPartnerCurrencyHeld(
     programId: unknown,
-    session?: ClientSession,
+    session?: ClientSession | TransactionToken,
   ): Promise<void> {
     await this.offerModel.updateOne(
       { _id: programId },
@@ -320,7 +349,7 @@ export class MongoAffiliateCatalogueAdapter extends AffiliateCataloguePort {
   async writeGuardedCurrency(
     programId: unknown,
     partnerCurrency: unknown,
-    session?: ClientSession,
+    session?: ClientSession | TransactionToken,
   ): Promise<boolean> {
     return matched(
       await this.offerModel.updateOne(
@@ -341,7 +370,7 @@ export class MongoAffiliateCatalogueAdapter extends AffiliateCataloguePort {
   async recordCapCurrency(
     programId: unknown,
     capCurrency: AdminV2MaxCapCurrency,
-    session?: ClientSession,
+    session?: ClientSession | TransactionToken,
   ): Promise<boolean> {
     return matched(
       await this.offerModel.updateOne(
@@ -359,7 +388,7 @@ export class MongoAffiliateCatalogueAdapter extends AffiliateCataloguePort {
       currency: string;
       kept: string;
     },
-    session?: ClientSession,
+    session?: ClientSession | TransactionToken,
   ): Promise<boolean> {
     return matched(
       await this.offerModel.updateOne(
@@ -561,15 +590,21 @@ export class MongoAffiliateCatalogueAdapter extends AffiliateCataloguePort {
     merchantId: number;
     maxTimeMs: number;
   }): Promise<BackupLinkRow | null> {
+    const safeSource = requirePlainString(input.source, 'source');
+    const safeOfferId = requireStrictFiniteNumber(input.offerId, 'offer id');
+    const safeMerchantId = requireStrictFiniteNumber(
+      input.merchantId,
+      'merchant id',
+    );
     const sourceFilter: Record<string, unknown> =
-      input.source === 'involve'
+      safeSource === 'involve'
         ? { $or: [{ source: 'involve' }, { source: { $exists: false } }] }
-        : { source: input.source };
+        : { source: safeSource };
     return (await this.offerModel
       .findOne({
         ...sourceFilter,
-        offer_id: input.offerId,
-        merchant_id: input.merchantId,
+        offer_id: safeOfferId,
+        merchant_id: safeMerchantId,
       })
       .select(BACKUP_PRIMARY_PROJECTION)
       .maxTimeMS(input.maxTimeMs)
@@ -581,13 +616,17 @@ export class MongoAffiliateCatalogueAdapter extends AffiliateCataloguePort {
     programmeIds: readonly number[];
     maxTimeMs: number;
   }): Promise<boolean> {
+    const safeSource = requirePlainString(input.source, 'source');
+    const safeProgrammeIds = input.programmeIds.map((id) =>
+      requireStrictFiniteNumber(id, 'programme id'),
+    );
     const flagged = await this.offerModel
       .exists({
         source: {
-          $in: input.source === 'involve' ? ['involve', null] : [input.source],
+          $in: safeSource === 'involve' ? ['involve', null] : [safeSource],
         },
         cashback_allowed: false,
-        $or: input.programmeIds.flatMap((id) => [
+        $or: safeProgrammeIds.flatMap((id) => [
           { offer_id: id },
           { provider_offer_id: id },
         ]),
@@ -695,11 +734,48 @@ export class MongoAffiliateCatalogueAdapter extends AffiliateCataloguePort {
 }
 
 /**
- * The catalogue port on MongoDB. InvolveModule, OptimiseModule,
- * AccesstradeModule and AffiliateModule each list it; each registers the
- * Offer, PartnerFeedBaseline, Brand and FeeRate models it injects.
+ * The catalogue port, switching between MongoDB and Postgres on `DATA_STORE`.
+ * InvolveModule, OptimiseModule, AccesstradeModule and AffiliateModule list it.
  */
 export const AFFILIATE_CATALOGUE_PORT_PROVIDER: Provider = {
   provide: AffiliateCataloguePort,
-  useClass: MongoAffiliateCatalogueAdapter,
+  useFactory: (
+    pool: Pool | null | undefined,
+    offerModel: Model<Offer> | undefined,
+    feedBaselines: Model<PartnerFeedBaseline> | undefined,
+    brands: Model<Brand> | undefined,
+    feeRates: Model<FeeRate> | undefined,
+  ): AffiliateCataloguePort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) {
+        throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      }
+      const { PostgresAffiliateCatalogueAdapter } =
+        require('./affiliate-catalogue.postgres.adapter') as typeof import('./affiliate-catalogue.postgres.adapter');
+      return new PostgresAffiliateCatalogueAdapter(pool);
+    }
+    if (!offerModel || !feedBaselines || !brands) {
+      throw new Error(
+        'Offer, PartnerFeedBaseline, and Brand models are required when DATA_STORE is mongo',
+      );
+    }
+    const adapter = new MongoAffiliateCatalogueAdapter(
+      offerModel,
+      feedBaselines,
+    );
+    const mutable = adapter as unknown as {
+      brands: Model<Brand>;
+      feeRates?: Model<FeeRate>;
+    };
+    mutable.brands = brands;
+    mutable.feeRates = feeRates;
+    return adapter;
+  },
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(Offer.name), optional: true },
+    { token: getModelToken(PartnerFeedBaseline.name), optional: true },
+    { token: getModelToken(Brand.name), optional: true },
+    { token: getModelToken(FeeRate.name), optional: true },
+  ],
 };

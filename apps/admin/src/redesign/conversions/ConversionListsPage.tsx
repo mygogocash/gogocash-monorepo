@@ -472,7 +472,7 @@ export default function ConversionListsPage() {
   const columns: readonly DataTableColumn<ConversionRow>[] = [
     {
       key: "when",
-      header: "When",
+      header: "Date",
       width: "96px",
       cell: (row) => <DateTimeCell value={row.datetime_conversion} />,
     },

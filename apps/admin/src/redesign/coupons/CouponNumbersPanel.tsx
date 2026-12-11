@@ -13,6 +13,7 @@ import FormField from "../ui/FormField";
 import KeyValueList from "../ui/KeyValueList";
 import StateBlock from "../ui/StateBlock";
 import StatusPill from "../ui/StatusPill";
+import { copyRateWords } from "../coupon-insight/couponInsightModel";
 import { loadCouponNumbers, recordUse } from "./couponApi";
 import {
   couponAudienceWords,
@@ -205,7 +206,8 @@ export default function CouponNumbersPanel({
                   },
                   {
                     label: "Copy rate",
-                    value: `${Math.round(numbersQ.data.metrics.copyRate * 100)}%`,
+                    // The server sends a percentage already (13.5 is 13.5%).
+                    value: copyRateWords(numbersQ.data.metrics.copyRate),
                   },
                   {
                     label: "Uses recorded",

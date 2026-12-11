@@ -110,7 +110,6 @@ import {
   PROGRAM_FEE_FLAG_FIELDS,
 } from 'src/offer/program-fee-mode';
 import { DuplicateKeyError } from 'src/data-access/duplicate-key.error';
-import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
 import type { TransactionToken } from 'src/data-access/transaction.port';
 import { AffiliateCataloguePort } from 'src/affiliate/affiliate-catalogue.port';
 import {
@@ -3625,12 +3624,8 @@ export class InvolveService implements OnModuleInit {
     const claimedFeedOfferIds = await relinkMissingInvolveTrackingIdentities(
       {
         // The relink's one write, by the row's id as read, in this run.
-        updateOne: (filter, update) =>
-          this.catalogueSync.relinkTrackingIdentity(
-            filter._id,
-            update.$set as Record<string, unknown>,
-            tx,
-          ),
+        applyRelinkPatch: (id, setFields) =>
+          this.catalogueSync.relinkTrackingIdentity(id, setFields, tx),
       },
       catalog,
       feedRows,
@@ -3643,9 +3638,6 @@ export class InvolveService implements OnModuleInit {
     );
 
     const ids: number[] = [];
-    // The cap-currency guard, the hide sweep and the activity row still take
-    // a `ClientSession` (#6398, #6402): the run's own, through the bridge.
-    const session = this.sessionOf(tx);
     const syncActor = catalogueSyncActor('involve');
     const commercialSelect = [
       ...new Set([
@@ -3707,7 +3699,7 @@ export class InvolveService implements OnModuleInit {
             claimedCurrency,
             beforeClaimed,
             heldCurrencies,
-            session,
+            tx ?? undefined,
           )),
         };
         // #3982: best-effort partner sync rate/cap history; never fails the sync.
@@ -3761,7 +3753,7 @@ export class InvolveService implements OnModuleInit {
             refreshCurrency,
             beforeRefresh,
             heldCurrencies,
-            session,
+            tx ?? undefined,
           )),
         };
         await auditPartnerSyncCommercialChange(this.adminActivity, {
@@ -3793,7 +3785,7 @@ export class InvolveService implements OnModuleInit {
         // #4419: the market this insert seeded (seedInsertCountries), so an admin
         // scoped to a country sees the row. A global row has no market key.
         const seededMarket = intakeUpdate.$setOnInsert.countries_iso;
-        await this.adminActivity?.appendRequired(
+        await this.adminActivity?.appendRequiredInTx(
           {
             occurred_at: now,
             actor_type: 'system',
@@ -3811,7 +3803,7 @@ export class InvolveService implements OnModuleInit {
                 : {}),
             },
           },
-          session,
+          tx,
         );
       }
     }
@@ -3837,7 +3829,7 @@ export class InvolveService implements OnModuleInit {
           patch: unavailableAffiliateSyncPatch(now),
           actor: catalogueSyncActor('involve'),
           now,
-          session,
+          session: tx ?? undefined,
         });
         if (options?.sweep) {
           options.sweep.swept = true;
@@ -3846,17 +3838,6 @@ export class InvolveService implements OnModuleInit {
       }
     }
     return offers;
-  }
-
-  /**
-   * #6465 Part 10: the one session bridge of the catalogue sync. The
-   * cap-currency guard (`settleCapCurrency`), the hide sweep
-   * (`hideProgrammesMissingFromFeed`) and the cashback answer's activity row
-   * (`appendRequired`) still take a `ClientSession`; inside a run they get
-   * the run's own. Outside one, none.
-   */
-  private sessionOf(tx: TransactionToken | null) {
-    return tx ? mongoSessionOf(tx) : undefined;
   }
 
   /**

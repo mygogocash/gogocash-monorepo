@@ -1,6 +1,11 @@
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from 'src/app.module';
 import { QuestReconciliationService } from 'src/quest-task-engine/quest-reconciliation.service';
+import {
+  isPostgresScriptStore,
+  openScriptPgPool,
+  redactPostgresSecrets,
+} from './pg-script-pool';
 
 function positiveInteger(name: string, fallback: number): number {
   const prefix = `--${name}=`;
@@ -13,11 +18,36 @@ function positiveInteger(name: string, fallback: number): number {
   return value;
 }
 
-async function main() {
-  if (process.env.QUEST_TASK_V2_ENABLED !== 'true') {
+export async function runQuestTaskEventReconciliation(
+  reconciliation: Pick<
+    QuestReconciliationService,
+    | 'requeueRetryable'
+    | 'reconcileMissingOutbox'
+    | 'resolveAuthoritativeQuarantine'
+  >,
+  limit = 500,
+  quarantineLimit = 100,
+) {
+  const requeued_retryable = await reconciliation.requeueRetryable(limit);
+  const repaired_outbox = await reconciliation.reconcileMissingOutbox(limit);
+  const resolved_quarantine =
+    await reconciliation.resolveAuthoritativeQuarantine(quarantineLimit);
+  return { requeued_retryable, repaired_outbox, resolved_quarantine };
+}
+
+export async function runQuestTaskEventReconciliationCli(
+  env: NodeJS.ProcessEnv = process.env,
+) {
+  if (env.QUEST_TASK_V2_ENABLED !== 'true') {
     throw new Error(
       'QUEST_TASK_V2_ENABLED=true is required for quest event reconciliation.',
     );
+  }
+  const usePostgres = isPostgresScriptStore(env);
+  if (usePostgres) {
+    // Fail closed before booting Nest/ScheduleModule when POSTGRES_URL or TLS is invalid.
+    const opened = openScriptPgPool(env);
+    await opened.pool.end().catch(() => undefined);
   }
   const limit = positiveInteger('limit', 500);
   const quarantineLimit = positiveInteger('quarantine-limit', 100);
@@ -26,23 +56,26 @@ async function main() {
   });
   try {
     const reconciliation = app.get(QuestReconciliationService);
-    const requeued_retryable = await reconciliation.requeueRetryable(limit);
-    const repaired_outbox = await reconciliation.reconcileMissingOutbox(limit);
-    const resolved_quarantine =
-      await reconciliation.resolveAuthoritativeQuarantine(quarantineLimit);
-    console.log(
-      JSON.stringify(
-        { requeued_retryable, repaired_outbox, resolved_quarantine },
-        null,
-        2,
-      ),
+    const result = await runQuestTaskEventReconciliation(
+      reconciliation,
+      limit,
+      quarantineLimit,
     );
+    console.log(JSON.stringify(result, null, 2));
+    return result;
   } finally {
     await app.close();
   }
 }
 
-void main().catch((error) => {
-  console.error(error instanceof Error ? error.message : String(error));
-  process.exitCode = 1;
-});
+if (require.main === module) {
+  void runQuestTaskEventReconciliationCli(process.env).catch((error) => {
+    console.error(
+      redactPostgresSecrets(
+        error instanceof Error ? error.message : String(error),
+        process.env.POSTGRES_URL,
+      ),
+    );
+    process.exitCode = 1;
+  });
+}

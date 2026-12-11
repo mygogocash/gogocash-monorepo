@@ -55,17 +55,15 @@
       "unresolved": true
     },
     {
-      "kind": "opening",
+      "kind": "wrapper-caller",
       "file": "policy/policy-aggregate.service.ts",
       "enclosing": "PolicyAggregateService.journalAndPut",
-      "via": "withTransaction",
+      "via": "withIntegrityMutationWithTx",
       "ordinal": 1,
       "models": [],
       "collections": [],
       "sessionPassedTo": [
-        "this.categoryIntegrity.fenceReady",
-        "this.mediaRegistry.registerCommandOwnedInSession",
-        "this.sessionToken",
+        "this.mediaRegistry.registerCommandOwned",
         "this.store.planUpload"
       ],
       "unresolved": true
@@ -75,7 +73,7 @@
       "file": "policy/policy-aggregate.service.ts",
       "enclosing": "PolicyAggregateService.journalAndPut",
       "via": "withIntegrityMutationWithTx",
-      "ordinal": 1,
+      "ordinal": 2,
       "models": [],
       "collections": [],
       "sessionPassedTo": [
@@ -84,18 +82,26 @@
       "unresolved": true
     },
     {
-      "kind": "opening",
+      "kind": "wrapper-caller",
       "file": "policy/policy-aggregate.service.ts",
       "enclosing": "PolicyAggregateService.commitAggregate",
-      "via": "withTransaction",
+      "via": "withIntegrityMutationWithTx",
       "ordinal": 1,
       "models": [],
       "collections": [],
       "sessionPassedTo": [
-        "this.categoryIntegrity.fenceReady",
+        "this.assertSourceIdentityAvailable",
+        "this.findDuplicateCategory",
         "this.mediaCleanup.journalCommandOwnedAssets",
-        "this.mediaRegistry.touchAttachInSession",
-        "this.sessionToken"
+        "this.mediaRegistry.touchAttach",
+        "this.store.activeCategoryInRun",
+        "this.store.categoryPolicyInRun",
+        "this.store.commitCommand",
+        "this.store.createCategory",
+        "this.store.editCategory",
+        "this.store.ownedCommand",
+        "this.store.savePolicy",
+        "this.store.saveSource"
       ],
       "unresolved": true
     },

@@ -14,10 +14,7 @@ import { CategoryIntegrityModule } from './category-integrity.module';
 import { PolicyIntegrityFenceService } from './policy-integrity-fence.service';
 import { PolicyMediaAssetRegistryService } from './policy-media-asset-registry.service';
 import { PolicyMediaCleanupService } from './policy-media-cleanup.service';
-import {
-  MongoPolicyMediaWriteAdapter,
-  POLICY_MEDIA_WRITE_PORT_PROVIDER,
-} from './policy-media-write.mongo.adapter';
+import { MongoPolicyMediaWriteAdapter } from './policy-media-write.mongo.adapter';
 import { PolicyMediaWritePort } from './policy-media-write.port';
 import { PolicyMediaWriteService } from './policy-media-write.service';
 import { PolicyLifecycleCommand } from './schemas/policy-lifecycle-command.schema';
@@ -125,7 +122,9 @@ describe('MongoPolicyMediaWriteAdapter wiring (#6462 Part 6)', () => {
         CategoryIntegrityModule,
       ) as unknown[]) ?? [];
     expect(providers).toContain(MongoPolicyMediaWriteAdapter);
-    expect(providers).toContain(POLICY_MEDIA_WRITE_PORT_PROVIDER);
+    expect(providers).toContainEqual(
+      expect.objectContaining({ provide: PolicyMediaWritePort }),
+    );
   });
 
   it('Nest gives the adapter the media write command model, behind the port', async () => {
@@ -139,7 +138,10 @@ describe('MongoPolicyMediaWriteAdapter wiring (#6462 Part 6)', () => {
     const moduleRef = await Test.createTestingModule({
       providers: [
         MongoPolicyMediaWriteAdapter,
-        POLICY_MEDIA_WRITE_PORT_PROVIDER,
+        {
+          provide: PolicyMediaWritePort,
+          useExisting: MongoPolicyMediaWriteAdapter,
+        },
         ...names.map((name) => ({
           provide: getModelToken(name),
           useValue: { __model: name },

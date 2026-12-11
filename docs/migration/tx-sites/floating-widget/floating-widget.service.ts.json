@@ -15,7 +15,7 @@
       "sessionPassedTo": [
         "FloatingWidgetPort.findSet",
         "FloatingWidgetPort.replaceWidgets",
-        "this.activity.appendRequired"
+        "this.activity.appendRequiredInTx"
       ],
       "unresolved": false
     }

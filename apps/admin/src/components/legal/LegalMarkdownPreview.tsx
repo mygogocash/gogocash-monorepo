@@ -4,15 +4,7 @@ import {
   parseLegalMarkdown,
   type LegalMarkdownBlock,
 } from "@/lib/legal/legalMarkdown";
-
-function safeHref(value: string): string | null {
-  try {
-    const url = new URL(value);
-    return ["https:", "mailto:"].includes(url.protocol) ? value : null;
-  } catch {
-    return null;
-  }
-}
+import { safeExternalHref } from "@/lib/securityPrimitives";
 
 function inlineMarkdown(text: string): ReactNode[] {
   const tokens: ReactNode[] = [];
@@ -37,14 +29,14 @@ function inlineMarkdown(text: string): ReactNode[] {
       );
     } else {
       const link = /^\[([^\]]+)\]\(([^)]+)\)$/.exec(token);
-      const href = link ? safeHref(link[2]) : null;
+      const href = link ? safeExternalHref(link[2]) : null;
       tokens.push(
         href ? (
           <a
             className="text-brand-600 dark:text-brand-400 underline"
             href={href}
             key={`${match.index}-link`}
-            rel="noreferrer"
+            rel="noopener noreferrer"
             target="_blank"
           >
             {link?.[1]}

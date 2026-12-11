@@ -28,6 +28,7 @@
         "QuestConfigFencePort.hasConversionSource",
         "QuestConfigFencePort.hasProgress",
         "QuestConfigFencePort.readConfigWindow",
+        "isMongoTransactionToken",
         "operation",
         "this.revisionFence.touchSourceConfigFenceInSession"
       ],

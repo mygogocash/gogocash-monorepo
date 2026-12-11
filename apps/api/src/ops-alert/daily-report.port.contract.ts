@@ -54,6 +54,10 @@ export interface DailyReportContractHarness {
   storedConversions(): Promise<Row[]>;
   /** A port over a store whose every read fails. */
   brokenPort(): DailyReportPort;
+  /**
+   * False when `conversions.conversion_id` enforces a unique index (Postgres `0006` `conversion_id_1`).
+   */
+  supportsDuplicateConversionId?: boolean;
 }
 
 /** A 24-digit hex id, the text of an offer, brand, claim, conversion or member id. */
@@ -1290,6 +1294,7 @@ export function describeDailyReportPortContract(
       });
 
       it('returns one row for each order stored under the same id', async () => {
+        if (h.supportsDuplicateConversionId === false) return;
         await h.storeConversions([
           order(1),
           order(7, { conversion_id: 9001, conversion_status: 'pending' }),

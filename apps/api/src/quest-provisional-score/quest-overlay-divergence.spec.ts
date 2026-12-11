@@ -151,4 +151,25 @@ describe('planQuestOverlayDivergence', () => {
     );
     expect(plan.divergent[0].added_merchant_ids).toEqual([2, 3]);
   });
+
+  // Product rule, 6 Dec 2026: a quest starting on or after 1 Jan 2027 Bangkok
+  // prices its own task brands only, so the overlay never adds a merchant to
+  // it. Reporting one would send an operator after a payout that cannot move.
+  it('given a January 2027 quest with partial task coverage > then it is not divergent and is counted as task brands only', () => {
+    const plan = planQuestOverlayDivergence(
+      [
+        questWith(
+          [{ task_type: 'brand_purchase', merchant_id: 1, points: 70 }],
+          { start_date: new Date('2026-12-31T17:00:00.000Z') },
+        ),
+        questWith(
+          [{ task_type: 'brand_purchase', merchant_id: 1, points: 70 }],
+          { _id: 'q2', start_date: new Date('2026-11-30T17:00:00.000Z') },
+        ),
+      ],
+      OFFERS,
+    );
+    expect(plan.task_brands_only_skipped).toBe(1);
+    expect(plan.divergent.map((entry) => entry.quest_id)).toEqual(['q2']);
+  });
 });

@@ -8,7 +8,7 @@ import {
 import { Cron } from '@nestjs/schedule';
 import { createHash, randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
-import { Types } from 'mongoose';
+import { Types, type ClientSession } from 'mongoose';
 
 import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
 import { readMulterUploadBuffer } from 'src/common/multer-upload-buffer';
@@ -112,6 +112,18 @@ function commandOwnedAsset(
 function revisionOf(value: unknown): number {
   const revision = Number(plain(value).campaign_revision ?? 0);
   return Number.isSafeInteger(revision) && revision >= 0 ? revision : 0;
+}
+
+function transactionTokenFor(session: unknown): TransactionToken | null {
+  if (!session) return null;
+  if (
+    typeof session === 'object' &&
+    'kind' in session &&
+    (session as { kind?: unknown }).kind === 'transaction-token'
+  ) {
+    return session as TransactionToken;
+  }
+  return mongoTokenFor(session as ClientSession);
 }
 
 function errorMessage(error: unknown) {
@@ -359,7 +371,7 @@ export class QuestMediaWriteService implements OnModuleInit {
               input,
               attemptToken,
               planned,
-              session ? mongoTokenFor(session) : null,
+              transactionTokenFor(session),
             ).catch((error: unknown) => {
               if (!(error instanceof DuplicateKeyError)) throw error;
               storeDuplicate = error.cause ?? error;
@@ -367,7 +379,14 @@ export class QuestMediaWriteService implements OnModuleInit {
             }),
           );
         } catch (error) {
-          if (storeDuplicate === undefined || error !== storeDuplicate) {
+          if (
+            storeDuplicate === undefined ||
+            (error !== storeDuplicate &&
+              !(
+                error instanceof DuplicateKeyError &&
+                error.cause === storeDuplicate
+              ))
+          ) {
             throw error;
           }
           saved = null;

@@ -12,6 +12,7 @@ import { RolesGuard } from 'src/admin/roles.guard';
 import { AdminScopeModule } from 'src/admin/scope/admin-scope.module';
 import { ShopOrdersWatchAdminController } from 'src/admin/shop-orders-watch/shop-orders-watch-admin.controller';
 import { UntaggedOrdersAdminController } from 'src/admin/untagged-orders/untagged-orders-admin.controller';
+import { AdminGuardAccountsModule } from 'src/admin/user-admin/admin-guard-accounts.module';
 import { USER_ADMIN_COLLECTION } from 'src/admin/user-admin/schemas/user-admin.schema';
 import envConfig from 'src/config/env.config';
 import { EmailService } from 'src/email/email.service';
@@ -31,10 +32,6 @@ import {
   startTestPostgres,
   type TestPostgres,
 } from 'src/test-support/local-postgres';
-import {
-  prismaOnPool,
-  type SpecPrismaClient,
-} from 'src/test-support/prisma-on-pool';
 import {
   RECORDED_HQ_ADMIN,
   callLog,
@@ -304,7 +301,6 @@ describeBoth(
     jest.setTimeout(180_000);
     let server: TestPostgres;
     let pool: ReturnType<TestPostgres['newPool']>;
-    let prisma: SpecPrismaClient;
     let adapter: PostgresSchedulerHealthAdapter | undefined;
     let schema: string;
 
@@ -312,9 +308,8 @@ describeBoth(
       server = await startTestPostgres();
       schema = await server.createSchema('recorded');
       pool = server.newPool(4);
-      prisma = await prismaOnPool(pool);
       await applyMigrationFile(pool, '0013_scheduler_health.sql', schema);
-      adapter = new PostgresSchedulerHealthAdapter(prisma, schema);
+      adapter = new PostgresSchedulerHealthAdapter(pool, schema);
     }, 120_000);
 
     const port: SchedulerHealthPort = {
@@ -363,7 +358,7 @@ describeBoth(
       'ops-alert',
       baseMongoUri!,
       {
-        modules: [OpsAlertRecordedModule],
+        modules: [AdminGuardAccountsModule, OpsAlertRecordedModule],
         guards: [AuthAdminGuard, RolesGuard],
         user: RECORDED_HQ_ADMIN,
         providers: [
@@ -432,7 +427,6 @@ describeBoth(
     };
 
     afterAll(async () => {
-      await prisma?.$disconnect().catch(() => undefined);
       await server?.stop();
     });
 

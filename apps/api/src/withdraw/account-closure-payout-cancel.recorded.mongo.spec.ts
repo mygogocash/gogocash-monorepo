@@ -9,6 +9,7 @@ import {
   AdminActivityEvent,
   AdminActivityEventSchema,
 } from 'src/admin/activity/schemas/admin-activity-event.schema';
+import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
 import {
   runWithWriteFence,
   type WriteFence,
@@ -36,6 +37,7 @@ import {
   findClosurePayoutsOfCancelledDeletions,
   rejectPendingAccountClosurePayout,
 } from './account-closure-payout-cancel';
+import { MongoAccountClosurePayoutAdapter } from './account-closure-payout.mongo.adapter';
 import { AccountClosurePayoutService } from './account-closure-payout.service';
 import {
   GoGoPassBenefitRedemption,
@@ -453,12 +455,12 @@ describeLocalMongo(
         await model.createCollection();
       }
       locks = new MongoSchedulerLockAdapter(lockModel);
-      // The seven dependencies WithdrawService.rejectAccountClosurePayoutOnCancel
-      // hands the reject.
+      // The dependencies WithdrawService.rejectAccountClosurePayoutOnCancel
+      // hands the reject (#6405 Part 20b: the port's adapter and the
+      // transaction runner in place of the two models and the connection).
       deps = {
-        withdrawModel: withdraws,
-        userModel: users,
-        connection,
+        store: closureStore(withdraws),
+        transactions: new MongoTransactionAdapter(connection),
         adminActivity: new AdminActivityService(
           new MongoAdminActivityAdapter(activity as never),
         ),
@@ -534,16 +536,26 @@ describeLocalMongo(
 
     function sweepRead(): Promise<unknown> {
       return caught(
-        () =>
-          findClosurePayoutsOfCancelledDeletions({
-            withdrawModel: withdraws,
-            userModel: users,
-          }),
+        () => findClosurePayoutsOfCancelledDeletions(closureStore(withdraws)),
         () => database,
       );
     }
 
-    /** The service with its two models and a WithdrawService that runs the real reject. */
+    /**
+     * The port's MongoDB adapter over `withdrawModel` and the members (#6405
+     * Part 20b); the cancel never reads the saved methods.
+     */
+    function closureStore(
+      withdrawModel: AnyModel,
+    ): MongoAccountClosurePayoutAdapter {
+      return new MongoAccountClosurePayoutAdapter(
+        users,
+        withdrawModel,
+        {} as never,
+      );
+    }
+
+    /** The service with the port's adapter and a WithdrawService that runs the real reject. */
     function sweepService(): AccountClosurePayoutService {
       const withdrawService = {
         rejectAccountClosurePayoutOnCancel: (
@@ -552,9 +564,7 @@ describeLocalMongo(
         ) => rejectPendingAccountClosurePayout(deps, userId, source),
       };
       return new AccountClosurePayoutService(
-        users as never,
-        withdraws as never,
-        {} as never,
+        closureStore(withdraws),
         withdrawService as never,
         {} as never,
         {} as never,
@@ -828,12 +838,17 @@ describeLocalMongo(
       let raced = false;
       const racing = {
         ...deps,
-        withdrawModel: raceAfterFirstFindOne(withdraws, async () => {
-          raced = true;
-          await quiet
-            .collection(COLLECTIONS.withdraws)
-            .updateOne({ _id: payoutId(1) }, { $set: { status: 'approved' } });
-        }),
+        store: closureStore(
+          raceAfterFirstFindOne(withdraws, async () => {
+            raced = true;
+            await quiet
+              .collection(COLLECTIONS.withdraws)
+              .updateOne(
+                { _id: payoutId(1) },
+                { $set: { status: 'approved' } },
+              );
+          }),
+        ),
       } as CancelDeps;
       await replay(
         '14-accountant-approving-between-the-read-and-the-write-is-retried-and-left',

@@ -81,6 +81,7 @@ const FX_STORE_ROUTES = [
 
 /** Admin GET reads whose only write is `appendRead` (the scan checks that). */
 const READ_AUDIT_ROUTES = [
+  'AdminAccessRequestsController.list',
   'AdminActivityController.exportCsv',
   'AdminController.exportConversionList',
   'AdminController.getDeepLinkList',
@@ -162,8 +163,13 @@ const CLASSIFICATION: Readonly<Record<string, GetWriterClass>> = {
  * Handlers the scan cannot follow, found by reading them. `updateOffers`
  * hands a provider registry to `syncEnabledAffiliateProviders`, which calls
  * the providers through an interface; the offer sync writes offers.
+ * `addConversionReward` writes conversion rewards and the quest completion
+ * stamp through `WithdrawStorePort` (`this.storePort().*`).
  */
-const MISSED_BY_SCAN = ['TasksController.updateOffers'];
+const MISSED_BY_SCAN = [
+  'TasksController.updateOffers',
+  'TasksController.addConversionReward',
+];
 
 /**
  * Guards that write on every request they guard, GET included. A guard is
@@ -357,7 +363,7 @@ describe('GET handlers that can write', () => {
     expect(count('diverted while frozen (#6406 3A)')).toBe(
       READ_AUDIT_ROUTES.length,
     );
-    expect(READ_AUDIT_ROUTES.length).toBe(42);
+    expect(READ_AUDIT_ROUTES.length).toBe(43);
     expect(count('saves the exchange-rate cache (#6406)')).toBe(5);
     expect(
       Object.values(CLASSIFICATION).filter((c) => c.startsWith('allowed'))

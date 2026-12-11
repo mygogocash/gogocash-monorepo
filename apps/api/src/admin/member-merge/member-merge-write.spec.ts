@@ -39,7 +39,10 @@ import {
   type AdminV2MemberMergeResponse,
 } from '@gogocash/contracts';
 
-import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
+import {
+  MongoTransactionAdapter,
+  mongoSessionOf,
+} from 'src/data-access/transaction.mongo.adapter';
 import {
   ADMIN_GEO_OUT_OF_SCOPE,
   HQ_ACCESS,
@@ -147,6 +150,11 @@ function store() {
       appendRequired: async (input, session) => {
         await fakeTxModel(activity).create([input as Doc], {
           session: session as never,
+        });
+      },
+      appendRequiredInTx: async (input, tx) => {
+        await fakeTxModel(activity).create([input as Doc], {
+          session: (tx ? mongoSessionOf(tx) : undefined) as never,
         });
       },
       appendRead: async (entry) => {

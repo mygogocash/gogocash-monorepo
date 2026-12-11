@@ -28,6 +28,20 @@ export type SiweNonceContractHarness = {
    * `updatedAt` or `__v`.
    */
   stored(): Promise<Record<string, unknown>[]>;
+  /** Matcher for duplicate key errors; defaults to `{ code: 11000 }`. */
+  readonly duplicateErrorMatch?: Record<string, unknown>;
+  /** Matcher for store errors; defaults to `{ name: 'MongoServerError' }`. */
+  readonly storeErrorMatch?: Record<string, unknown>;
+  /**
+   * False on PostgreSQL, where `0049` models `purpose` as a single nullable
+   * text column (`purpose IS NULL` matches both absent and null values).
+   */
+  readonly supportsMissingFieldVsNull?: boolean;
+  /**
+   * False on PostgreSQL, where `0049` stores `user_id` as `text CHECK (24-hex)`
+   * without a BSON `user_id_kind` discriminator.
+   */
+  readonly supportsTextUserId?: boolean;
 };
 
 const STAMP = new Date('2099-01-01T00:00:00.000Z');
@@ -153,7 +167,7 @@ export function describeSiweNoncePortContract(
         await seed(proofNonce());
         await expect(
           harness.port().issueSignIn({ address: OTHER_WALLET, nonce: NONCE }),
-        ).rejects.toMatchObject({ code: 11000 });
+        ).rejects.toMatchObject(harness.duplicateErrorMatch ?? { code: 11000 });
         await unchanged(proofNonce());
       });
     });
@@ -179,7 +193,7 @@ export function describeSiweNoncePortContract(
         await seed(signInNonce());
         await expect(
           harness.port().issueProof(PROOF_ISSUE),
-        ).rejects.toMatchObject({ code: 11000 });
+        ).rejects.toMatchObject(harness.duplicateErrorMatch ?? { code: 11000 });
         await unchanged(signInNonce());
       });
     });
@@ -225,8 +239,10 @@ export function describeSiweNoncePortContract(
           'minted for a proof',
           { user_id: new Types.ObjectId(MEMBER), purpose: 'phone_add' },
         ],
-        ['with a null purpose', { purpose: null }],
-      ])('removes nothing for a nonce %s', async (_, fields) => {
+        ...(harness.supportsMissingFieldVsNull === false
+          ? []
+          : [['with a null purpose', { purpose: null }] as const]),
+      ] as const)('removes nothing for a nonce %s', async (_, fields) => {
         const stored = signInNonce(fields);
         await seed(stored);
         expect(await harness.port().spendSignIn(SIGN_IN_SPEND)).toBe(false);
@@ -272,7 +288,15 @@ export function describeSiweNoncePortContract(
           { user_id: new Types.ObjectId(OTHER_MEMBER) },
           {},
         ],
-        ['whose member is stored as text', { user_id: MEMBER }, {}],
+        ...(harness.supportsTextUserId === false
+          ? []
+          : [
+              [
+                'whose member is stored as text',
+                { user_id: MEMBER },
+                {},
+              ] as const,
+            ]),
         ['for another purpose', { purpose: 'social_link' }, {}],
         ['minted for sign-in', { user_id: undefined, purpose: undefined }, {}],
         ['for another wallet', { address: OTHER_WALLET }, {}],
@@ -282,7 +306,7 @@ export function describeSiweNoncePortContract(
           {},
           { address: WALLET_UPPER },
         ],
-      ])(
+      ] as const)(
         'removes nothing for a nonce %s',
         async (_, fields, spend: Partial<SiweProofNonceSpend>) => {
           const stored = proofNonce(fields);
@@ -296,28 +320,32 @@ export function describeSiweNoncePortContract(
     });
 
     describe('store failures', () => {
+      const storeError = harness.storeErrorMatch ?? {
+        name: 'MongoServerError',
+      };
+
       it('issueSignIn propagates the store error', async () => {
         await expect(
           harness.brokenPort().issueSignIn({ address: WALLET, nonce: NONCE }),
-        ).rejects.toMatchObject({ name: 'MongoServerError' });
+        ).rejects.toMatchObject(storeError);
       });
 
       it('issueProof propagates the store error', async () => {
         await expect(
           harness.brokenPort().issueProof(PROOF_ISSUE),
-        ).rejects.toMatchObject({ name: 'MongoServerError' });
+        ).rejects.toMatchObject(storeError);
       });
 
       it('spendSignIn propagates the store error, never false', async () => {
         await expect(
           harness.brokenPort().spendSignIn(SIGN_IN_SPEND),
-        ).rejects.toMatchObject({ name: 'MongoServerError' });
+        ).rejects.toMatchObject(storeError);
       });
 
       it('spendProof propagates the store error, never false', async () => {
         await expect(
           harness.brokenPort().spendProof(PROOF_SPEND),
-        ).rejects.toMatchObject({ name: 'MongoServerError' });
+        ).rejects.toMatchObject(storeError);
       });
     });
   });

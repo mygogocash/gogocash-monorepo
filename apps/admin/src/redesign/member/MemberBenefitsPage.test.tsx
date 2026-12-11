@@ -346,6 +346,9 @@ describe("MemberBenefitsPage as board 3A draws it (owner, 25 Oct 2026)", () => {
     );
     expect(within(table).getByText("Goodwill")).toBeTruthy();
     expect(within(table).getByText("nok.s · Approver")).toBeTruthy();
+    expect(
+      within(table).getByRole("columnheader", { name: "Changed by" }),
+    ).toBeTruthy();
     expect(screen.getByText("1 change")).toBeTruthy();
   });
 

@@ -4,6 +4,7 @@ import { Types } from 'mongoose';
 import { WithdrawalsBrakeError } from 'src/withdraw/withdraw-gate';
 
 import { PayoutDetailsExpiryCron } from './payout-details-expiry.cron';
+import { MongoPayoutDetailsExpiryAdapter } from './payout-details-expiry.mongo.adapter';
 import {
   PayoutDetailsExpiryBrakeError,
   PayoutDetailsExpiryService,
@@ -160,13 +161,15 @@ function arrange(pass: Pass) {
   };
   const opsAlerts = { dispatch: jest.fn(async () => ({ status: 'sent' })) };
   const service = new PayoutDetailsExpiryService(
-    withdrawModel as never,
-    { findOneAndDelete: jest.fn(nothing) } as never,
-    { findOneAndDelete: jest.fn(nothing) } as never,
-    { updateOne: jest.fn() } as never,
-    userModel as never,
-    connection as never,
-    adminActivity as never,
+    new MongoPayoutDetailsExpiryAdapter(
+      withdrawModel as never,
+      { findOneAndDelete: jest.fn(nothing) } as never,
+      { findOneAndDelete: jest.fn(nothing) } as never,
+      { updateOne: jest.fn() } as never,
+      userModel as never,
+      connection as never,
+      adminActivity as never,
+    ),
     notifications as never,
     opsAlerts as never,
   );

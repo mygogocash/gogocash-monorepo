@@ -3,6 +3,8 @@
  * Used by the Next.js route (dev / Node) and by ApiClient in the browser when
  * `NEXT_PUBLIC_FIREBASE_STATIC=1` (Firebase static export has no API routes).
  */
+import { cryptoRandomBase36 } from "@/lib/securityPrimitives";
+
 import {
   mockAdminUsers,
   mockUsers,
@@ -376,8 +378,8 @@ function mintMockCredential(
   partnerKey: string,
   env: "sandbox" | "live",
 ): { credential: MockPartnerCredentialShape; plaintext: string } {
-  const credentialId = `pk_mock_${Math.random().toString(36).slice(2, 10)}`;
-  const plaintext = `sk_mock_${Math.random().toString(36).slice(2, 24)}`;
+  const credentialId = `pk_mock_${cryptoRandomBase36(8)}`;
+  const plaintext = `sk_mock_${cryptoRandomBase36(22)}`;
   const credential: MockPartnerCredentialShape = {
     partner_key: partnerKey,
     credential_id: credentialId,
@@ -1639,6 +1641,129 @@ function buildMockWithdrawSummary(
 }
 
 /**
+ * Three unclaimed orders, in the shape of GET
+ * /admin/money-operations/unclaimed (#3108 slice 3): one a member claimed,
+ * one nobody claimed, one two members claimed. Dates count back from today.
+ */
+function buildMockUnclaimedConversions(searchParams: URLSearchParams) {
+  const day = 24 * 60 * 60 * 1000;
+  const at = (daysAgo: number) =>
+    new Date(Date.now() - daysAgo * day).toISOString();
+  // Claim ids and order numbers are the missing-orders mock's own seeded
+  // claims, so a claim link opens a claim that mock can return.
+  const claim = (
+    id: string,
+    user: string,
+    order: string,
+    programme = "Shopee TH",
+  ) => ({
+    claim_id: id,
+    user_id: user,
+    order_number: order,
+    status: "pending" as const,
+    programme,
+    provider_offer_id: 5030,
+    filed_at: at(2),
+  });
+  const base = {
+    source: "involve",
+    offer_id: 5030,
+    offer_name: "Shopee TH",
+    market: "TH",
+    currency: "THB",
+    partner_status: "approved",
+    awaiting_fx: false,
+  };
+  const rows = [
+    {
+      ...base,
+      conversion_id: "90501",
+      payout: "42.10",
+      sale_amount: "1290.00",
+      ordered_at: at(9),
+      held_since: at(8),
+      order_numbers: ["250927ABCD1234"],
+      claims: [
+        claim(
+          "665f0c0ffee00000000000c1",
+          "64b7f0c2a1e4d5f6a7b8c9d0",
+          "250927ABCD1234",
+        ),
+      ],
+      claimant_ids: ["64b7f0c2a1e4d5f6a7b8c9d0"],
+      attach_block: null,
+    },
+    {
+      ...base,
+      conversion_id: "90512",
+      payout: "18.75",
+      sale_amount: "620.00",
+      partner_status: "pending",
+      ordered_at: at(6),
+      held_since: at(5),
+      order_numbers: ["240918EFGH02"],
+      claims: [],
+      claimant_ids: [],
+      attach_block: null,
+    },
+    {
+      ...base,
+      conversion_id: "90527",
+      payout: "7.30",
+      sale_amount: "240.00",
+      ordered_at: at(3),
+      held_since: at(2),
+      order_numbers: ["LZ-88812", "AG-1"],
+      claims: [
+        claim(
+          "665f0c0ffee00000000000c2",
+          "64b7f0c2a1e4d5f6a7b8c9d1",
+          "LZ-88812",
+          "Lazada TH",
+        ),
+        claim(
+          "665f0c0ffee00000000000c3",
+          "64b7f0c2a1e4d5f6a7b8c9d2",
+          "AG-1",
+          "Agoda",
+        ),
+      ],
+      claimant_ids: ["64b7f0c2a1e4d5f6a7b8c9d1", "64b7f0c2a1e4d5f6a7b8c9d2"],
+      attach_block: "claims_conflict",
+    },
+  ];
+  // As UnclaimedListQueryDto: page from 1, limit 1 to 100 (default 50); the
+  // payout sum covers only the rows on this page, per currency.
+  const page = Math.max(1, parseInt(searchParams.get("page") || "1", 10) || 1);
+  const limit = Math.min(
+    100,
+    Math.max(1, parseInt(searchParams.get("limit") || "50", 10) || 50),
+  );
+  const pageRows = rows.slice((page - 1) * limit, page * limit);
+  const satang: Record<string, number> = {};
+  for (const row of pageRows) {
+    const [whole, part = ""] = row.payout.split(".");
+    satang[row.currency] =
+      (satang[row.currency] ?? 0) +
+      Number(whole) * 100 +
+      Number(part.padEnd(2, "0").slice(0, 2));
+  }
+  const payout_by_currency: Record<string, string> = {};
+  for (const [currency, minor] of Object.entries(satang)) {
+    payout_by_currency[currency] =
+      `${Math.floor(minor / 100)}.${String(minor % 100).padStart(2, "0")}`;
+  }
+  return {
+    rows: pageRows,
+    page,
+    limit,
+    total: rows.length,
+    claims_complete: true,
+    payout_by_currency,
+  };
+}
+
+/**
  * Four held conversions, the dashboard board's "4 conversions · held since …"
  * row (Dashboard.dc.html), in the shape of GET
  * /admin/money-operations/held-conversions. Dates count back from today.
@@ -1830,6 +1955,10 @@ function handleMockGET(
     return ok(buildMockHeldConversions());
   }
 
+  if (joined === "admin/money-operations/unclaimed") {
+    return ok(buildMockUnclaimedConversions(searchParams));
+  }
+
   if (joined === "admin/regions") {
     return ok([
       {
@@ -1884,8 +2013,9 @@ function handleMockGET(
       (entry) => entry.offerId,
     );
     const unionIds = [...new Set([...orderDesktop, ...orderMobile])];
+    const offerById = new Map(mockOffers.map((o) => [o._id, o] as const));
     const items = unionIds
-      .map((id) => mockOffers.find((o) => o._id === id))
+      .map((id) => offerById.get(id))
       .filter((o) => o != null);
     const brandsDesktop = liveMockTopBrands(topBrandHomepageBrandsDesktop);
     const brandsMobile = liveMockTopBrands(topBrandHomepageBrandsMobile);
@@ -1910,8 +2040,9 @@ function handleMockGET(
         ]),
       ),
     ];
+    const offerById = new Map(mockOffers.map((o) => [o._id, o] as const));
     const items = unionIds
-      .map((id) => mockOffers.find((o) => o._id === id))
+      .map((id) => offerById.get(id))
       .filter((o) => o != null);
     return ok({
       rails: mockLandingRails
@@ -1949,6 +2080,67 @@ function handleMockGET(
 
   if (joined === "dashboard/insights") {
     return ok(buildDashboardInsights(searchParams));
+  }
+
+  // Founder, 10 Dec 2026: GET /user?deletion=pending, the deletion requests
+  // list. The API's own filter (`UserService.findPendingDeletions`): a
+  // scheduled deletion that is not done, soonest first, the projection's
+  // fields only; any other `deletion` value is a 400. The API also leaves out
+  // merged accounts that follow a member's deletion; the mock stamps only the
+  // member it is asked to delete, so it has none to leave out. Both cut at
+  // 500 rows and say `truncated` past that; above the cap the API keeps the
+  // first rows in store order and the mock the soonest.
+  if (joined === "user" && searchParams.has("deletion")) {
+    if (searchParams.get("deletion") !== "pending") {
+      return jsonErr(400, { message: 'deletion must be "pending".' });
+    }
+    const needle = search.trim().toLowerCase();
+    // The API's market filter (`parseMarketListFilter`, then
+    // `marketListFilterMatch`): a two-letter code keeps that market's
+    // members, and Thailand also those with no market; anything else filters
+    // nothing. Mock members carry no market, so only Thailand's list holds
+    // them (CodeRabbit on #8892).
+    const market = parseIso2(searchParams.get("market"));
+    const inMarket = market === undefined || market === "TH";
+    const rows = mockUsers
+      .map((user) => ({ user, deletion: mockAdminV2MemberDeletion(user._id) }))
+      .filter(
+        ({ deletion }) =>
+          inMarket &&
+          deletion.deletionScheduledFor !== null &&
+          !deletion.anonymizedAt,
+      )
+      // The fields the API searches (CodeRabbit on #8892). Its exact
+      // ObjectId match cannot differ here: mock ids are u1 to u550.
+      .filter(
+        ({ user }) =>
+          !needle ||
+          user.username.toLowerCase().includes(needle) ||
+          user.email.toLowerCase().includes(needle) ||
+          user.address.toLowerCase().includes(needle) ||
+          user.mobile.toLowerCase().includes(needle),
+      )
+      .sort(
+        (a, b) =>
+          Date.parse(a.deletion.deletionScheduledFor ?? "") -
+            Date.parse(b.deletion.deletionScheduledFor ?? "") ||
+          a.user._id.localeCompare(b.user._id),
+      )
+      .map(({ user, deletion }) => ({
+        _id: user._id,
+        username: user.username,
+        email: user.email,
+        // Mock members carry no launch market.
+        market: null,
+        deletion_requested_at: deletion.deletionRequestedAt,
+        deletion_scheduled_for: deletion.deletionScheduledFor,
+      }));
+    // The API's PENDING_DELETION_READ_CAP; the parity test pins both.
+    const cap = 500;
+    return ok({
+      ...paginate(rows.slice(0, cap), page, limit),
+      truncated: rows.length > cap,
+    });
   }
 
   if (joined === "user") {
@@ -2983,6 +3175,15 @@ function handleMockGET(
     });
   }
 
+  if (path[0] === "admin" && path[1] === "access-requests") {
+    if (path.length === 2) {
+      return ok({ items: [] });
+    }
+    if (path.length === 3 && path[2] === "mine") {
+      return ok({ request: null });
+    }
+  }
+
   return jsonErr(404, { message: `Mock endpoint not found: GET /${joined}` });
 }
 
@@ -3707,6 +3908,39 @@ async function handleMockPOST(
     if (!userId) {
       return jsonErr(400, { message: "userId is required" });
     }
+    const currentUser = buildWithdrawDetailUser(userId) as {
+      email?: string;
+      emails?: string[];
+    };
+    const currentEmails = new Set(
+      (Array.isArray(currentUser.emails) && currentUser.emails.length > 0
+        ? currentUser.emails
+        : currentUser.email
+          ? [currentUser.email]
+          : []
+      )
+        .map((x) => String(x).trim().toLowerCase())
+        .filter(Boolean),
+    );
+    const requestedEmails = Array.isArray(b.emails)
+      ? (b.emails as unknown[])
+          .map((x) => String(x).trim().toLowerCase())
+          .filter(Boolean)
+      : typeof b.email === "string"
+        ? b.email.trim()
+          ? [b.email.trim().toLowerCase()]
+          : []
+        : null;
+    if (
+      requestedEmails !== null &&
+      requestedEmails.some((email) => !currentEmails.has(email))
+    ) {
+      return jsonErr(400, {
+        code: "ADMIN_EMAIL_SAVE_DISABLED",
+        message:
+          "Adding or changing a member email from admin is disabled (#6335). You can clear an email or edit other profile fields.",
+      });
+    }
     const patch: WithdrawDetailUserPatch = {
       ...withdrawDetailUserEdits[userId],
     };
@@ -3759,9 +3993,11 @@ async function handleMockPOST(
     }
     const target = channel === "email" ? raw.toLowerCase() : raw;
     if (channel === "email") {
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(target)) {
-        return jsonErr(400, { message: "Invalid email address" });
-      }
+      return jsonErr(400, {
+        code: "ADMIN_EMAIL_SAVE_DISABLED",
+        message:
+          "Adding or changing a member email from admin is disabled (#6335). You can clear an email or edit other profile fields.",
+      });
     } else if (raw.replace(/\D/g, "").length < 8) {
       return jsonErr(400, {
         message: "Enter a valid phone number (at least 8 digits)",
@@ -4031,9 +4267,7 @@ async function handleMockPOST(
   // on imageDesktop/imageMobile instead of silently dropping the file.
   if (joined === "admin/app-open-popups/media") {
     return ok({
-      url: `https://mock.gogocash.local/app-open-popups/${Date.now()}-${Math.random()
-        .toString(36)
-        .slice(2, 9)}.png`,
+      url: `https://mock.gogocash.local/app-open-popups/${Date.now()}-${cryptoRandomBase36(7)}.png`,
     });
   }
 

@@ -32,6 +32,13 @@ export type PushOutboxSeed = {
   createdAt?: Date;
 };
 
+export interface PushOutboxContractCapabilities {
+  /** PG `0045` does not store `__v`. */
+  storesMongooseVersion?: boolean;
+  /** PG `0045` declares `available_at timestamptz NOT NULL`. */
+  supportsNullAvailableAt?: boolean;
+}
+
 export interface PushOutboxContractHarness {
   port(): PushOutboxPort;
   reset(): Promise<void>;
@@ -41,6 +48,7 @@ export interface PushOutboxContractHarness {
   stored(): Promise<Array<Record<string, unknown>>>;
   /** A port whose database fails every read and refuses every write. */
   brokenPort(): PushOutboxPort;
+  capabilities?: PushOutboxContractCapabilities;
 }
 
 const NOW = new Date(Date.UTC(2026, 10, 16, 12, 0, 0));
@@ -149,6 +157,13 @@ export function describePushOutboxPortContract(
           },
         ],
       ])('refuses a row that is %s', async (_label, fields) => {
+        if (
+          'available_at' in fields &&
+          fields.available_at === null &&
+          h.capabilities?.supportsNullAvailableAt === false
+        ) {
+          return;
+        }
         const [id] = await h.seed([row(fields)]);
         await expect(h.port().claimNext(claimAt(NOW))).resolves.toBeNull();
         expect((await storedBy(id)).status).toBe(fields.status);
@@ -737,7 +752,9 @@ export function describePushOutboxPortContract(
           attempts: 1,
           available_at: MS(30_000),
           error_class: 'rate_limited',
-          __v: 0,
+          ...(h.capabilities?.storesMongooseVersion === false
+            ? {}
+            : { __v: 0 }),
         });
         expect(stored.createdAt).toBeInstanceOf(Date);
         expect(stored.updatedAt).toBeInstanceOf(Date);

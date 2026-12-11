@@ -10,7 +10,10 @@ import { ClientSession, Types } from 'mongoose';
 
 import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
 import { DuplicateKeyError } from 'src/data-access/duplicate-key.error';
-import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
+import {
+  isMongoTransactionToken,
+  mongoSessionOf,
+} from 'src/data-access/transaction.mongo.adapter';
 import {
   TransactionPort,
   type TransactionToken,
@@ -189,7 +192,9 @@ export class PolicyMediaWriteService {
         attemptToken,
         planned,
         (assets, tx) => {
-          const session = mongoSessionOf(tx);
+          const session = isMongoTransactionToken(tx)
+            ? mongoSessionOf(tx)
+            : (tx as unknown as ClientSession);
           return input.commit(assets, session);
         },
         'as-thrown',

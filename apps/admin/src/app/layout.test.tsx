@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { metadata } from "./layout";
+import { dynamic, metadata } from "./layout";
 
 // `next/font/google` ships an empty module outside a Next build, so importing
 // the layout without this throws "Outfit is not a function".
@@ -24,6 +24,9 @@ vi.mock("next/script", () => ({
 vi.mock("@/components/providers/ClientProviders", () => ({
   default: ({ children }: { children?: React.ReactNode }) => <>{children}</>,
 }));
+vi.mock("@/lib/getServerAdminSession", () => ({
+  getServerAdminSession: vi.fn().mockResolvedValue(null),
+}));
 
 const MOCK_BANNER_LABEL = "Internal use only, mock data";
 
@@ -35,16 +38,17 @@ async function renderRootLayout(apiUrl: string | undefined) {
   }
   vi.resetModules();
   const { default: RootLayout } = await import("./layout");
-  return renderToStaticMarkup(
-    <RootLayout>
-      <p>content</p>
-    </RootLayout>,
-  );
+  const element = await RootLayout({ children: <p>content</p> });
+  return renderToStaticMarkup(element);
 }
 
 describe("RootLayout metadata", () => {
   it("tells crawlers not to index admin HTML even if robots.txt is ignored", () => {
     expect(metadata.robots).toEqual({ index: false, follow: false });
+  });
+
+  it("exports force-dynamic so dynamic [id] routes never fail static-to-dynamic at runtime", () => {
+    expect(dynamic).toBe("force-dynamic");
   });
 });
 

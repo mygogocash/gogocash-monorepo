@@ -20,7 +20,10 @@ import {
 } from './admin-login-lockout';
 import { MongoAdminLoginLockoutAdapter } from './admin-login-lockout.mongo.adapter';
 import { MongoAdminAccountsAdapter } from './admin-accounts.mongo.adapter';
-import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
+import {
+  MongoTransactionAdapter,
+  mongoSessionOf,
+} from 'src/data-access/transaction.mongo.adapter';
 
 const actor = { id: 'admin-1', label: 'owner@gogocash.co' };
 
@@ -216,7 +219,7 @@ describe('UserAdminService own-profile updates', () => {
         updateOne,
       } as never),
       {} as never,
-      { append: jest.fn(), appendRequired } as never,
+      { append: jest.fn(), appendRequiredInTx: appendRequired } as never,
       new MongoTransactionAdapter({ startSession } as never),
     );
 
@@ -231,7 +234,12 @@ describe('UserAdminService own-profile updates', () => {
   it('changeOwnPassword > given the current password > then it hashes, bumps session_version in a transaction, and does not log the secret', async () => {
     const password = await bcrypt.hash('old-secret', 4);
     const append = jest.fn();
-    const appendRequired = jest.fn().mockResolvedValue(undefined);
+    const recordedSessions: unknown[] = [];
+    const appendRequired = jest.fn(async (_entry: unknown, tx: unknown) => {
+      if (tx && typeof tx === 'object' && 'kind' in tx) {
+        recordedSessions.push(mongoSessionOf(tx as never));
+      }
+    });
     const exec = jest.fn().mockResolvedValue({
       _id: actor.id,
       email: 'owner@gogocash.co',
@@ -255,7 +263,7 @@ describe('UserAdminService own-profile updates', () => {
         updateOne,
       } as never),
       {} as never,
-      { append, appendRequired } as never,
+      { append, appendRequiredInTx: appendRequired } as never,
       new MongoTransactionAdapter({ startSession } as never),
     );
 
@@ -289,8 +297,9 @@ describe('UserAdminService own-profile updates', () => {
         action: 'admin_user.password_changed',
         metadata: { email: 'owner@gogocash.co' },
       }),
-      mongoSession,
+      expect.objectContaining({ kind: 'transaction-token' }),
     );
+    expect(recordedSessions).toEqual([mongoSession]);
     expect(JSON.stringify(appendRequired.mock.calls)).not.toContain(
       'old-secret',
     );
@@ -302,7 +311,12 @@ describe('UserAdminService own-profile updates', () => {
 
   it('changeOwnPassword > given a legacy admin without session_version > then it matches generation zero or missing', async () => {
     const password = await bcrypt.hash('old-secret', 4);
-    const appendRequired = jest.fn().mockResolvedValue(undefined);
+    const recordedSessions: unknown[] = [];
+    const appendRequired = jest.fn(async (_entry: unknown, tx: unknown) => {
+      if (tx && typeof tx === 'object' && 'kind' in tx) {
+        recordedSessions.push(mongoSessionOf(tx as never));
+      }
+    });
     const exec = jest.fn().mockResolvedValue({
       _id: actor.id,
       email: 'owner@gogocash.co',
@@ -326,7 +340,7 @@ describe('UserAdminService own-profile updates', () => {
         updateOne,
       } as never),
       {} as never,
-      { append: jest.fn(), appendRequired } as never,
+      { append: jest.fn(), appendRequiredInTx: appendRequired } as never,
       new MongoTransactionAdapter({
         startSession: jest.fn().mockResolvedValue(mongoSession),
       } as never),

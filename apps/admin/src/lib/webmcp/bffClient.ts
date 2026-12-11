@@ -7,6 +7,8 @@ import {
   type AdminV2ActivityVia,
 } from "@gogocash/contracts";
 
+import { trimTrailingChar } from "@/lib/securityPrimitives";
+
 const WEBMCP_VIA: AdminV2ActivityVia = "webmcp";
 
 /** `.` or `..` path segments, raw or percent-encoded. */
@@ -33,7 +35,7 @@ export function createBffAdminMcpClient(options: {
   baseUrl: string;
   fetchImpl?: typeof fetch;
 }): AdminMcpClient {
-  const base = options.baseUrl.replace(/\/+$/, "");
+  const base = trimTrailingChar(options.baseUrl, "/");
   const fetchImpl = options.fetchImpl ?? globalThis.fetch.bind(globalThis);
 
   return {

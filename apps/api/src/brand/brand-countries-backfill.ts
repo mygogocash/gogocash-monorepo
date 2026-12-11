@@ -230,6 +230,13 @@ class BrandCountriesSetSinceRead extends Error {}
  * session. `mongoTokenFor` refuses a session with no open transaction.
  */
 function backfillTx(session: unknown): TransactionToken {
+  if (
+    typeof session === 'object' &&
+    session !== null &&
+    (session as { kind?: unknown }).kind === 'transaction-token'
+  ) {
+    return session as TransactionToken;
+  }
   return mongoTokenFor(session as ClientSession);
 }
 

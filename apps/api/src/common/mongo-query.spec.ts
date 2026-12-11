@@ -2,6 +2,7 @@ import { BadRequestException } from '@nestjs/common';
 import { Types } from 'mongoose';
 
 import {
+  assertSafeMongoRecord,
   escapeJsStringLiteral,
   mongoCaseInsensitiveRegex,
   mongoEq,
@@ -14,8 +15,14 @@ import {
   requireFiniteNumber,
   requireObjectId,
   requireObjectIdHex,
+  requireObjectIdValue,
   requireOneOf,
+  requirePlainString,
+  requireStrictFiniteNumber,
   requireTrimmedString,
+  requireValidDate,
+  sanitizeAllowlistedMongoFilter,
+  sanitizeMongoRecord,
 } from './mongo-query';
 
 describe('mongo-query helpers', () => {
@@ -120,5 +127,95 @@ describe('mongo-query helpers', () => {
     expect(() => requireFiniteNumber('abc', 'score')).toThrow(
       BadRequestException,
     );
+  });
+
+  it('requirePlainString > rejects non-string injection payloads and keeps strings', () => {
+    expect(requirePlainString('', 'key')).toBe('');
+    expect(requirePlainString('abc', 'key')).toBe('abc');
+    for (const bad of [{ $ne: null }, 123, null, undefined, ['x']]) {
+      expect(() => requirePlainString(bad, 'key')).toThrow(BadRequestException);
+    }
+  });
+
+  it('requireStrictFiniteNumber > rejects objects, numeric strings, NaN, and null', () => {
+    expect(requireStrictFiniteNumber(0, 'id')).toBe(0);
+    expect(requireStrictFiniteNumber(42, 'id')).toBe(42);
+    for (const bad of [{ $gt: 0 }, '42', null, NaN, Infinity]) {
+      expect(() => requireStrictFiniteNumber(bad, 'id')).toThrow(
+        BadRequestException,
+      );
+    }
+  });
+
+  it('requireValidDate > rejects invalid dates and objects', () => {
+    const now = new Date('2026-12-07T00:00:00.000Z');
+    expect(requireValidDate(now, 'now')).toBe(now);
+    for (const bad of [new Date('invalid'), '2026-12-07', { $gt: 0 }, null]) {
+      expect(() => requireValidDate(bad, 'now')).toThrow(BadRequestException);
+    }
+  });
+
+  it('requireObjectIdValue > accepts ObjectId instances and valid hex strings', () => {
+    const oid = new Types.ObjectId();
+    expect(requireObjectIdValue(oid, 'id')).toBe(oid);
+    expect(requireObjectIdValue(oid.toHexString(), 'id').toHexString()).toBe(
+      oid.toHexString(),
+    );
+    expect(() => requireObjectIdValue({ $ne: null }, 'id')).toThrow(
+      BadRequestException,
+    );
+  });
+
+  it('sanitizeMongoRecord and assertSafeMongoRecord > reject $-operators and prototype keys while copying safely', () => {
+    const clean = sanitizeMongoRecord(
+      {
+        name: 'Shop',
+        nested: { tags: ['a'], dt: new Date('2026-12-07T00:00:00.000Z') },
+      },
+      'fields',
+    );
+    expect(clean).toEqual({
+      name: 'Shop',
+      nested: { tags: ['a'], dt: new Date('2026-12-07T00:00:00.000Z') },
+    });
+    const obj = { ok: true };
+    expect(assertSafeMongoRecord(obj, 'changes')).toBe(obj);
+    expect(() => sanitizeMongoRecord({ $set: { a: 1 } }, 'fields')).toThrow(
+      BadRequestException,
+    );
+    expect(() =>
+      sanitizeMongoRecord({ nested: { $gt: '' } }, 'fields'),
+    ).toThrow(BadRequestException);
+    const protoPayload = JSON.parse(
+      '{"__proto__":{"polluted":true}}',
+    ) as Record<string, unknown>;
+    expect(() => sanitizeMongoRecord(protoPayload, 'fields')).toThrow(
+      BadRequestException,
+    );
+    expect(() => assertSafeMongoRecord({ constructor: {} }, 'fields')).toThrow(
+      BadRequestException,
+    );
+  });
+
+  it('sanitizeAllowlistedMongoFilter > accepts allowlisted scalar/$eq/$in and rejects operators/unlisted fields', () => {
+    const allowed = new Set(['status']);
+    expect(
+      sanitizeAllowlistedMongoFilter({ status: 'approved' }, allowed),
+    ).toEqual({ status: 'approved' });
+    expect(
+      sanitizeAllowlistedMongoFilter(
+        { status: { $in: ['pending', 'open'] } },
+        allowed,
+      ),
+    ).toEqual({ status: { $in: ['pending', 'open'] } });
+    expect(() =>
+      sanitizeAllowlistedMongoFilter({ status: { $ne: null } }, allowed),
+    ).toThrow(BadRequestException);
+    expect(() =>
+      sanitizeAllowlistedMongoFilter({ $where: '1==1' }, allowed),
+    ).toThrow(BadRequestException);
+    expect(() =>
+      sanitizeAllowlistedMongoFilter({ other: 'x' }, allowed),
+    ).toThrow(BadRequestException);
   });
 });

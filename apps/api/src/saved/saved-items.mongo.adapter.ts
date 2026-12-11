@@ -2,6 +2,11 @@ import { Injectable, type Provider } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 
+import {
+  requireObjectId,
+  requirePlainString,
+  requireStrictFiniteNumber,
+} from 'src/common/mongo-query';
 import { isMongoDuplicateKey } from 'src/data-access/transaction.mongo.adapter';
 import {
   INVOLVE_SHOP_SOURCE,
@@ -37,9 +42,10 @@ export class MongoSavedItemsAdapter extends SavedItemsPort {
   }
 
   async shopExists(shopId: number): Promise<boolean> {
+    const safeShopId = requireStrictFiniteNumber(shopId, 'shop id');
     const row = await this.shopModel.exists({
       source: INVOLVE_SHOP_SOURCE,
-      shopId,
+      shopId: safeShopId,
     });
     return row != null;
   }
@@ -50,9 +56,11 @@ export class MongoSavedItemsAdapter extends SavedItemsPort {
   }
 
   async countKind(userId: string, kind: SavedItemKind): Promise<number> {
+    const safeUserId = requireObjectId(userId, 'user id');
+    const safeKind = requirePlainString(kind, 'kind') as SavedItemKind;
     return this.savedModel.countDocuments({
-      user_id: new Types.ObjectId(userId),
-      kind,
+      user_id: safeUserId,
+      kind: safeKind,
     });
   }
 
@@ -81,7 +89,9 @@ export class MongoSavedItemsAdapter extends SavedItemsPort {
     skip: number,
     limit: number,
   ): Promise<{ total: number; rows: SavedPageRow[] }> {
-    const filter = { user_id: new Types.ObjectId(userId), kind };
+    const safeUserId = requireObjectId(userId, 'user id');
+    const safeKind = requirePlainString(kind, 'kind') as SavedItemKind;
+    const filter = { user_id: safeUserId, kind: safeKind };
     const [total, rows] = await Promise.all([
       this.savedModel.countDocuments(filter),
       this.savedModel
@@ -109,9 +119,9 @@ function storedKey(key: SavedKey): {
   ref: string;
 } {
   return {
-    user_id: new Types.ObjectId(key.userId),
-    kind: key.kind,
-    ref: key.ref,
+    user_id: requireObjectId(key.userId, 'user id'),
+    kind: requirePlainString(key.kind, 'kind') as SavedItemKind,
+    ref: requirePlainString(key.ref, 'ref'),
   };
 }
 

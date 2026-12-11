@@ -1,4 +1,4 @@
-import { Injectable, type Provider } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { type Model, Types } from 'mongoose';
 
@@ -81,9 +81,3 @@ export class MongoTrackingTestOrdersAdapter extends TrackingTestOrdersPort {
     return updated ? withHexId(updated) : null;
   }
 }
-
-/** The admin/tracking-test-orders port, on MongoDB, for a module's providers. */
-export const TRACKING_TEST_ORDERS_PORT_PROVIDER: Provider = {
-  provide: TrackingTestOrdersPort,
-  useClass: MongoTrackingTestOrdersAdapter,
-};

@@ -1489,13 +1489,12 @@ test("template > .env.railway.production.example > remains shell-sourceable", ()
   // unfilled template used to abort with a bogus "No such file or directory".
   const result = spawnSync(
     "bash",
-    [
-      "-c",
-      'set -euo pipefail; set -a; source "$1"; set +a; echo SOURCED_OK',
-      "_",
-      examplePath,
-    ],
-    { cwd: repoRoot, encoding: "utf8" },
+    ["-s", "--", examplePath],
+    {
+      cwd: repoRoot,
+      encoding: "utf8",
+      input: 'set -euo pipefail\nset -a\nsource "$1"\nset +a\necho SOURCED_OK\n',
+    },
   );
 
   assert.equal(result.status, 0, `${result.stdout}${result.stderr}`);

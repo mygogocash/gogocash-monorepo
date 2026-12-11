@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
+import { DataAccessModule } from 'src/data-access/data-access.module';
 import { Brand, BrandSchema } from 'src/brand/schemas/brand.schema';
 import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
 import { Deeplink, DeeplinkSchema } from 'src/involve/schemas/deeplink.schema';
@@ -19,6 +20,7 @@ import { AccesstradeController } from './accesstrade.controller';
 
 @Module({
   imports: [
+    DataAccessModule,
     InvolveModule,
     // #4969: the Manual fee flag's activity log. @Optional() in
     // AccesstradeService, so accesstrade.module.spec asserts it. The three

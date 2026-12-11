@@ -1,10 +1,11 @@
 import { ServiceUnavailableException } from '@nestjs/common';
+
 import { MEDIA_BUCKETS } from 'src/media/media-buckets';
+
+import { getDeploymentProofIfAvailable } from './deployment-proof';
 
 export const PREVIEW_ISOLATION_ATTESTATION_SCHEMA =
   'gogocash.preview-isolation-attestation.v1' as const;
-
-const FULL_GIT_REVISION = /^[0-9a-f]{40}$/;
 
 /** Known-production Firebase project ID. */
 const PRODUCTION_FIREBASE_PROJECT_ID = 'gogocash-7518f';
@@ -239,7 +240,8 @@ function buildAttestation(
 /**
  * Resolve the preview isolation attestation for the current deployment.
  *
- * Only available when Railway has injected a `preview` environment name and a
+ * Only available when Railway or Cloudflare Containers (attested via
+ * `CLOUDFLARE_APPLICATION_ID`) has injected a `preview` environment name and a
  * full 40-character commit SHA. All other environments (including production,
  * staging, and dev) throw a 503 so the route cannot be scraped for
  * environment configuration outside of preview builds.
@@ -247,12 +249,11 @@ function buildAttestation(
 export function resolveIsolationAttestation(
   env: NodeJS.ProcessEnv = process.env,
 ): PreviewIsolationAttestation {
-  const envName = env.RAILWAY_ENVIRONMENT_NAME?.trim();
-  const revision = env.RAILWAY_GIT_COMMIT_SHA?.trim().toLowerCase();
-  if (envName !== 'preview' || !revision || !FULL_GIT_REVISION.test(revision)) {
+  const proof = getDeploymentProofIfAvailable(env);
+  if (!proof || proof.environment !== 'preview') {
     throw new ServiceUnavailableException(
       'Preview isolation attestation is unavailable',
     );
   }
-  return buildAttestation(env, revision);
+  return buildAttestation(env, proof.revision);
 }

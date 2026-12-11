@@ -27,6 +27,7 @@ import {
   ScheduledRewardSchema,
 } from './schemas/scheduled-reward.schema';
 import { RewardListService } from './reward-list.service';
+import { MongoRewardListAdapter } from './reward-list.mongo.adapter';
 import {
   RewardKeyRefusal,
   RewardKeyRefusalSchema,
@@ -143,16 +144,18 @@ describeLocalMongo(
         },
       );
       service = new RewardListService(
-        userModel as never,
-        adjustmentModel as never,
-        conversionModel as never,
-        connection as never,
-        new AdminActivityService(
-          new MongoAdminActivityAdapter(activityModel as never),
+        new MongoRewardListAdapter(
+          userModel as never,
+          adjustmentModel as never,
+          conversionModel as never,
+          connection as never,
+          new AdminActivityService(
+            new MongoAdminActivityAdapter(activityModel as never),
+          ),
+          scheduledModel as never,
+          refusalModel as never,
+          releaseModel as never,
         ),
-        scheduledModel as never,
-        refusalModel as never,
-        releaseModel as never,
       );
     });
 

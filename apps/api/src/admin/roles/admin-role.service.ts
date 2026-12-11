@@ -6,7 +6,6 @@ import {
   OnModuleInit,
   Optional,
 } from '@nestjs/common';
-import type { ClientSession } from 'mongoose';
 import {
   ADMIN_V2_CUSTOM_ROLE_PERMISSIONS,
   ADMIN_V2_RESERVED_ROLE_IDS,
@@ -25,7 +24,6 @@ import {
   type AdminV2RoleUpdateRequest,
 } from '@gogocash/contracts';
 
-import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
 import {
   TransactionPort,
   type TransactionToken,
@@ -71,13 +69,13 @@ function uniquePermissions(permissions: readonly string[]): string[] {
 export type AdminRoleChange = Pick<AdminV2Role, 'id' | 'label' | 'permissions'>;
 
 /**
- * #5862 R-M2: writes the change's Platform activity row through `session`,
+ * #5862 R-M2: writes the change's Platform activity row through `tx`,
  * the transaction the change itself is written in, so a lost row aborts the
  * change (`AdminActivityService.appendRequired`).
  */
 export type AdminRoleChangeRecorder = (
   role: AdminRoleChange,
-  session: ClientSession,
+  tx: TransactionToken,
 ) => Promise<void>;
 
 @Injectable()
@@ -88,16 +86,14 @@ export class AdminRoleService implements OnModuleInit {
   ) {}
 
   /**
-   * The change's activity row, in the change's transaction. The recorder
-   * still takes a MongoDB session (`AdminActivityService.appendRequired`),
-   * which moves behind the layer with the activity log (#6402 Part 3).
+   * The change's activity row, in the change's transaction.
    */
   private recordIn(
     tx: TransactionToken,
     role: AdminRoleChange,
     record: AdminRoleChangeRecorder,
   ): Promise<void> {
-    return record(role, mongoSessionOf(tx));
+    return record(role, tx);
   }
 
   async onModuleInit(): Promise<void> {

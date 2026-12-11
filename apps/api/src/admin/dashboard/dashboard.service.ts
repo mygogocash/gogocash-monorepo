@@ -1,4 +1,11 @@
-import { ForbiddenException, Inject, Injectable, Logger } from '@nestjs/common';
+import {
+  ForbiddenException,
+  Inject,
+  Injectable,
+  Logger,
+  type OnApplicationBootstrap,
+  type OnModuleDestroy,
+} from '@nestjs/common';
 import { CACHE_MANAGER } from '@nestjs/cache-manager';
 import type { Cache } from 'cache-manager';
 import {
@@ -10,6 +17,13 @@ import {
   resolvePublicOfferLogo,
   type OfferLogoFields,
 } from 'src/offer/offer-logo.util';
+import { bangkokDayKey } from 'src/utils/bangkok-day';
+import {
+  DASHBOARD_INSIGHTS_CACHE_TTL_MS,
+  DASHBOARD_MYCASHBACK_CACHE_TTL_MS,
+  DashboardInsightsCache,
+  resolveDashboardCacheTtlMs,
+} from './dashboard-insights-cache';
 import {
   MS_DAY,
   dashboardRange,
@@ -767,8 +781,15 @@ function statisticsFromTimeSeries(
   };
 }
 
+function countrySetCacheKey(countrySet: AdminCountrySet): string {
+  if (countrySet === 'all') return 'hq';
+  return `set:${[...new Set(countrySet)].sort().join(',')}`;
+}
+
 @Injectable()
-export class DashboardService {
+export class DashboardService
+  implements OnApplicationBootstrap, OnModuleDestroy
+{
   constructor(
     // #6402 Part 10: the member counts, the member mix and the growth block's
     // reads (User, UserMyCashback, and the activity of four other models).
@@ -788,6 +809,76 @@ export class DashboardService {
   ) {}
 
   private readonly logger = new Logger(DashboardService.name);
+
+  /**
+   * Short in-process cache + single-flight coalescer for the 45-query
+   * `getInsights()` payload (30s in production, disabled in `NODE_ENV=test` so
+   * unit and recorded parity specs always hit the ports directly).
+   */
+  private insightsCache = new DashboardInsightsCache<
+    Awaited<ReturnType<DashboardService['computeInsights']>>
+  >({
+    ttlMs: resolveDashboardCacheTtlMs(DASHBOARD_INSIGHTS_CACHE_TTL_MS),
+    maxEntries: 64,
+  });
+
+  /**
+   * Longer in-process cache (10m in production, disabled in `NODE_ENV=test`)
+   * for the frozen legacy `user_mycashbacks` counts (1.41M rows) so they are
+   * not rescanned on every 30s insights refresh or market switch.
+   */
+  private myCashbackCountsCache = new DashboardInsightsCache<number>({
+    ttlMs: resolveDashboardCacheTtlMs(DASHBOARD_MYCASHBACK_CACHE_TTL_MS),
+    maxEntries: 64,
+  });
+
+  /** Test-only hook to exercise TTL caching with deterministic clocks. */
+  configureCachesForTest(options: {
+    insightsTtlMs: number;
+    myCashbackTtlMs?: number;
+    now?: () => number;
+  }): void {
+    this.insightsCache = new DashboardInsightsCache<
+      Awaited<ReturnType<DashboardService['computeInsights']>>
+    >({
+      ttlMs: options.insightsTtlMs,
+      maxEntries: 64,
+      now: options.now,
+    });
+    this.myCashbackCountsCache = new DashboardInsightsCache<number>({
+      ttlMs: options.myCashbackTtlMs ?? options.insightsTtlMs,
+      maxEntries: 64,
+      now: options.now,
+    });
+  }
+
+  private warmupTimer: ReturnType<typeof setTimeout> | null = null;
+
+  onApplicationBootstrap(): void {
+    // Warm the default HQ 30d insights snapshot on API processes (skip test
+    // runs and dedicated cron workers) so the first operator after a cold
+    // container start hits warm memory instead of waiting on 45 parallel reads.
+    if (
+      process.env.NODE_ENV === 'test' ||
+      process.env.CRON_ENABLED === 'true'
+    ) {
+      return;
+    }
+    this.warmupTimer = setTimeout(() => {
+      this.warmupTimer = null;
+      void this.getInsights('30d', HQ_ACCESS).catch((error) => {
+        this.logger.warn(`Dashboard warmup skipped (${readFailure(error)})`);
+      });
+    }, 2_000);
+    this.warmupTimer.unref?.();
+  }
+
+  onModuleDestroy(): void {
+    if (this.warmupTimer !== null) {
+      clearTimeout(this.warmupTimer);
+      this.warmupTimer = null;
+    }
+  }
 
   /**
    * BE-27 (#4366): the wallet's Fee Structure, or null. Never throws: when
@@ -890,7 +981,9 @@ export class DashboardService {
     refuseEmptyCountryAssignment(access);
     const [gogocashUsers, mycashbackUsers] = await Promise.all([
       this.members.countMembers(access.countrySet),
-      this.members.countMyCashbackAccounts(),
+      this.myCashbackCountsCache.getOrCompute('total', () =>
+        this.members.countMyCashbackAccounts(),
+      ),
     ]);
     return { gogocashUsers, mycashbackUsers };
   }
@@ -925,17 +1018,31 @@ export class DashboardService {
     // it this read sends exactly the reads it sent before #4366.
     { share = false }: { share?: boolean } = {},
   ) {
-    // Resolved before anything is read, so a refused market costs no query.
+    // Resolved before anything is read or cached, so a refused market costs no
+    // query and can never leak a cached HQ snapshot.
     // Every market-scoped block below reads this set, never `access` directly.
     const countrySet = insightsCountrySet(market, access);
     const now = new Date();
+    const window = dashboardRange(rawRange, now);
+    const cacheKey = `${window.range}|${countrySetCacheKey(countrySet)}|${share ? 'share' : 'base'}`;
+    return this.insightsCache.getOrCompute(cacheKey, () =>
+      this.computeInsights(window, countrySet, now, share),
+    );
+  }
+
+  private async computeInsights(
+    window: DashboardRangeWindow,
+    countrySet: AdminCountrySet,
+    now: Date,
+    share: boolean,
+  ) {
     // Kicked off first so the growth queries overlap the main aggregation
     // fan-out below. Always trailing-30d from now — deliberately independent
     // of the selected range, because MAU / retention definitions are fixed
     // windows the founder signs, not chart filters. Never rejects: a growth
     // failure downgrades to an absent block, not a dead dashboard.
     const growthTruthPromise = this.resolveGrowthTruth(now);
-    const window = dashboardRange(rawRange, now);
+    const myCashbackDayBucket = bangkokDayKey(now);
     const [
       gogocashUsers,
       mycashbackUsers,
@@ -960,15 +1067,24 @@ export class DashboardService {
       // #6402 Part 10: each member read keeps its place in this list, and is
       // sent when the list is awaited, as the model's own query was.
       this.members.countMembersForInsights(countrySet),
-      this.members.countMyCashbackAccountsForInsights(),
+      this.myCashbackCountsCache.getOrCompute('insights:total', () =>
+        this.members.countMyCashbackAccountsForInsights(),
+      ),
       window.prior
         ? this.members.countMembersJoinedBy(window.prior.to, countrySet)
         : Promise.resolve<number | null>(null),
       window.prior
-        ? this.members.countMyCashbackAccountsJoinedBy(window.prior.to)
+        ? this.myCashbackCountsCache.getOrCompute(
+            `insights:prior:${window.range}:${myCashbackDayBucket}`,
+            () =>
+              this.members.countMyCashbackAccountsJoinedBy(window.prior!.to),
+          )
         : Promise.resolve<number | null>(null),
       this.members.countMembersJoinedIn(window.current, countrySet),
-      this.members.countMyCashbackAccountsJoinedIn(window.current),
+      this.myCashbackCountsCache.getOrCompute(
+        `insights:in:${window.range}:${myCashbackDayBucket}`,
+        () => this.members.countMyCashbackAccountsJoinedIn(window.current),
+      ),
       this.members.countMembersWithNoJoinDate(countrySet),
       this.members.countMembersJoinedAfter(now, countrySet),
       this.members.memberMix(window.current, countrySet),

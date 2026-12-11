@@ -10,6 +10,11 @@ import { Model, Types } from 'mongoose';
 import { buildApprovedUserConversionsFilter } from 'src/withdraw/conversion-user-id.util';
 import { ReferralPayout } from './schemas/referral-payout.schema';
 import { PointService } from './point.service';
+import {
+  MongoPointLedgerReadAdapter,
+  POINT_LEDGER_READ_PORT_PROVIDER,
+} from './point-ledger-read.mongo.adapter';
+import { POINT_STORE_PORT_PROVIDER } from './point-store.mongo.adapter';
 import { User } from 'src/user/schemas/user.schema';
 import { Point } from './schemas/point.schema';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
@@ -107,7 +112,13 @@ function buildPointService(
     {} as QuestMediaWriteService,
     {} as QuestEconomicMutationPolicy,
     adminActivityStub(),
-    {} as never,
+    new MongoPointLedgerReadAdapter(
+      {} as never,
+      pointModelStub,
+      {} as never,
+      {} as never,
+      {} as never,
+    ),
     undefined,
   );
 }
@@ -232,6 +243,8 @@ describe('PointService', () => {
     const moduleRef: TestingModule = await Test.createTestingModule({
       providers: [
         PointService,
+        POINT_STORE_PORT_PROVIDER,
+        POINT_LEDGER_READ_PORT_PROVIDER,
         { provide: getModelToken(User.name), useValue: userModel },
         { provide: getModelToken(Point.name), useValue: pointModel },
         { provide: getModelToken(Conversion.name), useValue: conversionModel },
@@ -659,7 +672,13 @@ describe('PointService', () => {
         {} as QuestMediaWriteService,
         {} as QuestEconomicMutationPolicy,
         adminActivityStub(),
-        {} as never,
+        new MongoPointLedgerReadAdapter(
+          {} as never,
+          {} as never,
+          {} as never,
+          {} as never,
+          {} as never,
+        ),
         undefined,
       );
 
@@ -719,7 +738,13 @@ describe('PointService', () => {
         {} as QuestMediaWriteService,
         {} as QuestEconomicMutationPolicy,
         undefined,
-        {} as never,
+        new MongoPointLedgerReadAdapter(
+          {} as never,
+          {} as never,
+          {} as never,
+          {} as never,
+          {} as never,
+        ),
       );
 
       await expect(
@@ -873,6 +898,34 @@ describe('PointService', () => {
       pointModel.aggregate.mockResolvedValueOnce([]).mockResolvedValueOnce([]);
 
       await expect(service.getPoint(id)).resolves.toEqual({ point: 0 });
+    });
+  });
+
+  describe('getMyPointSumEveryMonth', () => {
+    it('getMyPointSumEveryMonth > given a published window with no row of the member > then it answers a zero sum and an empty list', async () => {
+      questModel.find.mockReturnValue(
+        makeQuery([
+          {
+            start_date: new Date('2026-10-01T00:00:00.000Z'),
+            end_date: new Date('2026-10-31T00:00:00.000Z'),
+          },
+        ]),
+      );
+      pointModel.aggregate.mockResolvedValueOnce([]);
+
+      await expect(
+        service.getMyPointSumEveryMonth(new Types.ObjectId().toHexString()),
+      ).resolves.toStrictEqual({
+        point: [
+          {
+            start: '2026-10-01',
+            end: '2026-10-31',
+            sumPoint: 0,
+            list_of_point: [],
+          },
+        ],
+      });
+      expect(pointModel.aggregate).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -3191,6 +3244,199 @@ describe('PointService', () => {
         { merchant_id: 1, extra_point: 50 },
         { merchant_id: 2, extra_point: 50 },
       ]);
+    });
+
+    describe('copying task points onto brands while a quest runs', () => {
+      const mirror = (quest: Record<string, unknown>, tasks: unknown[]) =>
+        (
+          service as unknown as {
+            mirrorActiveQuestExtraPoints: (
+              quest: Record<string, unknown>,
+              tasks: unknown[],
+            ) => Promise<void>;
+          }
+        ).mirrorActiveQuestExtraPoints(quest, tasks);
+      const shopee = new Types.ObjectId();
+      const central = new Types.ObjectId();
+      const runningQuest = (start: string, end: string) => ({
+        start_date: new Date(start),
+        end_date: new Date(end),
+        tasks: [{ task_type: 'brand_purchase', enabled: true, offer: central }],
+      });
+      const nextTasks = [
+        {
+          task_type: 'brand_purchase',
+          enabled: true,
+          offer: shopee,
+          extra_point: 200,
+        },
+      ];
+
+      afterEach(() => jest.useRealTimers());
+
+      it('given the January 2027 quest running > then no brand is written', async () => {
+        jest.useFakeTimers({ now: new Date('2027-01-15T05:00:00.000Z') });
+        offerModel.updateMany = jest.fn().mockResolvedValue({});
+        offerModel.bulkWrite = jest.fn().mockResolvedValue({});
+
+        await mirror(
+          runningQuest('2026-12-31T17:00:00.000Z', '2027-01-31T16:59:59.999Z'),
+          nextTasks,
+        );
+
+        expect(offerModel.updateMany).not.toHaveBeenCalled();
+        expect(offerModel.bulkWrite).not.toHaveBeenCalled();
+      });
+
+      it('given the December 2026 quest running > then brands are still written as before', async () => {
+        jest.useFakeTimers({ now: new Date('2026-12-15T05:00:00.000Z') });
+        offerModel.updateMany = jest.fn().mockResolvedValue({});
+        offerModel.bulkWrite = jest.fn().mockResolvedValue({});
+
+        await mirror(
+          runningQuest('2026-11-30T17:00:00.000Z', '2026-12-31T16:59:59.999Z'),
+          nextTasks,
+        );
+
+        expect(offerModel.updateMany).toHaveBeenCalledWith(
+          { _id: { $in: [central] } },
+          { $set: { extra_point: 1 } },
+          {},
+        );
+        expect(offerModel.bulkWrite).toHaveBeenCalled();
+      });
+    });
+
+    // Product rule, 6 Dec 2026: from the January 2027 GGQ only that month's
+    // task brands give extra points. A brand's own extra_point never pays.
+    describe('given a quest starting on or after 1 Jan 2027 Bangkok', () => {
+      const januaryStart = new Date('2026-12-31T17:00:00.000Z');
+
+      it('given task brands and other brands with their own extra points > then only the task brands are priced', async () => {
+        questModel.findOne.mockReturnValue(
+          makeQuery({
+            _id: questId,
+            reward_model: 'legacy_v1',
+            start_date: januaryStart,
+            tasks: [
+              {
+                task_type: 'brand_purchase',
+                merchant_id: 1,
+                points: 200,
+                enabled: true,
+              },
+            ],
+          }),
+        );
+        offerModel.find.mockReturnValue(
+          makeQuery([
+            { merchant_id: 1, extra_point: 50 },
+            { merchant_id: 2, extra_point: 150 },
+          ]),
+        );
+
+        await expect(extraPointTasksForRange()).resolves.toEqual([
+          { merchant_id: 1, extra_point: 200 },
+        ]);
+        expect(offerModel.find).not.toHaveBeenCalled();
+      });
+
+      it('given two task brands with the same merchant > then that merchant is priced once, at its higher points', async () => {
+        questModel.findOne.mockReturnValue(
+          makeQuery({
+            _id: questId,
+            reward_model: 'legacy_v1',
+            start_date: januaryStart,
+            tasks: [
+              {
+                task_type: 'brand_purchase',
+                merchant_id: 10,
+                points: 100,
+                enabled: true,
+                sort_order: 0,
+              },
+              {
+                task_type: 'brand_purchase',
+                merchant_id: 10,
+                points: 200,
+                enabled: true,
+                sort_order: 1,
+              },
+            ],
+          }),
+        );
+
+        await expect(extraPointTasksForRange()).resolves.toEqual([
+          { merchant_id: 10, extra_point: 200 },
+        ]);
+      });
+
+      it('given no task brands > then no brand is priced', async () => {
+        questModel.findOne.mockReturnValue(
+          makeQuery({
+            _id: questId,
+            reward_model: 'legacy_v1',
+            start_date: januaryStart,
+            tasks: [],
+          }),
+        );
+        offerModel.find.mockReturnValue(
+          makeQuery([{ merchant_id: 2, extra_point: 150 }]),
+        );
+
+        await expect(extraPointTasksForRange()).resolves.toEqual([]);
+      });
+
+      it('given a quest starting one millisecond before > then other brands still pay as before', async () => {
+        questModel.findOne.mockReturnValue(
+          makeQuery({
+            _id: questId,
+            reward_model: 'legacy_v1',
+            start_date: new Date(januaryStart.getTime() - 1),
+            tasks: [],
+          }),
+        );
+        offerModel.find.mockReturnValue(
+          makeQuery([{ merchant_id: 2, extra_point: 150 }]),
+        );
+
+        await expect(extraPointTasksForRange()).resolves.toEqual([
+          { merchant_id: 2, extra_point: 150 },
+        ]);
+      });
+    });
+
+    // Review round 1: a missed covering quest, or the gap between two GGQs,
+    // has no quest start to read, so the range start decides instead. A 2027
+    // range must never fall back to every brand's own extra_point.
+    describe('given no quest covers the range', () => {
+      const forRange = (start: string, end: string) =>
+        (
+          service as unknown as {
+            getQuestExtraPointTasksForRange: (
+              start: string,
+              end: string,
+            ) => Promise<unknown[]>;
+          }
+        ).getQuestExtraPointTasksForRange(start, end);
+
+      beforeEach(() => {
+        questModel.findOne.mockReturnValue(makeQuery(null));
+        offerModel.find.mockReturnValue(
+          makeQuery([{ merchant_id: 2, extra_point: 150 }]),
+        );
+      });
+
+      it('given a range starting 1 Jan 2027 > then no brand is priced and no brand number is read', async () => {
+        await expect(forRange('2027-01-01', '2027-01-31')).resolves.toEqual([]);
+        expect(offerModel.find).not.toHaveBeenCalled();
+      });
+
+      it('given a range starting 31 Dec 2026 > then brands with their own extra points still pay as before', async () => {
+        await expect(forRange('2026-12-31', '2027-01-31')).resolves.toEqual([
+          { merchant_id: 2, extra_point: 150 },
+        ]);
+      });
     });
 
     it('given a legacy quest with partial task coverage > then the task prices its merchant and uncovered offer merchants still pay', async () => {

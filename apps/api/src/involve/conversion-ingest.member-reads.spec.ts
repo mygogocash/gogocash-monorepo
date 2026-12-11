@@ -72,7 +72,7 @@ describe('ConversionIngestService member reads (#6466 Part 8)', () => {
     else process.env[SWITCH] = savedSwitch;
   });
 
-  it('injects UserReadPort as its last constructor argument, and not @Optional()', () => {
+  it('injects UserReadPort (not @Optional()) before TransactionPort', () => {
     const types = Reflect.getMetadata(
       'design:paramtypes',
       ConversionIngestService,
@@ -81,8 +81,9 @@ describe('ConversionIngestService member reads (#6466 Part 8)', () => {
       OPTIONAL_DEPS_METADATA,
       ConversionIngestService,
     ) ?? []) as number[];
-    expect(types[types.length - 1]).toBe(UserReadPort);
-    expect(optional).not.toContain(types.length - 1);
+    const userReadIndex = types.indexOf(UserReadPort);
+    expect(userReadIndex).toBe(types.length - 2);
+    expect(optional).not.toContain(userReadIndex);
   });
 
   it('refuses to resolve without a UserReadPort, naming it', async () => {

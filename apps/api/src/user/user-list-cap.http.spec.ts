@@ -23,6 +23,10 @@ import { UserMyCashback } from './schemas/user-my-cashback.schema';
 import { User } from './schemas/user.schema';
 import { UserController } from './user.controller';
 import { UserService } from './user.service';
+import { USER_ACCOUNT_PORT_PROVIDER } from './user-account.mongo.adapter';
+import { MongoUserErasureAdapter } from './user-erasure.mongo.adapter';
+import { UserErasurePort } from './user-erasure.port';
+import { USER_SERVICE_AUX_PORT_PROVIDER } from './user-service-aux.mongo.adapter';
 
 /*
  * #4703: GET /user over HTTP with the real global ValidationPipe, the real
@@ -69,6 +73,9 @@ describe('GET /user row cap over HTTP (#4703)', () => {
       controllers: [UserController],
       providers: [
         UserService,
+        USER_ACCOUNT_PORT_PROVIDER,
+        { provide: UserErasurePort, useClass: MongoUserErasureAdapter },
+        USER_SERVICE_AUX_PORT_PROVIDER,
         {
           provide: getModelToken(User.name),
           useValue: { find, countDocuments },

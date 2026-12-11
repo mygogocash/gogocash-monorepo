@@ -52,12 +52,16 @@
 //   #196 minimatch >= 7.0.0, < 11.0.1 (GHSA-g3hv-75wg-m249 / CVE-2026-118764,
 //                                     globParts amplification), and glob
 //                                     10.0.0 to 14.0.2, which loads or inlines it
-//   effect   < 3.22.1                 (CVE-2026-121707, ReDoS in the regex
-//                                     Schema.TemplateLiteral compiles; the
-//                                     prisma CLI's @prisma/config copy)
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, matchesGlob, posix, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -160,7 +164,10 @@ test("npm policy > every retained install surface follows the root packageManage
     const verifyStart = source.indexOf("name: Verify repository npm version");
     const installStart = source.indexOf("run: npm ci");
     const verifyBlock = source.slice(verifyStart, installStart);
-    assert.ok(verifyStart >= 0, `${path} must contain an npm verification step`);
+    assert.ok(
+      verifyStart >= 0,
+      `${path} must contain an npm verification step`,
+    );
     assert.ok(
       installStart > verifyStart,
       `${path} must verify npm before npm ci`,
@@ -220,18 +227,18 @@ test("npm policy > every retained install surface follows the root packageManage
 test("npm policy > dependency install scripts are explicitly reviewed", () => {
   assert.deepEqual(manifest.allowScripts, {
     "@firebase/util": false,
-    "@prisma/engines": false,
     "@scarf/scarf": false,
     "@sentry/cli@2.58.6 || 3.8.0": true,
     "@swc/core@1.16.21": true,
     "bcrypt@6.0.0": true,
     "core-js": false,
+    esbuild: false,
     "fsevents@2.3.2 || 2.3.3": true,
-    "prisma": false,
-    "protobufjs": false,
+    protobufjs: false,
     "re2@1.26.1": true,
     "tesseract.js": false,
     "unrs-resolver@1.12.2": true,
+    workerd: false,
   });
 });
 
@@ -323,7 +330,11 @@ test("lockfile > zod > no copy below 4.6.6 (Dependabot #180)", () => {
 
 test("manifest > zod > override pins the patched floor", () => {
   const override = manifest.overrides?.zod;
-  assert.equal(typeof override, "string", "zod must be overridden at the root (#5161)");
+  assert.equal(
+    typeof override,
+    "string",
+    "zod must be overridden at the root (#5161)",
+  );
   assert.ok(
     compareVersions(override, "4.6.6") >= 0,
     "the zod override must stay on 4.6.6 or later so the MCP SDK and lint tooling cannot keep a 3.x copy (#5161)",
@@ -367,7 +378,12 @@ test("lockfile > zod > every declared range admits the pinned override (#5161)",
       .map((part) => part.trim())
       .some((part) => zodRangePartAdmits(pinned, part, range));
   const excluded = Object.entries(lock.packages ?? {}).flatMap(([path, meta]) =>
-    ["dependencies", "devDependencies", "peerDependencies", "optionalDependencies"]
+    [
+      "dependencies",
+      "devDependencies",
+      "peerDependencies",
+      "optionalDependencies",
+    ]
       .map((section) => meta?.[section]?.zod)
       .filter((range) => range !== undefined && !admitsPinned(range))
       .map((range) => ({ path: path || "(root)", range })),
@@ -381,7 +397,9 @@ test("lockfile > zod > every declared range admits the pinned override (#5161)",
 
 test("zodRangePartAdmits > given each supported shape > then it follows npm semver", () => {
   const admits = (version, range) =>
-    range.split("||").some((part) => zodRangePartAdmits(version, part.trim(), range));
+    range
+      .split("||")
+      .some((part) => zodRangePartAdmits(version, part.trim(), range));
   assert.equal(admits("4.6.7", "^3.25 || ^4.0"), true);
   assert.equal(admits("4.6.7", "^3.25.28 || ^4"), true);
   assert.equal(admits("4.6.7", "^4.6.7"), true);
@@ -514,16 +532,32 @@ test("lockfile > hono > every copy is the overridden version (#7340)", () => {
 // 2026-10-18 (Expo 58 stable move): the transitive advisories npm audit fix
 // could clear without a forced major, held by root overrides.
 for (const [name, floor, why] of [
-  ["ip-address", "10.7.4", "express-rate-limit's IPv6 key helpers (SSRF-class classifier bugs; 10.7.4 fixes the Address6 zone scan, Dependabot #177)"],
-  ["dompurify", "3.5.0", "posthog-js's sanitiser; CVE-2026-144292 SAFE_FOR_TEMPLATES bypass fixed in 3.5.0"],
+  [
+    "ip-address",
+    "10.7.4",
+    "express-rate-limit's IPv6 key helpers (SSRF-class classifier bugs; 10.7.4 fixes the Address6 zone scan, Dependabot #177)",
+  ],
+  [
+    "dompurify",
+    "3.5.0",
+    "posthog-js's sanitiser; CVE-2026-144292 SAFE_FOR_TEMPLATES bypass fixed in 3.5.0",
+  ],
   ["mongoose", "9.12.2", "CVE-2026-142596 sanitizeProjection bypass"],
-  ["@grpc/grpc-js", "1.13.6", "Firebase's unused Firestore copy, mapped onto the 1.14 line"],
+  [
+    "@grpc/grpc-js",
+    "1.13.6",
+    "Firebase's unused Firestore copy, mapped onto the 1.14 line",
+  ],
 ]) {
   test(`lockfile > ${name} > no copy below ${floor}`, () => {
     const stale = lockEntriesFor(name).filter(
       ({ version }) => compareVersions(version, floor) < 0,
     );
-    assert.deepEqual(stale, [], `${name} below ${floor} (${why}) — restore the override and regenerate package-lock.json`);
+    assert.deepEqual(
+      stale,
+      [],
+      `${name} below ${floor} (${why}) — restore the override and regenerate package-lock.json`,
+    );
   });
 }
 
@@ -533,56 +567,35 @@ for (const [name, floor, why] of [
 // 2026-11-01T21:32Z, node-forge 1.4.1 on 2026-11-03T04:44Z) a fresh resolve
 // would pick the older, vulnerable release.
 for (const [name, floor, why] of [
-  ["node-forge", "1.4.1", "Expo tooling RSA PKCS#1 v1.5 signature forgery, CVE-2026-85393, Dependabot #123"],
+  [
+    "node-forge",
+    "1.4.1",
+    "Expo tooling RSA PKCS#1 v1.5 signature forgery, CVE-2026-85393, Dependabot #123",
+  ],
   ["follow-redirects", "1.16.2", "axios redirect handling, CVE-2026-116689"],
 ]) {
   test(`lockfile > ${name} > no copy below ${floor}`, () => {
     const stale = lockEntriesFor(name).filter(
       ({ version }) => compareVersions(version, floor) < 0,
     );
-    assert.deepEqual(stale, [], `${name} below ${floor} (${why}): run npm update ${name} --package-lock-only`);
+    assert.deepEqual(
+      stale,
+      [],
+      `${name} below ${floor} (${why}): run npm update ${name} --package-lock-only`,
+    );
   });
 }
 
-// 2026-11-20: CVE-2026-121707 (effect, ReDoS in the regex Schema.TemplateLiteral
-// compiles), found by the image gate in images.yml on 2c9ea4018a. effect reaches
-// the api image only through the prisma CLI: prisma 7.10.1 -> @prisma/config
-// 7.10.1, which pins effect to exactly 3.20.0, and `npm run prisma:compile` in
-// apps/api/Dockerfile loads it at build time. No prisma release after 7.10.1
-// existed on that day, so a root override holds the fix. The override is keyed
-// by the vulnerable range: a later @prisma/config that pins a patched effect
-// leaves it inert, where a bare key would pull that pin back down to 3.22.4.
-test("lockfile > effect > no copy below 3.22.1 (CVE-2026-121707)", () => {
-  const stale = lockEntriesFor("effect").filter(
-    ({ version }) => compareVersions(version, "3.22.1") < 0,
+test("lockfile > js-yaml > no 5.x copy below 5.4.1 (GHSA-r3ph-w7gj-g6xm)", () => {
+  const stale = lockEntriesFor("js-yaml").filter(
+    ({ version }) =>
+      version?.startsWith("5.") && compareVersions(version, "5.4.1") < 0,
   );
   assert.deepEqual(
     stale,
     [],
-    "effect below 3.22.1 has a ReDoS in the regex Schema.TemplateLiteral compiles (CVE-2026-121707), and the image gate fails closed on it. Keep the effect@<3.22.1 override and regenerate package-lock.json",
+    "js-yaml 5.x below 5.4.1 — restore the js-yaml@>=5 <6 override",
   );
-});
-
-test("manifest > effect > a range-keyed override pins the patched 3.x line (CVE-2026-121707)", () => {
-  assert.equal(
-    Object.hasOwn(manifest.overrides ?? {}, "effect"),
-    false,
-    "a bare effect override forces one version onto every copy, including any later consumer of effect 4; key the override by the vulnerable range",
-  );
-  const pin = manifest.overrides?.["effect@<3.22.1"];
-  assert.ok(
-    typeof pin === "string" &&
-      compareVersions(pin, "3.22.1") >= 0 &&
-      compareVersions(pin, "4.0.0") < 0,
-    `the effect@<3.22.1 override must pin 3.22.1 or later inside 3.x, got ${JSON.stringify(pin)} (CVE-2026-121707)`,
-  );
-});
-
-test("lockfile > js-yaml > no 5.x copy below 5.4.1 (GHSA-r3ph-w7gj-g6xm)", () => {
-  const stale = lockEntriesFor("js-yaml").filter(
-    ({ version }) => version?.startsWith("5.") && compareVersions(version, "5.4.1") < 0,
-  );
-  assert.deepEqual(stale, [], "js-yaml 5.x below 5.4.1 — restore the js-yaml@>=5 <6 override");
 });
 
 test("lockfile > morgan > no copy below 1.12.1 (Dependabot #106)", () => {
@@ -655,9 +668,21 @@ test("manifest > brace-expansion > never force one incompatible major globally",
   // missing pin, and still forbids collapsing the lines — while letting a
   // security patch inside a compatible API line through.
   const pins = {
-    v1: { floor: "1.1.18", max: "2.0.0", pin: manifest.overrides?.["brace-expansion@<2"] },
-    v2: { floor: "2.1.4", max: "3.0.0", pin: manifest.overrides?.["brace-expansion@>=2 <3"] },
-    v5: { floor: "5.0.9", max: "6.0.0", pin: manifest.overrides?.["brace-expansion@>=5 <6"] },
+    v1: {
+      floor: "1.1.18",
+      max: "2.0.0",
+      pin: manifest.overrides?.["brace-expansion@<2"],
+    },
+    v2: {
+      floor: "2.1.4",
+      max: "3.0.0",
+      pin: manifest.overrides?.["brace-expansion@>=2 <3"],
+    },
+    v5: {
+      floor: "5.0.9",
+      max: "6.0.0",
+      pin: manifest.overrides?.["brace-expansion@>=5 <6"],
+    },
   };
   for (const [line, { floor, max, pin }] of Object.entries(pins)) {
     assert.ok(
@@ -696,9 +721,10 @@ test("manifest > brace-expansion > never force one incompatible major globally",
 //
 // So the fix is two range-keyed overrides: consumers of minimatch 7-10 move to
 // 11, and consumers of glob 10-13 move to glob 14.0.3 or later. The minimatch
-// 3, 5 and 6 copies (exceljs, rimraf 2, readdir-glob 1, firebase-tools,
-// superstatic) are outside the advisory and keep their own APIs, and glob 7
-// stays with them.
+// 3, 5 and 6 copies (firebase-tools, readdir-glob 1, superstatic) are outside
+// the advisory and keep their own APIs. glob 7 left with Dependabot #255: the
+// exceljs@4.4.0 override moves exceljs's glob to 14.0.7, the only glob left in
+// the lock.
 
 // Node's lookup over lockfile paths: the package's own node_modules, then each
 // ancestor's, then the root.
@@ -797,28 +823,47 @@ test("lockfile > minimatch > no 11.x copy below 11.0.8 (CVE-2026-140006 to CVE-2
   );
 });
 
+function isBelowStableRelease(version, floor) {
+  const cmp = compareVersions(version, floor);
+  if (cmp !== 0) return cmp < 0;
+  // Semver prereleases (e.g. 0.8.3-rc.1) sort below the stable release 0.8.3.
+  return /-/.test(String(version ?? "").split("+")[0]);
+}
+
 // Trivy's DB of 2 Dec 2026 added five websocket-driver advisories (one
 // CRITICAL) and one ws advisory, which failed DevSecOps trivy-fs on main. Its
-// DB of 3 Dec added CVE-2026-140000, which 0.8.2 fixes.
-// websocket-driver reaches the tree through @firebase/database >
-// faye-websocket 0.11.4; ws through Metro, React Native, react-devtools-core,
-// ethers (exact 8.21.0) and the Expo CLI.
-test("lockfile > websocket-driver > no copy below 0.8.2 (CVE-2026-140000 to CVE-2026-140005)", () => {
-  const vulnerable = lockEntriesFor("websocket-driver").filter(
-    ({ version }) => compareVersions(version, "0.8.2") < 0,
+// DB of 3 Dec added CVE-2026-140000 (0.8.2), and 4 Dec added CVE-2026-144302
+// and CVE-2026-144303 (0.8.3). websocket-driver reaches the tree through
+// @firebase/database > faye-websocket 0.11.4; ws through Metro, React Native,
+// react-devtools-core, ethers (exact 8.21.0) and the Expo CLI.
+test("lockfile > websocket-driver > no copy (including aliases or prereleases) below 0.8.3 (CVE-2026-140000..140005, CVE-2026-144302..144303)", () => {
+  assert.equal(isBelowStableRelease("0.8.3-rc.1", "0.8.3"), true);
+  assert.equal(isBelowStableRelease("0.8.3", "0.8.3"), false);
+  const copies = Object.entries(lock.packages ?? {})
+    .filter(
+      ([path, meta]) =>
+        meta?.name === "websocket-driver" ||
+        path === "node_modules/websocket-driver" ||
+        path.endsWith("/node_modules/websocket-driver"),
+    )
+    .map(([path, meta]) => ({ path, version: meta.version }));
+  const vulnerable = copies.filter(({ version }) =>
+    isBelowStableRelease(version, "0.8.3"),
   );
   assert.deepEqual(
     vulnerable,
     [],
-    "websocket-driver before 0.8.0 corrupts messages on a crafted client frame (CVE-2026-140004, CRITICAL) and can be stalled by a malformed Sec-WebSocket-Key1 header or a single pong frame (CVE-2026-140003, CVE-2026-140005); 0.8.0 still buffers zero-length fragments and data received after close without a bound (CVE-2026-140001, CVE-2026-140002); 0.8.1 still lets small fragment frames hold references to whole TCP reads, so a peer can exhaust memory (CVE-2026-140000). Keep the websocket-driver override on 0.8.2 or later",
+    "websocket-driver before stable 0.8.3 carries CVE-2026-140000..140005 and CVE-2026-144302..144303. Keep the websocket-driver override on 0.8.3 or later",
   );
 });
 
 test("lockfile > ws > no 7.x copy below 7.5.14 and no 8.x copy below 8.23.0 (CVE-2026-140009)", () => {
   const vulnerable = lockEntriesFor("ws").filter(
     ({ version }) =>
-      (compareVersions(version, "7.0.0") >= 0 && compareVersions(version, "7.5.14") < 0) ||
-      (compareVersions(version, "8.0.0") >= 0 && compareVersions(version, "8.23.0") < 0),
+      (compareVersions(version, "7.0.0") >= 0 &&
+        compareVersions(version, "7.5.14") < 0) ||
+      (compareVersions(version, "8.0.0") >= 0 &&
+        compareVersions(version, "8.23.0") < 0),
   );
   assert.deepEqual(
     vulnerable,
@@ -944,7 +989,7 @@ const MINIMATCH_GLOB_FORCED_AUDITED = {
     "firebase-tools":
       "glob() and sync() with cwd, dot, follow, nodir, posix, absolute, maxDepth and relative ignores. Dev only, for apps/admin deploy:firebase.",
     "archiver-utils":
-      "file.js requires glob for file.expand(), which archiver 7, zip-stream 6 and compress-commons 6 never call.",
+      "file.js requires glob for file.expand(), which archiver 7, zip-stream 6 and compress-commons 6 never call. The exceljs 4.4.0 copies (archiver-utils 2.1.0 and 3.0.4, moved to glob 14 by the exceljs@4.4.0 override for Dependabot #255) sit under archiver 5.3.2, zip-stream 4.1.1 and compress-commons 4.1.2, which never call it either, and apps/api never imports exceljs.",
     exegesis:
       "glob.sync(pattern, { cwd }) in loadControllersSync(), which never runs: firebase-tools passes its controllers as objects.",
   },
@@ -1014,6 +1059,84 @@ test("manifest > uuid > vulnerable legacy parents use narrow compatible override
   );
 });
 
+// Dependabot #261 (CVE-2026-59972 / GHSA-2756-j7rr-9464): unzipper below
+// 0.12.4 is vulnerable to Zip Slip arbitrary file write via sibling-prefix path
+// validation bypass. Scope the 0.12.4 override cleanly to exceljs@4.4.0.
+test("lockfile > unzipper > every copy is >= 0.12.4 and exceljs override pins 0.12.4 (Dependabot #261, CVE-2026-59972)", () => {
+  const stale = lockEntriesFor("unzipper").filter(
+    ({ version }) => compareVersions(version, "0.12.4") < 0,
+  );
+  assert.deepEqual(
+    stale,
+    [],
+    "unzipper below 0.12.4 is vulnerable to CVE-2026-59972 (GHSA-2756-j7rr-9464)",
+  );
+  assert.equal(manifest.overrides?.["exceljs@4.4.0"]?.unzipper, "0.12.4");
+});
+
+// Dependabot #264/#265/#266 (GHSA-4x64-245j-54h4, GHSA-2xp8-p559-r942,
+// GHSA-9j36-46c5-8qff): css-what below 8.1.0. css-select 5 and svgo 3 still
+// declare ^6.1.0, so only the css-what@<8.1.0 override keeps 8.1.0 in the tree.
+test("lockfile > css-what > every copy is >= 8.1.0 (Dependabot #264/#265/#266)", () => {
+  const stale = lockEntriesFor("css-what").filter(
+    ({ version }) => compareVersions(version, "8.1.0") < 0,
+  );
+  assert.deepEqual(
+    stale,
+    [],
+    "css-what below 8.1.0 (GHSA-4x64-245j-54h4, GHSA-2xp8-p559-r942, GHSA-9j36-46c5-8qff). Keep the css-what@<8.1.0 override: css-select 5 and svgo 3 still declare ^6.1.0",
+  );
+});
+
+// Dependabot #262/#263 (GHSA-vr58-973w-rrxh, GHSA-85hq-9rm8-3w8q): protobufjs
+// below 7.6.6, and 8.x below 8.8.0. Every parent's range admits 7.6.6, so no
+// override is needed. The check covers both advisory ranges, not only 7.x, so
+// an older major or a nested 8.x copy cannot slip past it.
+test("lockfile > protobufjs > no copy in the advisory ranges (Dependabot #262/#263)", () => {
+  const stale = lockEntriesFor("protobufjs").filter(
+    ({ version }) =>
+      compareVersions(version, "7.6.6") < 0 ||
+      (compareVersions(version, "8.0.0") >= 0 &&
+        compareVersions(version, "8.8.0") < 0),
+  );
+  assert.deepEqual(
+    stale,
+    [],
+    "protobufjs below 7.6.6, or 8.x below 8.8.0 (GHSA-vr58-973w-rrxh, GHSA-85hq-9rm8-3w8q). Every parent range admits 7.6.6: refresh the lock entry",
+  );
+});
+
+// Dependabot #255 (GHSA-c6wh-w8c3-cv3g): glob at or below 14.0.5. exceljs 4.4.0
+// brought glob 7.2.3 through archiver-utils; its override now pins glob 14.0.7.
+test("lockfile > glob > every copy is >= 14.0.6 (Dependabot #255)", () => {
+  const stale = lockEntriesFor("glob").filter(
+    ({ version }) => compareVersions(version, "14.0.6") < 0,
+  );
+  assert.deepEqual(
+    stale,
+    [],
+    "glob at or below 14.0.5 (GHSA-c6wh-w8c3-cv3g). Keep glob@>=10 <14 and the exceljs@4.4.0 glob pin",
+  );
+});
+
+// Dependabot #228 (GHSA-6jpm-p5cq-9q44): terser below 4.8.2, and 5.x below
+// 5.51.3. @node-minify/terser 10.5.0 pins 5.46.0 exactly (see
+// OVERRIDE_EXPLAINED). Both advisory ranges are checked, so a nested 4.x copy
+// cannot slip past it.
+test("lockfile > terser > no copy in the advisory ranges (Dependabot #228)", () => {
+  const stale = lockEntriesFor("terser").filter(
+    ({ version }) =>
+      compareVersions(version, "4.8.2") < 0 ||
+      (compareVersions(version, "5.0.0") >= 0 &&
+        compareVersions(version, "5.51.3") < 0),
+  );
+  assert.deepEqual(
+    stale,
+    [],
+    "terser below 4.8.2, or 5.x below 5.51.3 (GHSA-6jpm-p5cq-9q44). Keep the @node-minify/terser@10.5.0 override",
+  );
+});
+
 // Dependabot #190 (GHSA-rmxm-3fg6-px4f): serveStatic decoded the request path a
 // second time before 2.1.3. The SDK loads this package only for its HTTP
 // transport and both MCP servers here use stdio, but the pin still moves. The
@@ -1079,10 +1202,16 @@ test("lockfile > happy-dom > every copy and every declared range is >= 21.0.4 (D
     [],
     "happy-dom below 21.0.4 (GHSA-834v-8h66-3h79 / GHSA-c8p4-j97h-3vg8): raise the declared ranges and regenerate package-lock.json",
   );
-  for (const path of ["package.json", "apps/admin/package.json", "apps/app/package.json"]) {
-    const range = JSON.parse(readFileSync(resolve(repoRoot, path), "utf8")).devDependencies?.["happy-dom"];
+  for (const path of [
+    "package.json",
+    "apps/admin/package.json",
+    "apps/app/package.json",
+  ]) {
+    const range = JSON.parse(readFileSync(resolve(repoRoot, path), "utf8"))
+      .devDependencies?.["happy-dom"];
     assert.ok(
-      typeof range === "string" && compareVersions(range.replace(/^[\^~]/, ""), "21.0.4") >= 0,
+      typeof range === "string" &&
+        compareVersions(range.replace(/^[\^~]/, ""), "21.0.4") >= 0,
       `${path} declares happy-dom ${JSON.stringify(range)}; its floor must be 21.0.4 or higher`,
     );
   }
@@ -1282,6 +1411,13 @@ test("manifest > every approved install-script key matches an installed version"
 // it so." An entry that cannot state why does not belong here.
 const OVERRIDE_EXPLAINED = [
   {
+    requiredBy: "node_modules/@node-minify/terser",
+    dependency: "terser",
+    wants: "5.46.0",
+    reason:
+      "@node-minify/terser 10.5.0 (dev-only, from @opennextjs/aws for the apps/admin OpenNext build) pins terser to exactly 5.46.0, inside GHSA-6jpm-p5cq-9q44 (Dependabot #228). The @node-minify/terser@10.5.0 override moves it to the hoisted 5.51.4. The OpenNext Cloudflare build imports the minifier statically, so terser loads on every build; OpenNext calls it only behind its minify option, which apps/admin/open-next.config.ts does not set.",
+  },
+  {
     requiredBy: "apps/admin/node_modules/next",
     dependency: "postcss",
     wants: "8.5.23",
@@ -1317,18 +1453,25 @@ const OVERRIDE_EXPLAINED = [
       "typed-rest-client 2.3.1 (from @stryker-mutator/core, dev only, #6454) pins qs to exactly 6.15.1, below the 6.16.0 floor above (CVE-2026-82562, CVE-2026-82417). The root qs override moves it to the hoisted 6.16.1, same major, and it calls only qs.stringify (Util.js). Stryker reaches it only from the dashboard reporter and `stryker init`, which mutation:changed does not use.",
   },
   {
-    requiredBy: "node_modules/@prisma/config",
-    dependency: "effect",
-    wants: "3.20.0",
-    reason:
-      "@prisma/config 7.10.1 (from the prisma CLI, an apps/api devDependency) pins effect to exactly 3.20.0, below the 3.22.1 fix for CVE-2026-121707. The effect@<3.22.1 override moves it to 3.22.4, same major. `prisma generate` loads it (apps/api/Dockerfile runs prisma:compile), and on 2026-11-20 the client it generated with 3.22.4 was byte-identical to the one generated with 3.20.0. Deleting the override lets the exact pin pull 3.20.0 back, and the image gate fails closed again.",
-  },
-  {
     requiredBy: "node_modules/ethers",
     dependency: "ws",
     wants: "8.21.0",
     reason:
       "ethers 6.17.0 (apps/api, the MiniPay sign-in and the withdrawal chain calls) pins ws to exactly 8.21.0, below the 8.23.0 fix for CVE-2026-140009 (unbounded automatic pong replies). The ws@>=8 <8.23.0 override moves it to the hoisted 8.23.0, same major. The API reaches chains over HTTP JSON-RPC and opens no WebSocketProvider, so ws loads but never connects. Deleting the override lets the exact pin pull 8.21.0 back and trivy-fs fails again.",
+  },
+  {
+    requiredBy: "node_modules/miniflare",
+    dependency: "ws",
+    wants: "8.21.0",
+    reason:
+      "miniflare 5.20261104.0-beta (dev-only from wrangler@4.158.0 for local OpenNext preview in apps/admin, never deployed to Cloudflare Workers) pins ws to exactly 8.21.0, below the 8.23.0 fix for CVE-2026-140009. The root ws@>=8 <8.23.0 override moves it to the hoisted 8.23.0 copy, same major.",
+  },
+  {
+    requiredBy: "node_modules/miniflare",
+    dependency: "undici",
+    wants: "7.30.1",
+    reason:
+      "miniflare 5.20261104.0-beta (dev-only from wrangler@4.158.0 for local OpenNext preview in apps/admin, never bundled into deployed Workers) pins undici to exactly 7.30.1. The root undici@^6.29.1 override moves it to the hoisted 6.29.1 copy; local wrangler dev --local runs cleanly against it.",
   },
 ];
 
@@ -1418,7 +1561,8 @@ test("lockfile > multer > every copy is >= 2.5.0 (CVE-2026-77078 / CVE-2026-8233
 // floor below.
 test("lockfile > body-parser > no 2.x copy below 2.4.0 (GHSA-27r3-jxmh-p828)", () => {
   const stale = lockEntriesFor("body-parser").filter(
-    ({ version }) => version?.startsWith("2.") && compareVersions(version, "2.4.0") < 0,
+    ({ version }) =>
+      version?.startsWith("2.") && compareVersions(version, "2.4.0") < 0,
   );
   assert.deepEqual(
     stale,
@@ -1429,7 +1573,8 @@ test("lockfile > body-parser > no 2.x copy below 2.4.0 (GHSA-27r3-jxmh-p828)", (
 
 test("lockfile > body-parser > no 1.x copy below 1.20.9 (Dependabot #182, GHSA-27r3-jxmh-p828)", () => {
   const stale = lockEntriesFor("body-parser").filter(
-    ({ version }) => version?.startsWith("1.") && compareVersions(version, "1.20.9") < 0,
+    ({ version }) =>
+      version?.startsWith("1.") && compareVersions(version, "1.20.9") < 0,
   );
   assert.deepEqual(
     stale,
@@ -1529,7 +1674,10 @@ function parseSimpleRange(range) {
       );
       return { operator: match[1], bound: match[2] };
     });
-  assert.ok(comparators.length > 0, `empty peer range ${JSON.stringify(range)}`);
+  assert.ok(
+    comparators.length > 0,
+    `empty peer range ${JSON.stringify(range)}`,
+  );
   return comparators;
 }
 
@@ -1546,7 +1694,9 @@ function satisfiesSimpleRange(version, range) {
 function rootTypeScriptEslintPeers() {
   return Object.entries(lock.packages ?? {})
     .filter(([path]) => /^node_modules\/@typescript-eslint\/[^/]+$/.test(path))
-    .filter(([, meta]) => typeof meta?.peerDependencies?.typescript === "string")
+    .filter(
+      ([, meta]) => typeof meta?.peerDependencies?.typescript === "string",
+    )
     .map(([path, meta]) => ({
       path,
       range: meta.peerDependencies.typescript,
@@ -1638,7 +1788,10 @@ test("lockfile > typescript > the hoisted copy satisfies every root @typescript-
 // After either kind of change, set the Dockerfile's `RUN rm -rf` list to what
 // the first test expects.
 
-const STRYKER_DEV_ROOTS = ["@stryker-mutator/core", "@stryker-mutator/jest-runner"];
+const STRYKER_DEV_ROOTS = [
+  "@stryker-mutator/core",
+  "@stryker-mutator/jest-runner",
+];
 
 // Every lockfile path reachable from the starting paths through dependencies,
 // optionalDependencies and peerDependencies (and devDependencies of the root
@@ -1658,7 +1811,9 @@ function reachableLockPaths(starts, { skipRootDeps = new Set() } = {}) {
       seen.add(current);
     }
     if (!meta) continue;
-    const isProject = !current.startsWith("node_modules/") && !current.includes("/node_modules/");
+    const isProject =
+      !current.startsWith("node_modules/") &&
+      !current.includes("/node_modules/");
     const names = new Set([
       ...Object.keys(meta.dependencies ?? {}),
       ...Object.keys(meta.optionalDependencies ?? {}),
@@ -1679,12 +1834,15 @@ function reachableLockPaths(starts, { skipRootDeps = new Set() } = {}) {
 function strykerOnlyFolders() {
   const packages = lock.packages ?? {};
   const projects = Object.keys(packages).filter(
-    (key) => !key.startsWith("node_modules/") && !key.includes("/node_modules/"),
+    (key) =>
+      !key.startsWith("node_modules/") && !key.includes("/node_modules/"),
   );
   const everythingElse = reachableLockPaths(projects, {
     skipRootDeps: new Set(STRYKER_DEV_ROOTS),
   });
-  const stryker = reachableLockPaths(STRYKER_DEV_ROOTS.map((name) => `node_modules/${name}`));
+  const stryker = reachableLockPaths(
+    STRYKER_DEV_ROOTS.map((name) => `node_modules/${name}`),
+  );
   const only = [...stryker].filter((key) => !everythingElse.has(key));
   assert.deepEqual(
     only.filter((key) => !key.startsWith("node_modules/")),
@@ -1697,7 +1855,10 @@ function strykerOnlyFolders() {
   // the rest of the tree needs must not be deleted.
   for (const key of stryker) {
     if (everythingElse.has(key)) {
-      assert.ok(!folders.has(folderOf(key)), `${key} is needed outside Stryker but sits in a folder the prune deletes`);
+      assert.ok(
+        !folders.has(folderOf(key)),
+        `${key} is needed outside Stryker but sits in a folder the prune deletes`,
+      );
     }
   }
   const scopes = new Map();
@@ -1709,7 +1870,8 @@ function strykerOnlyFolders() {
   const result = new Set();
   for (const folder of folders) {
     const scope = folder.startsWith("@") ? folder.split("/")[0] : null;
-    if (scope && scopes.get(scope).every((name) => folders.has(name))) result.add(scope);
+    if (scope && scopes.get(scope).every((name) => folders.has(name)))
+      result.add(scope);
     else result.add(folder);
   }
   return [...result].sort();
@@ -1724,8 +1886,13 @@ function apiDockerfile() {
 // gives -1 for a line that is gone, and every prune index is greater than -1, so
 // an "after the build" check would pass with no build to come after (#7420).
 function apiBuildLineIndex(dockerfile) {
-  const build = dockerfile.search(/^RUN npm run build -w gogocash-api(?=\s|$)/m);
-  assert.ok(build >= 0, "apps/api/Dockerfile has no RUN npm run build -w gogocash-api line");
+  const build = dockerfile.search(
+    /^RUN npm run build -w gogocash-api(?=\s|$)/m,
+  );
+  assert.ok(
+    build >= 0,
+    "apps/api/Dockerfile has no RUN npm run build -w gogocash-api line",
+  );
   return build;
 }
 
@@ -1734,14 +1901,26 @@ function strykerPruneInDockerfile() {
   const run = apiDockerfile()
     .replace(/\\\n/g, " ")
     .split("\n")
-    .find((line) => /^RUN rm -rf /.test(line) && line.includes("/app/node_modules/@stryker-mutator"));
-  assert.ok(run, "apps/api/Dockerfile has no RUN rm -rf line for @stryker-mutator");
-  return [...run.matchAll(/\/app\/node_modules\/(\S+)/g)].map((match) => match[1]).sort();
+    .find(
+      (line) =>
+        /^RUN rm -rf /.test(line) &&
+        line.includes("/app/node_modules/@stryker-mutator"),
+    );
+  assert.ok(
+    run,
+    "apps/api/Dockerfile has no RUN rm -rf line for @stryker-mutator",
+  );
+  return [...run.matchAll(/\/app\/node_modules\/(\S+)/g)]
+    .map((match) => match[1])
+    .sort();
 }
 
 test("Dockerfile > api > the build stage deletes exactly the folders only Stryker needs (#6454)", () => {
   const expected = strykerOnlyFolders();
-  assert.ok(expected.includes("@stryker-mutator"), "the walk must reach the Stryker packages");
+  assert.ok(
+    expected.includes("@stryker-mutator"),
+    "the walk must reach the Stryker packages",
+  );
   assert.ok(expected.length > 10, "the walk must find the Stryker subtree");
   assert.deepEqual(
     strykerPruneInDockerfile(),
@@ -1767,25 +1946,46 @@ test("Dockerfile > api > the Stryker prune runs in the build stage, after the bu
 // be deleted, and gogocash-api would die on boot with MODULE_NOT_FOUND.
 test("Dockerfile > api > the build stage deletes every oxlint-tsgolint copy, after the build (#7420)", () => {
   const copies = Object.keys(lock.packages ?? {}).filter((key) =>
-    /(?:^|\/)node_modules\/(?:oxlint-tsgolint|@oxlint-tsgolint\/[^/]+)$/.test(key),
+    /(?:^|\/)node_modules\/(?:oxlint-tsgolint|@oxlint-tsgolint\/[^/]+)$/.test(
+      key,
+    ),
   );
-  assert.ok(copies.includes("node_modules/oxlint-tsgolint"), "the lockfile must hold oxlint-tsgolint");
-  assert.ok(copies.includes("node_modules/@oxlint-tsgolint/linux-x64"), "and the platform package the image installs");
+  assert.ok(
+    copies.includes("node_modules/oxlint-tsgolint"),
+    "the lockfile must hold oxlint-tsgolint",
+  );
+  assert.ok(
+    copies.includes("node_modules/@oxlint-tsgolint/linux-x64"),
+    "and the platform package the image installs",
+  );
   const dockerfile = apiDockerfile();
   const run = dockerfile
     .replace(/\\\n/g, " ")
     .split("\n")
-    .find((line) => /^RUN rm -rf /.test(line) && line.includes("/app/node_modules/oxlint-tsgolint"));
-  assert.ok(run, "apps/api/Dockerfile has no RUN rm -rf line for oxlint-tsgolint");
+    .find(
+      (line) =>
+        /^RUN rm -rf /.test(line) &&
+        line.includes("/app/node_modules/oxlint-tsgolint"),
+    );
+  assert.ok(
+    run,
+    "apps/api/Dockerfile has no RUN rm -rf line for oxlint-tsgolint",
+  );
   const folders = [...run.matchAll(/\/app\/(\S+)/g)].map((match) => match[1]);
   for (const key of copies) {
     assert.ok(
       folders.some((folder) => key === folder || key.startsWith(`${folder}/`)),
       `${key} sits in no folder the prune deletes, so the api image would ship it`,
     );
-    assert.equal(lock.packages[key].dev, true, `${key} is no longer dev-only, so the prune would delete a package the api needs`);
+    assert.equal(
+      lock.packages[key].dev,
+      true,
+      `${key} is no longer dev-only, so the prune would delete a package the api needs`,
+    );
   }
-  const prune = dockerfile.search(/^RUN rm -rf \/app\/node_modules\/oxlint-tsgolint /m);
+  const prune = dockerfile.search(
+    /^RUN rm -rf \/app\/node_modules\/oxlint-tsgolint /m,
+  );
   assert.ok(prune > apiBuildLineIndex(dockerfile), "after the build");
   assert.ok(prune < dockerfile.indexOf("# ── Stage 2"), "in the build stage");
 });
@@ -1824,13 +2024,33 @@ test("npm policy > the Squawk tool folder follows the root npm policy (#6408 Par
   const tool = squawkTool();
   assert.deepEqual(
     Object.keys(tool.manifest).sort(),
-    ["allowScripts", "description", "devDependencies", "devEngines", "name", "packageManager", "private"],
+    [
+      "allowScripts",
+      "description",
+      "devDependencies",
+      "devEngines",
+      "name",
+      "packageManager",
+      "private",
+    ],
     "tools/squawk holds one dev tool: no scripts, dependencies, overrides or workspaces",
   );
   assert.equal(tool.manifest.private, true);
-  assert.equal(tool.manifest.packageManager, manifest.packageManager, "tools/squawk must follow the root packageManager");
-  assert.deepEqual(tool.manifest.devEngines, manifest.devEngines, "tools/squawk must refuse the npm versions the root refuses");
-  assert.deepEqual(tool.manifest.allowScripts, {}, "no install script is approved: no Squawk package declares one");
+  assert.equal(
+    tool.manifest.packageManager,
+    manifest.packageManager,
+    "tools/squawk must follow the root packageManager",
+  );
+  assert.deepEqual(
+    tool.manifest.devEngines,
+    manifest.devEngines,
+    "tools/squawk must refuse the npm versions the root refuses",
+  );
+  assert.deepEqual(
+    tool.manifest.allowScripts,
+    {},
+    "no install script is approved: no Squawk package declares one",
+  );
   assert.deepEqual(
     tool.manifest.devDependencies,
     { "squawk-cli": "2.72.0" },
@@ -1844,7 +2064,8 @@ test("npm policy > the Squawk tool folder follows the root npm policy (#6408 Par
     ["min-release-age=7", "ignore-scripts=true", "save-exact=true"],
   );
   const { npmInstallCommand } = await import(
-    pathToFileURL(resolve(repoRoot, "scripts/lint-postgres-migrations.mjs")).href
+    pathToFileURL(resolve(repoRoot, "scripts/lint-postgres-migrations.mjs"))
+      .href
   );
   const install = npmInstallCommand(manifest);
   assert.equal(install.command, "npx");
@@ -1853,14 +2074,20 @@ test("npm policy > the Squawk tool folder follows the root npm policy (#6408 Par
     ["--yes", manifest.packageManager, "ci"],
     "the lint script installs tools/squawk from its lockfile with the root packageManager's npm",
   );
-  assert.ok(install.args.includes("--ignore-scripts"), "and never runs an install script");
+  assert.ok(
+    install.args.includes("--ignore-scripts"),
+    "and never runs an install script",
+  );
 });
 
 test("lockfile > squawk-cli > every entry is the pinned version from the npm registry, with a sha512 integrity and no install script (#6408 Part 4)", () => {
   const tool = squawkTool();
   const pin = tool.manifest.devDependencies["squawk-cli"];
   assert.equal(tool.lock.lockfileVersion, 3);
-  assert.deepEqual(tool.lock.packages[""].devDependencies, tool.manifest.devDependencies);
+  assert.deepEqual(
+    tool.lock.packages[""].devDependencies,
+    tool.manifest.devDependencies,
+  );
   const cli = tool.lock.packages["node_modules/squawk-cli"];
   assert.deepEqual(cli.bin, { squawk: "js/bin/squawk" });
   assert.deepEqual(
@@ -1869,8 +2096,13 @@ test("lockfile > squawk-cli > every entry is the pinned version from the npm reg
     "squawk-cli picks its binary from these platform packages",
   );
   assert.deepEqual(
-    Object.keys(tool.lock.packages).filter((path) => path !== "").sort(),
-    ["node_modules/squawk-cli", ...SQUAWK_PLATFORM_PACKAGES.map((name) => `node_modules/${name}`)].sort(),
+    Object.keys(tool.lock.packages)
+      .filter((path) => path !== "")
+      .sort(),
+    [
+      "node_modules/squawk-cli",
+      ...SQUAWK_PLATFORM_PACKAGES.map((name) => `node_modules/${name}`),
+    ].sort(),
     "every platform package is recorded, whichever machine wrote the lockfile, and nothing else",
   );
   for (const [path, entry] of Object.entries(tool.lock.packages)) {
@@ -1878,16 +2110,31 @@ test("lockfile > squawk-cli > every entry is the pinned version from the npm reg
     const name = path.slice("node_modules/".length);
     const tarball = name.split("/").pop();
     assert.equal(entry.version, pin, path);
-    assert.equal(entry.resolved, `https://registry.npmjs.org/${name}/-/${tarball}-${pin}.tgz`, path);
+    assert.equal(
+      entry.resolved,
+      `https://registry.npmjs.org/${name}/-/${tarball}-${pin}.tgz`,
+      path,
+    );
     assert.match(entry.integrity, /^sha512-[A-Za-z0-9+/]{86}==$/, path);
     assert.equal(entry.dev, true, `${path} is a dev dependency only`);
-    assert.equal(entry.hasInstallScript, undefined, `${path} must not run anything at install`);
+    assert.equal(
+      entry.hasInstallScript,
+      undefined,
+      `${path} must not run anything at install`,
+    );
     assert.equal(entry.license, "(Apache-2.0 OR MIT)", path);
     if (name === "squawk-cli") continue;
-    assert.equal(cli.optionalDependencies[name], pin, `squawk-cli pins ${name} exactly`);
+    assert.equal(
+      cli.optionalDependencies[name],
+      pin,
+      `squawk-cli pins ${name} exactly`,
+    );
     assert.equal(entry.optional, true, path);
     assert.equal(entry.bin, undefined, `${path} only carries the binary`);
-    assert.ok(entry.os?.length === 1 && entry.cpu?.length === 1, `${path} names its platform`);
+    assert.ok(
+      entry.os?.length === 1 && entry.cpu?.length === 1,
+      `${path} names its platform`,
+    );
   }
 });
 
@@ -1901,24 +2148,40 @@ test("lockfile > squawk-cli > every entry is the pinned version from the npm reg
 // apps/admin, built by nothing).
 function rootContextDockerfiles() {
   const bake = readFileSync(resolve(repoRoot, "docker-bake.hcl"), "utf8");
-  const contexts = [...bake.matchAll(/^\s*context\s*=\s*"([^"]*)"/gm)].map((match) => match[1]);
+  const contexts = [...bake.matchAll(/^\s*context\s*=\s*"([^"]*)"/gm)].map(
+    (match) => match[1],
+  );
   assert.ok(
     contexts.length > 0 && contexts.every((context) => context === "."),
     "every docker-bake.hcl target builds from the repository root",
   );
-  const files = new Set([...bake.matchAll(/^\s*dockerfile\s*=\s*"([^"]+)"/gm)].map((match) => match[1]));
-  const listed = spawnSync("git", ["ls-files", "-z", "--", ":(glob)**/railway.json"], {
-    cwd: repoRoot,
-    encoding: "utf8",
-    env: scrubGitEnv(),
-  });
+  const files = new Set(
+    [...bake.matchAll(/^\s*dockerfile\s*=\s*"([^"]+)"/gm)].map(
+      (match) => match[1],
+    ),
+  );
+  const listed = spawnSync(
+    "git",
+    ["ls-files", "-z", "--", ":(glob)**/railway.json"],
+    {
+      cwd: repoRoot,
+      encoding: "utf8",
+      env: scrubGitEnv(),
+    },
+  );
   assert.equal(listed.status, 0, `git ls-files failed: ${listed.stderr}`);
   const railwayFiles = listed.stdout.split("\0").filter(Boolean);
-  assert.ok(railwayFiles.includes("apps/api/railway.json"), `git ls-files found ${railwayFiles.join(", ") || "no railway.json"}`);
+  assert.ok(
+    railwayFiles.includes("apps/api/railway.json"),
+    `git ls-files found ${railwayFiles.join(", ") || "no railway.json"}`,
+  );
   for (const file of railwayFiles) {
-    const dockerfilePath = JSON.parse(readFileSync(resolve(repoRoot, file), "utf8")).build?.dockerfilePath;
+    const dockerfilePath = JSON.parse(
+      readFileSync(resolve(repoRoot, file), "utf8"),
+    ).build?.dockerfilePath;
     if (!dockerfilePath) continue;
-    if (existsSync(resolve(repoRoot, dockerfilePath))) files.add(dockerfilePath);
+    if (existsSync(resolve(repoRoot, dockerfilePath)))
+      files.add(dockerfilePath);
     else {
       assert.ok(
         existsSync(resolve(repoRoot, dirname(file), dockerfilePath)),
@@ -1940,20 +2203,24 @@ function rootContextDockerfiles() {
 // Go's unicode.IsSpace, the set BuildKit trims from the start of a line. Code
 // points, not escapes, so no editor turns them into raw characters.
 const GO_SPACE = new Set([
-  0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x20, 0x85, 0xa0, 0x1680, 0x2000, 0x2001, 0x2002, 0x2003,
-  0x2004, 0x2005, 0x2006, 0x2007, 0x2008, 0x2009, 0x200a, 0x2028, 0x2029, 0x202f, 0x205f, 0x3000,
+  0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x20, 0x85, 0xa0, 0x1680, 0x2000, 0x2001,
+  0x2002, 0x2003, 0x2004, 0x2005, 0x2006, 0x2007, 0x2008, 0x2009, 0x200a,
+  0x2028, 0x2029, 0x202f, 0x205f, 0x3000,
 ]);
 
 function trimStartGo(text) {
   let start = 0;
-  while (start < text.length && GO_SPACE.has(text.charCodeAt(start))) start += 1;
+  while (start < text.length && GO_SPACE.has(text.charCodeAt(start)))
+    start += 1;
   return text.slice(start);
 }
 
 // A Dockerfile's lines as the parser takes them: split at \n, a byte-order
 // mark dropped from the first, and every \r dropped from the end of each.
 function dockerfileLines(dockerfile) {
-  const text = dockerfile.startsWith(String.fromCodePoint(0xfeff)) ? dockerfile.slice(1) : dockerfile;
+  const text = dockerfile.startsWith(String.fromCodePoint(0xfeff))
+    ? dockerfile.slice(1)
+    : dockerfile;
   return text.split("\n").map((line) => line.replace(/\r+$/, ""));
 }
 
@@ -1964,7 +2231,10 @@ function dockerfileLines(dockerfile) {
 function escapeDirectives(dockerfile) {
   return dockerfileLines(dockerfile).filter((line) => {
     const comment = trimStartGo(line);
-    return comment.startsWith("#") && /^escape\s*=/i.test(trimStartGo(comment.slice(1)));
+    return (
+      comment.startsWith("#") &&
+      /^escape\s*=/i.test(trimStartGo(comment.slice(1)))
+    );
   });
 }
 
@@ -1999,7 +2269,9 @@ function instructionsAt(dockerfile) {
 
 // The COPY and ADD instructions of a Dockerfile.
 function copyLines(dockerfile) {
-  return instructionsAt(dockerfile).filter((line) => /^(COPY|ADD)\s/i.test(line));
+  return instructionsAt(dockerfile).filter((line) =>
+    /^(COPY|ADD)\s/i.test(line),
+  );
 }
 
 // A COPY or ADD the test can read: tabs, spaces and printable ASCII only. The
@@ -2011,7 +2283,7 @@ const PLAIN_TEXT = /^[\t -~]*$/;
 
 // A flag the test can read: no quote and no backslash. The parser removes both
 // from a flag, so `--from=""` is an empty --from.
-const READABLE_FLAG = /^--[!#-&(-[\]-~]*$/;
+const READABLE_FLAG = /^--[!#-&()*+,\-./0-9:;<=>?@A-Z[\]-~]*$/;
 
 // The arguments of a COPY or ADD after its flags: the exec (JSON) form when
 // they are a JSON list of strings, the shell form otherwise, as the parser
@@ -2020,7 +2292,8 @@ function copyArguments(rest) {
   if (rest.startsWith("[")) {
     try {
       const list = JSON.parse(rest);
-      if (Array.isArray(list) && list.every((item) => typeof item === "string")) return list;
+      if (Array.isArray(list) && list.every((item) => typeof item === "string"))
+        return list;
     } catch {
       // not JSON: the shell form
     }
@@ -2053,7 +2326,10 @@ const READABLE_SOURCE = /^[\w./*?-]+$/;
 // A source that is the whole context (`.`, `./`, `/`), or whose top folder is
 // a pattern that matches tools (`*`, `t*`, `t?ols`), copies tools/ in.
 function reachesTools(source) {
-  const top = posix.normalize(source).replace(/^\/+|\/+$/g, "").split("/")[0];
+  const top = posix
+    .normalize(source)
+    .replace(/^\/+|\/+$/g, "")
+    .split("/")[0];
   return top === "" || top === "." || top === ".." || matchesGlob("tools", top);
 }
 
@@ -2067,7 +2343,9 @@ function toolsCopies(dockerfile) {
     (line) =>
       !PLAIN_TEXT.test(line) ||
       /\btools\b/.test(line) ||
-      contextSources(line).some((source) => !READABLE_SOURCE.test(source) || reachesTools(source)),
+      contextSources(line).some(
+        (source) => !READABLE_SOURCE.test(source) || reachesTools(source),
+      ),
   );
 }
 
@@ -2077,11 +2355,20 @@ function squawkInstallPaths() {
   const files = Object.entries(squawkTool().lock.packages)
     .filter(([path]) => path !== "")
     .flatMap(([path, entry]) =>
-      (entry.bin ? Object.values(entry.bin) : [entry.os?.includes("win32") ? "bin/squawk.exe" : "bin/squawk"]).map(
-        (file) => `tools/squawk/${path}/${file}`,
-      ),
+      (entry.bin
+        ? Object.values(entry.bin)
+        : [entry.os?.includes("win32") ? "bin/squawk.exe" : "bin/squawk"]
+      ).map((file) => `tools/squawk/${path}/${file}`),
     );
-  return [...new Set(files.flatMap((file) => file.split("/").map((_, end, parts) => parts.slice(0, end + 1).join("/"))))];
+  return [
+    ...new Set(
+      files.flatMap((file) =>
+        file
+          .split("/")
+          .map((_, end, parts) => parts.slice(0, end + 1).join("/")),
+      ),
+    ),
+  ];
 }
 
 // Go's strings.TrimSpace, as Docker trims each .dockerignore line, or a little
@@ -2104,13 +2391,20 @@ function trimSpace(text) {
 // re-check, N3).
 function dockerignoreProblems(dockerignore) {
   const lines = dockerignore.split("\n");
-  const problems = lines.includes("**/node_modules") ? [] : ["no **/node_modules line"];
+  const problems = lines.includes("**/node_modules")
+    ? []
+    : ["no **/node_modules line"];
   const installed = squawkInstallPaths();
   for (const line of lines) {
     const trimmed = trimSpace(line);
     if (!trimmed.startsWith("!")) continue;
-    const pattern = posix.normalize(trimSpace(trimmed.slice(1))).replace(/^\/+|\/+$/g, "");
-    if (pattern.includes("node_modules") || installed.some((path) => matchesGlob(path, pattern))) {
+    const pattern = posix
+      .normalize(trimSpace(trimmed.slice(1)))
+      .replace(/^\/+|\/+$/g, "");
+    if (
+      pattern.includes("node_modules") ||
+      installed.some((path) => matchesGlob(path, pattern))
+    ) {
       problems.push(`${JSON.stringify(line)} puts node_modules back`);
     }
   }
@@ -2124,14 +2418,21 @@ function dockerignoreProblems(dockerignore) {
 // neither may let node_modules in (#6845 re-check 2, N4).
 function ignoreFileProblems(root, dockerfilePath) {
   const own = `${dockerfilePath}.dockerignore`;
-  return [".dockerignore", ...(existsSync(resolve(root, own)) ? [own] : [])].flatMap((file) =>
-    dockerignoreProblems(readFileSync(resolve(root, file), "utf8")).map((problem) => `${file}: ${problem}`),
+  return [
+    ".dockerignore",
+    ...(existsSync(resolve(root, own)) ? [own] : []),
+  ].flatMap((file) =>
+    dockerignoreProblems(readFileSync(resolve(root, file), "utf8")).map(
+      (problem) => `${file}: ${problem}`,
+    ),
   );
 }
 
 test("Dockerfile > no image built from the repository root copies tools/, and the root lockfile carries no Squawk package (#6408 Part 4)", () => {
   assert.ok(
-    manifest.workspaces.every((pattern) => !matchesGlob("tools/squawk", pattern)),
+    manifest.workspaces.every(
+      (pattern) => !matchesGlob("tools/squawk", pattern),
+    ),
     "tools/squawk must stay outside the npm workspaces, or the root npm ci in every image installs it",
   );
   assert.equal(lock.packages["tools/squawk"], undefined);
@@ -2150,7 +2451,10 @@ test("Dockerfile > no image built from the repository root copies tools/, and th
     "apps/app/Dockerfile.web.railway",
     "scripts/backup/Dockerfile",
   ]) {
-    assert.ok(dockerfiles.includes(expected), `${expected} is built from the repository root`);
+    assert.ok(
+      dockerfiles.includes(expected),
+      `${expected} is built from the repository root`,
+    );
   }
   for (const path of dockerfiles) {
     const dockerfile = readFileSync(resolve(repoRoot, path), "utf8");
@@ -2159,7 +2463,10 @@ test("Dockerfile > no image built from the repository root copies tools/, and th
       [],
       `${path} sets the escape parser directive, so this test cannot tell which of its lines continue`,
     );
-    assert.ok(copyLines(dockerfile).length > 0, `${path} has COPY lines to check`);
+    assert.ok(
+      copyLines(dockerfile).length > 0,
+      `${path} has COPY lines to check`,
+    );
     assert.deepEqual(
       toolsCopies(dockerfile),
       [],
@@ -2183,14 +2490,23 @@ test("Dockerfile > the image guard refuses each planted way in: a copy of tools/
     ["I2", 'COPY [".", "."]\n'],
     ["I5", "ARG SRC=.\nCOPY ${SRC} ./\n"],
     ["I5, exec form", 'ARG SRC=.\nCOPY ["${SRC}", "./"]\n'],
-    ["I5, no braces, on a continued line", "ARG SRC=.\nADD package.json \\\n  $SRC ./\n"],
+    [
+      "I5, no braces, on a continued line",
+      "ARG SRC=.\nADD package.json \\\n  $SRC ./\n",
+    ],
     ["I7", "copy --chown=1:1 ./ /app\n"],
     ["I8", "COPY t?ols /x\n"],
   ]) {
-    assert.notDeepEqual(toolsCopies(dockerfile), [], `${id} passed: ${JSON.stringify(dockerfile)}`);
+    assert.notDeepEqual(
+      toolsCopies(dockerfile),
+      [],
+      `${id} passed: ${JSON.stringify(dockerfile)}`,
+    );
   }
   assert.deepEqual(
-    toolsCopies("ARG UID=1000\nCOPY --from=build /app/dist ./dist\nCOPY --chown=${UID} apps/api ./apps/api\n"),
+    toolsCopies(
+      "ARG UID=1000\nCOPY --from=build /app/dist ./dist\nCOPY --chown=${UID} apps/api ./apps/api\n",
+    ),
     [],
     "a copy from another stage, or a variable in a flag, takes no source from the context",
   );
@@ -2207,7 +2523,11 @@ test("Dockerfile > the image guard refuses each planted way in: a copy of tools/
     ["I6, spaces and slashes", `${kept}  ! /tools/squawk/  \n`],
     ["I6, after U+0085", `${kept}${String.fromCodePoint(0x85)}!tools/squawk\n`],
   ]) {
-    assert.notDeepEqual(dockerignoreProblems(dockerignore), [], `${id} passed: ${JSON.stringify(dockerignore)}`);
+    assert.notDeepEqual(
+      dockerignoreProblems(dockerignore),
+      [],
+      `${id} passed: ${JSON.stringify(dockerignore)}`,
+    );
   }
 });
 
@@ -2220,15 +2540,36 @@ test("Dockerfile > the image guard joins lines as Docker does and refuses what i
     ["X1", "# escape=`\nFROM scratch\nCOPY `\n  . ./\n"],
     ["X1, no space", "#escape=`\n"],
     ["X1, spaces and capitals", "  #  ESCAPE  =  `\n"],
-    ["X1, after a byte-order mark", `${String.fromCodePoint(0xfeff)}# escape=\`\n`],
+    [
+      "X1, after a byte-order mark",
+      `${String.fromCodePoint(0xfeff)}# escape=\`\n`,
+    ],
     ["X1, after U+0085", `${NEL}#${NEL}escape=\`\n`],
-    ["X1, with CRLF line ends", "# syntax=docker/dockerfile:1\r\n# escape=`\r\n"],
-    ["X1, below the first instruction, where Docker reads it as a comment", "FROM scratch\n# escape=`\n"],
+    [
+      "X1, with CRLF line ends",
+      "# syntax=docker/dockerfile:1\r\n# escape=`\r\n",
+    ],
+    [
+      "X1, below the first instruction, where Docker reads it as a comment",
+      "FROM scratch\n# escape=`\n",
+    ],
   ]) {
-    assert.notDeepEqual(escapeDirectives(dockerfile), [], `${id} passed: ${JSON.stringify(dockerfile)}`);
+    assert.notDeepEqual(
+      escapeDirectives(dockerfile),
+      [],
+      `${id} passed: ${JSON.stringify(dockerfile)}`,
+    );
   }
-  for (const dockerfile of ["# syntax=docker/dockerfile:1\n", "# escape hatch: see the README\n", "RUN echo '# escape=x'\n"]) {
-    assert.deepEqual(escapeDirectives(dockerfile), [], JSON.stringify(dockerfile));
+  for (const dockerfile of [
+    "# syntax=docker/dockerfile:1\n",
+    "# escape hatch: see the README\n",
+    "RUN echo '# escape=x'\n",
+  ]) {
+    assert.deepEqual(
+      escapeDirectives(dockerfile),
+      [],
+      JSON.stringify(dockerfile),
+    );
   }
 
   // Each of these is `COPY . ./`, or a copy of tools/, to Docker.
@@ -2238,7 +2579,10 @@ test("Dockerfile > the image guard joins lines as Docker does and refuses what i
     ["CRLF line ends", "COPY \\\r\n  . ./\r\n"],
     ["a blank line inside the continuation", "COPY \\\n\n  . ./\n"],
     ["a comment inside the continuation", "COPY \\\n  # why\n  . ./\n"],
-    ["a comment after U+0085 inside it, which Go trims", `COPY \\\n${NEL}# why\n  . ./\n`],
+    [
+      "a comment after U+0085 inside it, which Go trims",
+      `COPY \\\n${NEL}# why\n  . ./\n`,
+    ],
     ["the instruction split over two lines", "CO\\\nPY . ./\n"],
     ["the folder name split over two lines", "COPY to\\\nols ./x\n"],
     ["whitespace before the instruction", "\t COPY . ./\n"],
@@ -2252,28 +2596,66 @@ test("Dockerfile > the image guard joins lines as Docker does and refuses what i
     ["a source after --", "COPY -- --/.. ./x\n"],
     // After a space that is not ASCII the parser reads no flag, so --from=* is
     // a source, a pattern that may match nothing, and `.` is the whole context.
-    ["a no-break space before --from", `COPY ${String.fromCodePoint(0xa0)}--from=* . /app\n`],
-    ["a no-break space after a flag", `COPY --link ${String.fromCodePoint(0xa0)}--from=* . /app\n`],
-    ["U+FEFF before --from", `COPY ${String.fromCodePoint(0xfeff)}--from=* . /app\n`],
-    ["U+3000 before --from", `COPY ${String.fromCodePoint(0x3000)}--from=* . /app\n`],
+    [
+      "a no-break space before --from",
+      `COPY ${String.fromCodePoint(0xa0)}--from=* . /app\n`,
+    ],
+    [
+      "a no-break space after a flag",
+      `COPY --link ${String.fromCodePoint(0xa0)}--from=* . /app\n`,
+    ],
+    [
+      "U+FEFF before --from",
+      `COPY ${String.fromCodePoint(0xfeff)}--from=* . /app\n`,
+    ],
+    [
+      "U+3000 before --from",
+      `COPY ${String.fromCodePoint(0x3000)}--from=* . /app\n`,
+    ],
     // A false alarm, on the safe side: Docker reads this as one RUN, but every
     // line is read as a possible start, so that no heredoc can hide one.
     ["a line inside a continued RUN", "RUN echo \\\nCOPY . ./\n"],
   ]) {
-    assert.notDeepEqual(toolsCopies(dockerfile), [], `${id} passed: ${JSON.stringify(dockerfile)}`);
+    assert.notDeepEqual(
+      toolsCopies(dockerfile),
+      [],
+      `${id} passed: ${JSON.stringify(dockerfile)}`,
+    );
   }
   // And these copy nothing of tools/ from the context.
   for (const [id, dockerfile] of [
-    ["a continued copy of other files", "COPY package.json \\\n  package-lock.json ./\n"],
-    ["the same with CRLF line ends", "COPY package.json \\\r\n  package-lock.json ./\r\n"],
-    ["with a comment and a blank line inside", "COPY package.json \\\n  # the lockfile too\n\n  package-lock.json ./\n"],
-    ["with a comment after U+0085 inside", `COPY package.json \\\n${NEL}# the lockfile too\n  package-lock.json ./\n`],
-    ["a destination that ends in two backslashes, which continue nothing", "COPY apps/api ./apps/api\\\\\nRUN true\n"],
-    ["flags, then a copy from another stage", "COPY --link --from=build --chown=${UID}:${GID} /app/. ./\n"],
+    [
+      "a continued copy of other files",
+      "COPY package.json \\\n  package-lock.json ./\n",
+    ],
+    [
+      "the same with CRLF line ends",
+      "COPY package.json \\\r\n  package-lock.json ./\r\n",
+    ],
+    [
+      "with a comment and a blank line inside",
+      "COPY package.json \\\n  # the lockfile too\n\n  package-lock.json ./\n",
+    ],
+    [
+      "with a comment after U+0085 inside",
+      `COPY package.json \\\n${NEL}# the lockfile too\n  package-lock.json ./\n`,
+    ],
+    [
+      "a destination that ends in two backslashes, which continue nothing",
+      "COPY apps/api ./apps/api\\\\\nRUN true\n",
+    ],
+    [
+      "flags, then a copy from another stage",
+      "COPY --link --from=build --chown=${UID}:${GID} /app/. ./\n",
+    ],
     ["a pattern that cannot match tools", "COPY package*.json ./\n"],
     ["the exec form", 'COPY ["apps/api", "./apps/api"]\n'],
   ]) {
-    assert.deepEqual(toolsCopies(dockerfile), [], `${id} was refused: ${JSON.stringify(dockerfile)}`);
+    assert.deepEqual(
+      toolsCopies(dockerfile),
+      [],
+      `${id} was refused: ${JSON.stringify(dockerfile)}`,
+    );
   }
 
   // X2: `<Dockerfile>.dockerignore` next to a Dockerfile, which BuildKit reads
@@ -2285,13 +2667,27 @@ test("Dockerfile > the image guard joins lines as Docker does and refuses what i
     mkdirSync(join(root, "apps/api"), { recursive: true });
     writeFileSync(join(root, ".dockerignore"), kept);
     writeFileSync(join(root, "apps/api/Dockerfile"), "FROM scratch\n");
-    assert.deepEqual(ignoreFileProblems(root, "apps/api/Dockerfile"), [], "only the root file");
+    assert.deepEqual(
+      ignoreFileProblems(root, "apps/api/Dockerfile"),
+      [],
+      "only the root file",
+    );
     writeFileSync(join(root, own), ".git\n");
-    assert.deepEqual(ignoreFileProblems(root, "apps/api/Dockerfile"), [`${own}: no **/node_modules line`], "X2");
+    assert.deepEqual(
+      ignoreFileProblems(root, "apps/api/Dockerfile"),
+      [`${own}: no **/node_modules line`],
+      "X2",
+    );
     writeFileSync(join(root, own), `${kept}!tools\n`);
-    assert.deepEqual(ignoreFileProblems(root, "apps/api/Dockerfile"), [`${own}: "!tools" puts node_modules back`]);
+    assert.deepEqual(ignoreFileProblems(root, "apps/api/Dockerfile"), [
+      `${own}: "!tools" puts node_modules back`,
+    ]);
     writeFileSync(join(root, own), kept);
-    assert.deepEqual(ignoreFileProblems(root, "apps/api/Dockerfile"), [], "one that keeps node_modules out is allowed");
+    assert.deepEqual(
+      ignoreFileProblems(root, "apps/api/Dockerfile"),
+      [],
+      "one that keeps node_modules out is allowed",
+    );
     writeFileSync(join(root, ".dockerignore"), ".git\n");
     assert.deepEqual(
       ignoreFileProblems(root, "apps/api/Dockerfile"),

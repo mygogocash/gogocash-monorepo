@@ -41,6 +41,8 @@ import { PointService } from '../point/point.service';
 import { UserService } from '../user/user.service';
 import type { AccountClosurePayoutPlan } from './account-closure-payout';
 import { AccountClosurePayoutService } from './account-closure-payout.service';
+import { WithdrawReadPort } from './withdraw-read.port';
+import { WithdrawStorePort } from './withdraw-store.port';
 import { WithdrawService } from './withdraw.service';
 
 /*
@@ -410,6 +412,8 @@ describe('closureCountModule (#3113 slice 4)', () => {
     expect(providers.map(tokenOf)).toEqual([
       AccountClosurePayoutService,
       WithdrawService,
+      WithdrawStorePort,
+      WithdrawReadPort,
       MarketAvailabilityService,
       CountriesService,
       UserService,

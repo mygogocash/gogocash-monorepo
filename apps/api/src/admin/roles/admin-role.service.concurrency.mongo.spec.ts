@@ -75,8 +75,8 @@ describeLocalMongo(
 
     const recordAs =
       (action: string): AdminRoleChangeRecorder =>
-      (role, session) =>
-        activity.appendRequired(
+      (role, tx) =>
+        activity.appendRequiredInTx(
           {
             actor_type: 'admin',
             actor_id: 'hq-admin',
@@ -86,7 +86,7 @@ describeLocalMongo(
             entity_id: role.id,
             summary: `${action} ${role.label}`,
           },
-          session,
+          tx,
         );
 
     const roleRows = () =>

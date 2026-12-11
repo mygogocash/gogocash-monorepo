@@ -84,6 +84,12 @@ export type AdminProductsQuery = {
  */
 export type NewCatalogProduct = Readonly<Record<string, unknown>>;
 
+export type InventoryReservationItem = {
+  product_id: Types.ObjectId;
+  variant_sku: string;
+  quantity: number;
+};
+
 /** A product update, already validated and merged by the service. */
 export type ProductUpdateAtVersion = {
   /** The product's id. */
@@ -193,4 +199,24 @@ export abstract class CatalogProductsPort {
     exceptId?: Types.ObjectId,
     session?: ClientSession,
   ): Promise<boolean>;
+
+  /** Atomically reserves stock for one variant or default SKU if available. */
+  abstract reserveInventoryItem(
+    item: InventoryReservationItem,
+  ): Promise<boolean>;
+
+  /** Decrements committed inventory and reserved quantity after payment succeeds. */
+  abstract commitReservedInventoryItem(
+    item: InventoryReservationItem,
+  ): Promise<void>;
+
+  /** Releases reserved quantity without changing inventory quantity. */
+  abstract releaseReservedInventoryItem(
+    item: InventoryReservationItem,
+  ): Promise<void>;
+
+  /** Restores committed inventory quantity after refund of a paid order. */
+  abstract restoreCommittedInventoryItem(
+    item: InventoryReservationItem,
+  ): Promise<void>;
 }

@@ -3,6 +3,8 @@ import { JwtModule } from '@nestjs/jwt';
 import { MongooseModule } from '@nestjs/mongoose';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
+import { DataAccessModule } from 'src/data-access/data-access.module';
+import { createStorePortProvider } from 'src/data-access/postgres/store-provider';
 import { INVOLVE_XTRA_PORT_PROVIDER } from 'src/involve-xtra/involve-xtra.mongo.adapter';
 import { ExploreService } from 'src/involve-xtra/explore.service';
 import {
@@ -20,7 +22,9 @@ import { GolinkController } from './golink.controller';
 import { GoLinkPreviewSignInGuard } from './golink-preview-sign-in.guard';
 import { GolinkPreviewService } from './golink-preview.service';
 import { GolinkResolveService } from './golink-resolve.service';
-import { GOLINK_PORT_PROVIDER } from './golink.mongo.adapter';
+import { MongoGolinkAdapter } from './golink.mongo.adapter';
+import { GolinkPort } from './golink.port';
+import { PostgresGolinkAdapter } from './golink.postgres.adapter';
 
 @Module({
   imports: [
@@ -31,6 +35,7 @@ import { GOLINK_PORT_PROVIDER } from './golink.mongo.adapter';
     // with JwtModule and the User model, like CompareModule.
     // TermsAcceptanceGuard comes from the global LegalDocumentModule.
     JwtModule.register({ secret: process.env.JWT_SECRET }),
+    DataAccessModule,
     // #2587 slice 1 — the resolver reads the catalog and the Xtra shop rows.
     // ExploreService is a stateless read over these two models, so it is
     // provided here directly rather than importing InvolveXtraModule and, with
@@ -46,7 +51,11 @@ import { GOLINK_PORT_PROVIDER } from './golink.mongo.adapter';
   ],
   controllers: [GolinkController],
   providers: [
-    GOLINK_PORT_PROVIDER,
+    ...createStorePortProvider(
+      GolinkPort,
+      MongoGolinkAdapter,
+      (pool) => new PostgresGolinkAdapter(pool),
+    ),
     INVOLVE_XTRA_PORT_PROVIDER,
     GolinkPreviewService,
     GolinkResolveService,

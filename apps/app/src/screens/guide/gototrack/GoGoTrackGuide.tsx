@@ -16,9 +16,10 @@ import { ArrowLeft, Bell, Check, Lock, Store } from "@mobile/theme/icons";
 import { SettingsList, SettingsRow, SettingsSwitch, ValueCaret } from "../settings/SettingsGuideParts";
 import { GOTOTRACK_GUIDE_COPY as COPY } from "./gototrackGuideCopy";
 import { filterGoGoTrackShops, type GoGoTrackPageState, type GoGoTrackShop } from "./gototrackGuideModel";
+import { GoGoTrackShopMark } from "./GoGoTrackShopMark";
 
 /** One "Recently activated" row, its time already in words. */
-export type GoGoTrackGuideRecentRow = { id: string; mark: string; name: string; time: string };
+export type GoGoTrackGuideRecentRow = { id: string; logoUrl?: string | null; mark: string; name: string; time: string };
 
 export type GoGoTrackGuideProps = {
   state: GoGoTrackPageState;
@@ -41,29 +42,6 @@ export type GoGoTrackGuideProps = {
 
 /** How many shop marks the Off board draws before "+N shops". */
 const MARKS_SHOWN = 3;
-
-/** A shop's round mark: its first letter on the Tint (the design's brand colours are not in the shop data). */
-function ShopMark({ mark, ring = false, size }: { mark: string; ring?: boolean; size: 32 | 36 | 40 }) {
-  const g = useGuide();
-  return (
-    <View
-      style={{
-        alignItems: "center",
-        backgroundColor: g.tint,
-        borderColor: g.card,
-        borderRadius: GUIDE_ROUND,
-        borderWidth: ring ? 2 : 0,
-        height: size,
-        justifyContent: "center",
-        width: size,
-      }}
-    >
-      <GText bold color={g.greenText} size={size === 40 ? 14 : 12}>
-        {mark}
-      </GText>
-    </View>
-  );
-}
 
 function Header({ onBack }: { onBack(): void }) {
   const styles = useGuideStyles(createStyles);
@@ -152,7 +130,7 @@ function OffBoard({ onSeeShops, shops }: { onSeeShops(): void; shops: readonly G
         <View style={styles.marks}>
           {marks.map((shop, index) => (
             <View key={shop.id} style={index === 0 ? null : styles.markOverlap}>
-              <ShopMark mark={shop.mark} ring size={32} />
+              <GoGoTrackShopMark logoUrl={shop.logoUrl} mark={shop.mark} name={shop.name} ring size={32} />
             </View>
           ))}
           {more > 0 ? (
@@ -272,7 +250,7 @@ function OnBoard({
         <GuideSection testID="gototrack-guide-recent" title={tc(COPY.recent)}>
           {recent.map((row) => (
             <View key={row.id} style={styles.recentRow}>
-              <ShopMark mark={row.mark} size={36} />
+              <GoGoTrackShopMark logoUrl={row.logoUrl} mark={row.mark} name={row.name} size={36} />
               <View style={styles.grow}>
                 <GText bold size={14}>
                   {row.name}
@@ -351,7 +329,7 @@ function ShopList({
               pressedTint={g.surface}
               style={styles.shopRow}
             >
-              <ShopMark mark={shop.mark} size={40} />
+              <GoGoTrackShopMark logoUrl={shop.logoUrl} mark={shop.mark} name={shop.name} size={40} />
               <GText bold numberOfLines={1} size={16} style={styles.grow}>
                 {shop.name}
               </GText>

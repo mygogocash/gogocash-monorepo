@@ -1,5 +1,9 @@
 import { slugifyBrandName } from 'src/brand/brand-slug';
 import { resolveCustomerOfferName } from 'src/offer/offer-display-name';
+import {
+  type OfferLogoFields,
+  resolvePublicOfferLogo,
+} from 'src/offer/offer-logo.util';
 import { resolveOfferCashbackLabel } from 'src/offer/top-brand.contract';
 import type { LeanMerchant } from './gototrack.port';
 
@@ -14,6 +18,7 @@ export interface PublicMerchant {
   affiliate_network?: string;
   supported_platforms?: string[];
   enabled?: boolean;
+  logo_url?: string;
 }
 
 /**
@@ -27,7 +32,11 @@ export interface PublicMerchant {
  * `GototrackService.resolveMintIdentity`). Allowlisting means a field added to
  * the schema later is not silently published.
  */
-export function toPublicMerchant(merchant: LeanMerchant): PublicMerchant {
+export function toPublicMerchant(
+  merchant: LeanMerchant,
+  logoUrl?: string,
+): PublicMerchant {
+  const normalizedLogo = logoUrl?.trim();
   return {
     merchant_id: merchant.merchant_id,
     merchant_name: merchant.merchant_name,
@@ -39,11 +48,12 @@ export function toPublicMerchant(merchant: LeanMerchant): PublicMerchant {
     affiliate_network: merchant.affiliate_network,
     supported_platforms: merchant.supported_platforms,
     enabled: merchant.enabled,
+    ...(normalizedLogo ? { logo_url: normalizedLogo } : {}),
   };
 }
 
 /** The fields of a live offer the GoGoTrack catalogue reads. */
-export type LiveCatalogOffer = {
+export type LiveCatalogOffer = OfferLogoFields & {
   offer_id?: number;
   offer_name?: string;
   offer_name_display?: string;
@@ -83,6 +93,7 @@ export function toOfferCatalogMerchant(
   if (!name || !Number.isFinite(offerId) || offerId <= 0) return null;
   const source = offer.source || 'involve';
   const domain = storeDomain(offer.preview_url);
+  const logoUrl = resolvePublicOfferLogo(offer);
   return {
     merchant_id: `offer-${source}-${offerId}`,
     merchant_name: name,
@@ -93,6 +104,7 @@ export function toOfferCatalogMerchant(
     affiliate_network: source,
     supported_platforms: [...CATALOG_PLATFORMS],
     enabled: true,
+    ...(logoUrl ? { logo_url: logoUrl } : {}),
   };
 }
 

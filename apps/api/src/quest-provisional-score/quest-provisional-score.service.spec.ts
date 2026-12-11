@@ -701,6 +701,58 @@ describe('QuestProvisionalScoreService merchant bonuses', () => {
     await expect(bonusesFor(offerFind, [], [1, 3])).resolves.toBe(100);
   });
 
+  // Product rule, 6 Dec 2026: from the January 2027 GGQ only that month's
+  // task brands give extra points, once each. A brand's own extra_point never pays.
+  it('given the January 2027 quest > then only its task brand pays and no brand is read', async () => {
+    const offerFind = jest
+      .fn()
+      .mockReturnValue(query([{ merchant_id: 3, extra_point: 150 }]));
+    await expect(
+      (
+        buildService(offerFind) as unknown as {
+          merchantBonuses: (
+            quest: unknown,
+            merchantIds: number[],
+            session: unknown,
+          ) => Promise<number>;
+        }
+      ).merchantBonuses(
+        {
+          start_date: new Date('2026-12-31T17:00:00.000Z'),
+          tasks: [{ task_type: 'brand_purchase', merchant_id: 1, points: 200 }],
+        },
+        [1, 3],
+        undefined,
+      ),
+    ).resolves.toBe(200);
+    expect(offerFind).not.toHaveBeenCalled();
+  });
+
+  it('given the December 2026 quest > then a brand outside the tasks still pays from its own number', async () => {
+    const offerFind = jest
+      .fn()
+      .mockReturnValue(query([{ merchant_id: 3, extra_point: 150 }]));
+
+    await expect(
+      (
+        buildService(offerFind) as unknown as {
+          merchantBonuses: (
+            quest: unknown,
+            merchantIds: number[],
+            session: unknown,
+          ) => Promise<number>;
+        }
+      ).merchantBonuses(
+        {
+          start_date: new Date('2026-11-30T17:00:00.000Z'),
+          tasks: [{ task_type: 'brand_purchase', merchant_id: 1, points: 200 }],
+        },
+        [1, 3],
+        undefined,
+      ),
+    ).resolves.toBe(350);
+  });
+
   it('given a task covering one merchant > then the other merchant still pays from its offer', async () => {
     const offerFind = jest
       .fn()

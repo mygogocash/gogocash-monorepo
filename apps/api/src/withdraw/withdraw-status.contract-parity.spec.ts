@@ -69,11 +69,13 @@ describe('withdraw status vocabulary is centralised', () => {
   );
 
   it('withdraw status vocabulary > given the balance-deduction filters > then every one uses the shared reserved predicate', () => {
-    // #6405 Part 25a: the balance gate's two deduction reads moved, unchanged,
-    // into the read port's MongoDB adapter, so the scan reads both files.
+    // #6405 Part 25a + Wave 4D-4b: the balance gate's two deduction reads moved
+    // into WithdrawReadPort's MongoDB adapter, and WithdrawService's remaining
+    // reserved-status queries moved into WithdrawStorePort's MongoDB adapter.
     const source = [
       read('withdraw/withdraw.service.ts'),
       read('withdraw/withdraw-read.mongo.adapter.ts'),
+      read('withdraw/withdraw-store.mongo.adapter.ts'),
     ].join('\n');
     // The four deduction sites identified in #1351. Each must call the shared
     // helper rather than spell the set out; if a fifth is added it inherits the

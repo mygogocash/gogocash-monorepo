@@ -1,0 +1,558 @@
+import { randomInt } from 'node:crypto';
+
+import type { Pool, PoolClient, QueryResult } from 'pg';
+
+import { DuplicateKeyError } from '../duplicate-key.error';
+import { TransactionPort, type TransactionToken } from '../transaction.port';
+import { assertSchemaName } from './apply-migration';
+import { isRetryableTransactionError, sqlStateOf } from './transaction-retry';
+
+const UNIQUE_VIOLATION = '23505';
+const DEFAULT_MAX_ATTEMPTS = 10;
+const DEFAULT_LOCK_TIMEOUT = '6s';
+const DEFAULT_ROLLBACK_BOUND_MS = 3_000;
+const BACKOFF_INITIAL_MS = 5;
+const BACKOFF_GROWTH = 1.5;
+const BACKOFF_MAX_MS = 500;
+
+const ENDED = 'the Postgres transaction has ended';
+const NOT_OURS = 'not a direct PostgreSQL transaction token';
+
+export type PgIsolationLevel =
+  'READ COMMITTED' | 'REPEATABLE READ' | 'SERIALIZABLE';
+
+export interface CompiledSql {
+  readonly text: string;
+  readonly values: unknown[];
+}
+
+/**
+ * Trusted raw SQL identifier or keyword fragment. Construct only via
+ * {@link pgRaw} or {@link pgTable}; never pass untrusted strings.
+ */
+export class PgRawSql {
+  constructor(readonly sqlText: string) {}
+}
+
+/**
+ * Safe raw SQL helper for static identifiers, table names, or SQL keywords.
+ */
+export function pgRaw(sqlText: string): PgRawSql {
+  return new PgRawSql(sqlText);
+}
+
+/**
+ * Validated table identifier (`"schema"."table"` or `"table"`). Both parts
+ * must match `^[a-z_][a-z0-9_]*$` via {@link assertSchemaName}.
+ */
+export function pgTable(tableName: string, schema?: string): PgRawSql {
+  assertSchemaName(tableName);
+  if (schema !== undefined) {
+    assertSchemaName(schema);
+    return new PgRawSql(`"${schema}"."${tableName}"`);
+  }
+  return new PgRawSql(`"${tableName}"`);
+}
+
+function appendFragment(
+  frag: PgSqlFragment,
+  parts: string[],
+  outValues: unknown[],
+): void {
+  const { strings, values } = frag;
+  for (let i = 0; i < strings.length; i++) {
+    parts.push(strings[i]);
+    if (i < values.length) {
+      const value = values[i];
+      if (value instanceof PgRawSql) {
+        parts.push(value.sqlText);
+      } else if (value instanceof PgSqlFragment) {
+        appendFragment(value, parts, outValues);
+      } else {
+        outValues.push(value);
+        parts.push(`$${outValues.length}`);
+      }
+    }
+  }
+}
+
+/** Parameterized SQL fragment built by {@link pgSql} or {@link pgJoin}. */
+export class PgSqlFragment {
+  constructor(
+    readonly strings: readonly string[],
+    readonly values: readonly unknown[],
+  ) {}
+
+  compile(): CompiledSql {
+    const parts: string[] = [];
+    const values: unknown[] = [];
+    appendFragment(this, parts, values);
+    return { text: parts.join(''), values };
+  }
+}
+
+/**
+ * Tagged template literal for parameterized PostgreSQL queries.
+ * All interpolated values become `$1, $2, ...` parameters unless wrapped in
+ * {@link PgRawSql} or nested {@link PgSqlFragment}.
+ */
+export function pgSql(
+  strings: TemplateStringsArray,
+  ...values: unknown[]
+): PgSqlFragment {
+  return new PgSqlFragment(strings, values);
+}
+
+/** Joins SQL fragments with a static separator. */
+export function pgJoin(
+  fragments: readonly PgSqlFragment[],
+  separator: string,
+): PgSqlFragment {
+  if (fragments.length === 0) {
+    return new PgSqlFragment([''], []);
+  }
+  const strings: string[] = [''];
+  for (let i = 1; i < fragments.length; i++) {
+    strings.push(separator);
+  }
+  strings.push('');
+  return new PgSqlFragment(strings, fragments);
+}
+
+/** Minimal query executor backed directly by a `pg` Pool or PoolClient. */
+export interface PgQueryExecutor {
+  query<T extends Record<string, unknown> = Record<string, unknown>>(
+    stmt: PgSqlFragment,
+  ): Promise<T[]>;
+  queryOne<T extends Record<string, unknown> = Record<string, unknown>>(
+    stmt: PgSqlFragment,
+  ): Promise<T | null>;
+  execute(stmt: PgSqlFragment): Promise<number>;
+}
+
+export interface PgPoolTransactionOptions {
+  readonly lockTimeout?: string;
+  readonly statementTimeoutMs?: number;
+}
+
+/** Query executor that also runs pool-backed transactions with optional local timeouts. */
+export interface PgPoolExecutor extends PgQueryExecutor {
+  runWithStatementTimeout<T>(
+    timeoutValue: string,
+    fn: (tx: PgQueryExecutor) => Promise<T>,
+  ): Promise<T>;
+  runInPoolTransaction<T>(
+    fn: (tx: PgQueryExecutor) => Promise<T>,
+    options?: PgPoolTransactionOptions,
+  ): Promise<T>;
+}
+
+type PgQueryable = Pick<Pool, 'query'> | Pick<PoolClient, 'query'>;
+
+/** Accepted target for single-statement direct `pg` adapters. */
+export type PgConnection = PgQueryExecutor | PgQueryable;
+
+/** Accepted target for direct `pg` adapters needing transaction-local timeouts. */
+export type PgPoolConnection = PgPoolExecutor | Pick<Pool, 'query' | 'connect'>;
+
+const STORE_ERRORS = new WeakSet<object>();
+
+function markStoreError(error: unknown): unknown {
+  if (typeof error === 'object' && error !== null) {
+    STORE_ERRORS.add(error);
+  }
+  return error;
+}
+
+function isStoreError(error: unknown): boolean {
+  if (error instanceof DuplicateKeyError) return true;
+  if (typeof error === 'object' && error !== null && STORE_ERRORS.has(error)) {
+    return true;
+  }
+  return sqlStateOf(error) !== undefined;
+}
+
+/** Wraps a `pg` Pool or PoolClient into a {@link PgQueryExecutor}. */
+export function wrapPgExecutor(target: PgQueryable): PgQueryExecutor {
+  const run = async <T extends Record<string, unknown>>(
+    stmt: PgSqlFragment,
+  ): Promise<QueryResult<T>> => {
+    const { text, values } = stmt.compile();
+    try {
+      return await (
+        target.query as <R extends Record<string, unknown>>(
+          sqlText: string,
+          params: unknown[],
+        ) => Promise<QueryResult<R>>
+      )<T>(text, values);
+    } catch (error) {
+      throw markStoreError(error);
+    }
+  };
+
+  return {
+    async query<T extends Record<string, unknown> = Record<string, unknown>>(
+      stmt: PgSqlFragment,
+    ): Promise<T[]> {
+      const res = await run<T>(stmt);
+      return res.rows;
+    },
+    async queryOne<T extends Record<string, unknown> = Record<string, unknown>>(
+      stmt: PgSqlFragment,
+    ): Promise<T | null> {
+      const res = await run<T>(stmt);
+      return res.rows[0] ?? null;
+    },
+    async execute(stmt: PgSqlFragment): Promise<number> {
+      const res = await run(stmt);
+      return res.rowCount ?? 0;
+    },
+  };
+}
+
+function isPgQueryExecutor(
+  connection: PgConnection,
+): connection is PgQueryExecutor {
+  return (
+    typeof connection === 'object' &&
+    connection !== null &&
+    'queryOne' in connection &&
+    'execute' in connection &&
+    typeof connection.queryOne === 'function' &&
+    typeof connection.execute === 'function'
+  );
+}
+
+function isPgPoolExecutor(
+  connection: PgPoolConnection,
+): connection is PgPoolExecutor {
+  return (
+    typeof connection === 'object' &&
+    connection !== null &&
+    'runWithStatementTimeout' in connection &&
+    typeof connection.runWithStatementTimeout === 'function' &&
+    'runInPoolTransaction' in connection &&
+    typeof connection.runInPoolTransaction === 'function'
+  );
+}
+
+/** Normalizes a `pg` Pool, PoolClient, or executor into a {@link PgQueryExecutor}. */
+export function toPgExecutor(connection: PgConnection): PgQueryExecutor {
+  return isPgQueryExecutor(connection)
+    ? connection
+    : wrapPgExecutor(connection);
+}
+
+async function boundedRollback(
+  client: Pick<PoolClient, 'query'>,
+  rollbackTimeoutMs: number,
+): Promise<Error | undefined> {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    return await Promise.race<Error | undefined>([
+      client.query('ROLLBACK').then(
+        () => undefined,
+        (err: unknown) =>
+          err instanceof Error ? err : new Error('rollback failed'),
+      ),
+      new Promise<Error>((resolve) => {
+        timer = setTimeout(
+          () => resolve(new Error('rollback timeout')),
+          rollbackTimeoutMs,
+        );
+        timer.unref();
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function runPoolTransaction<T>(
+  pool: Pick<Pool, 'connect'>,
+  rollbackTimeoutMs: number,
+  fn: (tx: PgQueryExecutor) => Promise<T>,
+  timeouts: {
+    readonly lockTimeout?: string;
+    readonly statementTimeout?: string;
+  },
+): Promise<T> {
+  const client = await pool.connect();
+  let begun = false;
+  let releaseError: Error | undefined;
+  try {
+    await client.query('BEGIN');
+    begun = true;
+    if (timeouts.lockTimeout !== undefined) {
+      await client.query("SELECT set_config('lock_timeout', $1, true)", [
+        timeouts.lockTimeout,
+      ]);
+    }
+    if (timeouts.statementTimeout !== undefined) {
+      await client.query("SELECT set_config('statement_timeout', $1, true)", [
+        timeouts.statementTimeout,
+      ]);
+    }
+    const result = await fn(wrapPgExecutor(client));
+    await client.query('COMMIT');
+    begun = false;
+    return result;
+  } catch (error) {
+    if (begun) {
+      releaseError = await boundedRollback(client, rollbackTimeoutMs);
+    }
+    throw error;
+  } finally {
+    if (releaseError) {
+      client.release(releaseError);
+    } else {
+      client.release();
+    }
+  }
+}
+
+/** Wraps a `pg` Pool into a {@link PgPoolExecutor} supporting local timeouts and transactions. */
+export function wrapPgPool(
+  pool: Pick<Pool, 'query' | 'connect'>,
+  options: { readonly rollbackTimeoutMs?: number } = {},
+): PgPoolExecutor {
+  const rollbackTimeoutMs =
+    options.rollbackTimeoutMs ?? DEFAULT_ROLLBACK_BOUND_MS;
+  const executor = wrapPgExecutor(pool);
+
+  return {
+    query: executor.query,
+    queryOne: executor.queryOne,
+    execute: executor.execute,
+    runWithStatementTimeout<T>(
+      timeoutValue: string,
+      fn: (tx: PgQueryExecutor) => Promise<T>,
+    ): Promise<T> {
+      return runPoolTransaction(pool, rollbackTimeoutMs, fn, {
+        statementTimeout: timeoutValue,
+      });
+    },
+    runInPoolTransaction<T>(
+      fn: (tx: PgQueryExecutor) => Promise<T>,
+      txOptions?: PgPoolTransactionOptions,
+    ): Promise<T> {
+      return runPoolTransaction(pool, rollbackTimeoutMs, fn, {
+        lockTimeout: txOptions?.lockTimeout,
+        statementTimeout:
+          txOptions?.statementTimeoutMs !== undefined
+            ? String(txOptions.statementTimeoutMs)
+            : undefined,
+      });
+    },
+  };
+}
+
+/** Normalizes a `pg` Pool or {@link PgPoolExecutor} into a {@link PgPoolExecutor}. */
+export function toPgPoolExecutor(connection: PgPoolConnection): PgPoolExecutor {
+  return isPgPoolExecutor(connection) ? connection : wrapPgPool(connection);
+}
+
+/** True when `error` is a PostgreSQL unique constraint violation (`23505`). */
+export function isPgUniqueViolation(error: unknown): boolean {
+  return sqlStateOf(error) === UNIQUE_VIOLATION;
+}
+
+interface LiveDirectTx {
+  readonly executor: PgQueryExecutor;
+  readonly state: { closed: boolean };
+}
+
+const LIVE = new WeakMap<TransactionToken, LiveDirectTx>();
+const POISONED = new WeakMap<TransactionToken, DuplicateKeyError>();
+const CLOSED = new WeakSet<TransactionToken>();
+
+class DirectPgTransactionToken implements TransactionToken {
+  readonly kind = 'transaction-token' as const;
+}
+
+/**
+ * Returns the transaction-bound {@link PgQueryExecutor} for an active
+ * {@link TransactionToken} created by {@link DirectPgTransactionAdapter}.
+ */
+export function pgDirectExecutorOf(tx: TransactionToken): PgQueryExecutor {
+  const poisoned = POISONED.get(tx);
+  if (poisoned) throw poisoned;
+  if (CLOSED.has(tx)) throw new Error(ENDED);
+  const live = LIVE.get(tx);
+  if (!live) throw new Error(NOT_OURS);
+  if (live.state.closed) throw new Error(ENDED);
+  return live.executor;
+}
+
+/**
+ * Marks `tx` as poisoned by a unique violation inside the transaction and
+ * returns the {@link DuplicateKeyError} to throw.
+ */
+export function pgDirectDuplicateIn(
+  tx: TransactionToken,
+  cause: unknown,
+): DuplicateKeyError {
+  const existing = POISONED.get(tx);
+  if (existing) return existing;
+  const err = new DuplicateKeyError(undefined, { cause });
+  POISONED.set(tx, err);
+  return err;
+}
+
+export interface DirectPgTransactionOptions {
+  readonly isolationLevel?: PgIsolationLevel;
+  readonly lockTimeout?: string;
+  readonly statementTimeoutMs?: number;
+  readonly maxAttempts?: number;
+  readonly rollbackTimeoutMs?: number;
+}
+
+function backoffDelayMs(attempt: number): number {
+  const cap = Math.min(
+    BACKOFF_MAX_MS,
+    BACKOFF_INITIAL_MS * Math.pow(BACKOFF_GROWTH, attempt - 1),
+  );
+  return randomInt(1, Math.max(2, Math.floor(cap) + 1));
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/**
+ * Direct-`pg` {@link TransactionPort} implementation without Prisma.
+ *
+ * Opens a transaction on a dedicated `PoolClient` in a single `BEGIN` statement
+ * (preserving `ISOLATION LEVEL` over both pooled and direct endpoints), applies
+ * transaction-local `lock_timeout` (and optional `statement_timeout`), poisons
+ * the token on unique violations, destroys connections whose `ROLLBACK` fails
+ * or times out, and retries `40001`/`40P01` up to `maxAttempts`.
+ */
+export class DirectPgTransactionAdapter extends TransactionPort {
+  private readonly isolationLevel: PgIsolationLevel;
+  private readonly lockTimeout: string;
+  private readonly statementTimeoutMs: number | undefined;
+  private readonly maxAttempts: number;
+  private readonly rollbackTimeoutMs: number;
+
+  constructor(
+    private readonly pool: Pick<Pool, 'connect'>,
+    options: DirectPgTransactionOptions = {},
+  ) {
+    super();
+    this.isolationLevel = options.isolationLevel ?? 'READ COMMITTED';
+    this.lockTimeout = options.lockTimeout ?? DEFAULT_LOCK_TIMEOUT;
+    this.statementTimeoutMs = options.statementTimeoutMs;
+    this.maxAttempts = options.maxAttempts ?? DEFAULT_MAX_ATTEMPTS;
+    this.rollbackTimeoutMs =
+      options.rollbackTimeoutMs ?? DEFAULT_ROLLBACK_BOUND_MS;
+  }
+
+  async run<T>(fn: (tx: TransactionToken) => Promise<T>): Promise<T> {
+    for (let attempt = 1; attempt <= this.maxAttempts; attempt++) {
+      try {
+        return await this.runOnce(fn);
+      } catch (error) {
+        if (attempt < this.maxAttempts && isRetryableTransactionError(error)) {
+          await sleep(backoffDelayMs(attempt));
+          continue;
+        }
+        throw error;
+      }
+    }
+    throw new Error('exhausted transaction retry attempts');
+  }
+
+  private async runOnce<T>(
+    fn: (tx: TransactionToken) => Promise<T>,
+  ): Promise<T> {
+    const client = await this.pool.connect();
+    const state = { closed: false };
+    const token = new DirectPgTransactionToken();
+    const rawExecutor = wrapPgExecutor(client);
+    const guardedExecutor: PgQueryExecutor = {
+      query: async <
+        R extends Record<string, unknown> = Record<string, unknown>,
+      >(
+        stmt: PgSqlFragment,
+      ) => {
+        const p = POISONED.get(token);
+        if (p) throw p;
+        if (state.closed) throw new Error(ENDED);
+        return rawExecutor.query<R>(stmt);
+      },
+      queryOne: async <
+        R extends Record<string, unknown> = Record<string, unknown>,
+      >(
+        stmt: PgSqlFragment,
+      ) => {
+        const p = POISONED.get(token);
+        if (p) throw p;
+        if (state.closed) throw new Error(ENDED);
+        return rawExecutor.queryOne<R>(stmt);
+      },
+      execute: async (stmt: PgSqlFragment) => {
+        const p = POISONED.get(token);
+        if (p) throw p;
+        if (state.closed) throw new Error(ENDED);
+        return rawExecutor.execute(stmt);
+      },
+    };
+
+    LIVE.set(token, { executor: guardedExecutor, state });
+
+    let begun = false;
+    let releaseError: Error | undefined;
+
+    try {
+      const beginSql =
+        this.isolationLevel === 'READ COMMITTED'
+          ? 'BEGIN'
+          : `BEGIN ISOLATION LEVEL ${this.isolationLevel}`;
+      await client.query(beginSql);
+      begun = true;
+
+      await client.query("SELECT set_config('lock_timeout', $1, true)", [
+        this.lockTimeout,
+      ]);
+      if (this.statementTimeoutMs !== undefined) {
+        await client.query("SELECT set_config('statement_timeout', $1, true)", [
+          String(this.statementTimeoutMs),
+        ]);
+      }
+
+      const result = await fn(token);
+      state.closed = true;
+
+      const poisoned = POISONED.get(token);
+      if (poisoned) {
+        throw poisoned;
+      }
+
+      await client.query('COMMIT');
+      begun = false;
+      return result;
+    } catch (error) {
+      state.closed = true;
+      if (begun) {
+        releaseError = await boundedRollback(client, this.rollbackTimeoutMs);
+      }
+      const poisoned = POISONED.get(token);
+      if (poisoned && isStoreError(error)) {
+        throw poisoned;
+      }
+      if (isPgUniqueViolation(error)) {
+        throw new DuplicateKeyError(undefined, { cause: error });
+      }
+      throw error;
+    } finally {
+      CLOSED.add(token);
+      LIVE.delete(token);
+      if (releaseError) {
+        client.release(releaseError);
+      } else {
+        client.release();
+      }
+    }
+  }
+}

@@ -1,36 +1,75 @@
 {
   "file": "quest-task-engine/account-registration.service.ts",
-  "wrappers": [],
+  "wrappers": [
+    {
+      "name": "runInTx",
+      "file": "quest-task-engine/account-registration.service.ts",
+      "reach": "private"
+    }
+  ],
   "sites": [
     {
-      "kind": "opening",
+      "kind": "wrapper",
       "file": "quest-task-engine/account-registration.service.ts",
-      "enclosing": "AccountRegistrationService.registerTaskV2Transaction",
+      "enclosing": "AccountRegistrationService.runInTx",
+      "via": "TransactionPort.run",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "fn"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper",
+      "file": "quest-task-engine/account-registration.service.ts",
+      "enclosing": "AccountRegistrationService.runInTx",
       "via": "withTransaction",
       "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "fn",
+        "mongoTokenFor"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "quest-task-engine/account-registration.service.ts",
+      "enclosing": "AccountRegistrationService.registerTaskV2Transaction",
+      "via": "runInTx",
+      "ordinal": 1,
       "models": [
-        "userModel"
+        "legacyUserModel"
       ],
       "collections": [],
       "sessionPassedTo": [
-        "mongoTokenFor",
+        "this.recordRegistrationTermsAcceptance",
+        "this.registration.createUser",
+        "this.registration.findUserByFirebase",
+        "this.registration.insertAccountOutbox",
+        "this.registration.insertAccountTransition",
         "this.resolveEligibleReferral",
         "this.revisionFence.freezeMatchingInSession"
       ],
       "unresolved": false
     },
     {
-      "kind": "opening",
+      "kind": "wrapper-caller",
       "file": "quest-task-engine/account-registration.service.ts",
       "enclosing": "AccountRegistrationService.registerLegacyCompatible",
-      "via": "withTransaction",
+      "via": "runInTx",
       "ordinal": 1,
       "models": [
-        "userModel"
+        "legacyUserModel"
       ],
       "collections": [],
       "sessionPassedTo": [
-        "mongoTokenFor",
+        "this.recordRegistrationTermsAcceptance",
+        "this.registration.findUserByFirebase",
+        "this.registration.upsertUserByFirebase",
         "this.resolveEligibleReferral"
       ],
       "unresolved": false

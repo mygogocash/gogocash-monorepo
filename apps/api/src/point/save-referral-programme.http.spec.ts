@@ -21,6 +21,9 @@ import { PointService } from './point.service';
 import { QuestMediaQaService } from './quest-media-qa.service';
 import { QuestRevisionService } from './quest-revision.service';
 import { QuestTaskCatalogService } from './quest-task-catalog.service';
+import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
+
+import { MongoReferralProgrammeAdapter } from './referral-programme.mongo.adapter';
 import { ReferralProgrammeService } from './referral-programme.service';
 import { isInsideBonusPeriod } from './referral-bonus-launch';
 import { TasksService } from './tasksService';
@@ -135,8 +138,11 @@ function arrange(stored: Doc | null = null): Arranged {
   };
   current = {
     service: new ReferralProgrammeService(
-      feeRateModel as never,
-      store.model as never,
+      new MongoReferralProgrammeAdapter(
+        feeRateModel as never,
+        store.model as never,
+      ),
+      new MongoTransactionAdapter(store.model.db as never),
       audit as never,
     ),
     store,

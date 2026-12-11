@@ -1,6 +1,11 @@
 import { Injectable, type Provider } from '@nestjs/common';
-import { InjectConnection } from '@nestjs/mongoose';
+import { getConnectionToken, InjectConnection } from '@nestjs/mongoose';
 import { Connection } from 'mongoose';
+import type { Pool } from 'pg';
+
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 
 import { ADMIN_LOGIN_FAILURES_COLLECTION } from './admin-login-lockout';
 import {
@@ -9,6 +14,7 @@ import {
   type AdminLoginStreakInsert,
   type AdminLoginStreakState,
 } from './admin-login-lockout.port';
+import { PostgresAdminLoginLockoutAdapter } from './admin-login-lockout.postgres.adapter';
 
 /** A unique index refused the write (MongoDB's duplicate-key code). */
 function isDuplicateKey(error: unknown): boolean {
@@ -84,5 +90,25 @@ export class MongoAdminLoginLockoutAdapter extends AdminLoginLockoutPort {
 /** The sign-in lockout's port, as `AdminModule` provides it (#6402 Part 16). */
 export const ADMIN_LOGIN_LOCKOUT_PORT_PROVIDER: Provider = {
   provide: AdminLoginLockoutPort,
-  useClass: MongoAdminLoginLockoutAdapter,
+  useFactory: (
+    pool: Pool | null | undefined,
+    connection: Connection | undefined,
+  ): AdminLoginLockoutPort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) {
+        throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      }
+      return new PostgresAdminLoginLockoutAdapter(pool);
+    }
+    if (!connection) {
+      throw new Error(
+        'MongoDB connection is required when DATA_STORE is mongo',
+      );
+    }
+    return new MongoAdminLoginLockoutAdapter(connection);
+  },
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getConnectionToken(), optional: true },
+  ],
 };

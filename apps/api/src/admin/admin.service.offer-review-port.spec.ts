@@ -6,11 +6,10 @@ import {
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
+import { Types } from 'mongoose';
 
 import { CountriesService } from 'src/countries/countries.service';
-import { TopBrandConfig } from 'src/offer/schemas/top-brand-config.schema';
 import { ProgrammeRulesService } from 'src/programme-rules/programme-rules.service';
 
 import { AdminActivityService } from './activity/admin-activity.service';
@@ -26,8 +25,11 @@ import {
   type TermsHistoryOfferRow,
   type XtraShopRow,
 } from './admin-offer-review.port';
+import { MongoAdminTopBrandsAdapter } from './admin-top-brands.mongo.adapter';
+import { AdminTopBrandsPort } from './admin-top-brands.port';
 import { AdminService } from './admin.service';
 import { HQ_ACCESS, type AdminGeoAccess } from './scope/admin-geo-scope';
+import { FakeTopBrandStore } from './testing/fake-admin-top-brands-models';
 
 /**
  * #6402 Part 42: the offer review routes of `AdminService` on
@@ -152,6 +154,19 @@ function stubPort(): Stub {
 }
 
 async function serviceOn(stub: Stub) {
+  const brandStore = FakeTopBrandStore.working();
+  const list = [
+    { offerId: ID, cashback: '' },
+    { offerId: '6442fb000000000000000002', cashback: '' },
+  ];
+  brandStore.insert('configs', [
+    {
+      _id: new Types.ObjectId(),
+      brands: list,
+      brandsDesktop: list,
+      brandsMobile: list,
+    },
+  ]);
   const append = jest.fn(async (input: { action: string }) => {
     stub.log.push(`audit ${input.action}`);
   });
@@ -159,10 +174,12 @@ async function serviceOn(stub: Stub) {
     stub.log.push(`rules ${id}`);
   });
   const topBrands = {
-    updateOne: jest.fn(async () => {
-      stub.log.push('top brands pull');
-      return { acknowledged: true };
-    }),
+    updateOne: jest.fn(
+      (...args: Parameters<typeof brandStore.configModel.updateOne>) => {
+        stub.log.push('top brands pull');
+        return brandStore.configModel.updateOne(...args);
+      },
+    ),
   };
   const moduleRef = await Test.createTestingModule({
     providers: [
@@ -179,14 +196,26 @@ async function serviceOn(stub: Stub) {
           },
         },
       },
-      { provide: getModelToken(TopBrandConfig.name), useValue: topBrands },
+      {
+        provide: AdminTopBrandsPort,
+        useValue: new MongoAdminTopBrandsAdapter(
+          topBrands as never,
+          {} as never,
+          {} as never,
+        ),
+      },
     ],
   })
     // Every other dependency, every model included, is a bare object: a
     // moved call that went to a model instead of the port would throw.
     .useMocker(() => ({}))
     .compile();
-  return { service: moduleRef.get(AdminService), append, topBrands };
+  return {
+    service: moduleRef.get(AdminService),
+    append,
+    topBrands,
+    brandStore,
+  };
 }
 
 const failure = () => new Error('synthetic store failure');
@@ -548,7 +577,7 @@ describe('AdminService offer review on AdminOfferReviewPort (#6402 Part 42)', ()
   describe('rejectOffer', () => {
     it('reads the programme, rejects with the trimmed reason, pulls it from Top brands, records it, and answers the written row', async () => {
       const stub = stubPort();
-      const { service, topBrands } = await serviceOn(stub);
+      const { service, topBrands, brandStore } = await serviceOn(stub);
       const answer = await service.rejectOffer(
         ID,
         'synthetic-admin',
@@ -556,6 +585,10 @@ describe('AdminService offer review on AdminOfferReviewPort (#6402 Part 42)', ()
         HQ_ACCESS,
       );
       expect(answer).toBe(stub.answers.reviewed);
+      const remaining = [{ offerId: '6442fb000000000000000002', cashback: '' }];
+      expect(brandStore.configs[0].brands).toStrictEqual(remaining);
+      expect(brandStore.configs[0].brandsDesktop).toStrictEqual(remaining);
+      expect(brandStore.configs[0].brandsMobile).toStrictEqual(remaining);
       expect(stub.log).toHaveLength(4);
       expect(stub.log[0]).toBe(`offerToReview ${ID}`);
       expect(stub.log[1]).toMatch(

@@ -1,6 +1,7 @@
 import { Injectable, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import type { Model, Types } from 'mongoose';
+import type { Pool } from 'pg';
 
 import {
   type InvolveDuplicateRead,
@@ -8,17 +9,31 @@ import {
   involveDuplicateFilter,
   rowsSplitFromDuplicateOf,
 } from 'src/admin/brand-grouping/involve-duplicate';
-import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
+import {
+  requireObjectIdValue,
+  requirePlainString,
+  sanitizeMongoRecord,
+} from 'src/common/mongo-query';
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import {
+  mongoSessionOf,
+  POSTGRES_POOL_MISSING_MESSAGE,
+} from 'src/data-access/transaction.mongo.adapter';
 import type { TransactionToken } from 'src/data-access/transaction.port';
 
 import { Offer } from '../offer/schemas/offer.schema';
 import {
+  type BrandDefaultCountryRow,
   type BrandRouteKey,
   type BrandRouteModeRow,
   type BrandRouteSettings,
   BrandRoutesPort,
+  type BulkImpactProgramRow,
+  type BulkImportBrandRow,
   type EnabledRouteCountryRow,
   type ImpactLinkRef,
+  type ImpactProgramRatesRef,
   type LiveProgramCountriesRow,
   type NewProgramRow,
   type ProgramClaim,
@@ -27,10 +42,14 @@ import {
   type ProgramMemberRatesRow,
   type ProgramOfBrandRef,
   type ProgramRestore,
+  type ProgramSourceRow,
+  type ProgramTermsRow,
   type StoredBrandRouteRow,
   type LiveBrandRow,
   type StoredProgramRow,
+  type WholeBrandRow,
 } from './brand-routes.port';
+import { PostgresBrandRoutesAdapter } from './brand-routes.postgres.adapter';
 import { BrandRoute } from './schemas/brand-route.schema';
 import { Brand } from './schemas/brand.schema';
 
@@ -68,7 +87,7 @@ function sessionOption(tx: TransactionToken | null) {
 }
 
 /**
- * `BrandRoutesPort` on MongoDB (#6464 Parts 8 to 11). Each method sends the
+ * `BrandRoutesPort` on MongoDB (#6464 Parts 8 to 13). Each method sends the
  * Mongoose call `BrandService` made before the move, and nothing else:
  *
  * - the integration check of `upsertRoute` is `offerModel.findOne({ _id,
@@ -146,6 +165,40 @@ function sessionOption(tx: TransactionToken | null) {
  *   service projected before (`projectIntegrationMutationResponse`), schema
  *   defaults included. The new Impact program is stored through
  *   `createProgram`.
+ *
+ * #6464 Part 12 adds the Impact CSV bulk import's calls, each as
+ * `classifyBulkImpactRows` and `commitBulkImpactAttach` sent it, all
+ * outside any run:
+ *
+ * - the live brands are `brandModel.find({ disabled: false, brand_name:
+ *   { $in: names } }).select('_id brand_name default_country shop_slug
+ *   shop_visible').lean()`;
+ * - their Impact programs are `offerModel.find({ brand_id: { $in: brandIds },
+ *   source: 'impact' }).select('_id brand_id tracking_link
+ *   provider_external_id offer_id fee_mode').lean()`;
+ * - a matched brand's default country is `brandModel.findById(brandId)
+ *   .select('default_country').lean()`;
+ * - the shop slug check is `brandModel.findOne({ shop_slug: slug, _id:
+ *   { $ne: brandId } }).select('_id').lean()`, answered as a boolean;
+ * - the commission write is `offerModel.findOneAndUpdate({ _id, brand_id,
+ *   source: 'impact', fee_mode? }, { $set }, { returnDocument: 'before',
+ *   runValidators: true }).lean()`, where `fee_mode` is `{ $ne: 'manual' }`
+ *   for the pinned write and `'manual'` for its partner-only retry.
+ *
+ * #6464 Part 13 adds the integration save's calls, each as
+ * `updateIntegration` sent it, all outside any run:
+ *
+ * - the brand is `brandModel.findById(brandId).lean()`, read whole;
+ * - the program's source (read for an AccessTrade link only) is
+ *   `offerModel.findOne({ _id, brand_id }).select('source').lean()`;
+ * - the program's terms before the save are `offerModel.findOne({ _id,
+ *   brand_id }).select('source offer_id max_cap commission_store currency
+ *   cap_currency upsize_max_cap').lean()`, so each value stays as stored;
+ * - the save is `offerModel.findOneAndUpdate({ _id, brand_id }, { $set },
+ *   { returnDocument: 'after', runValidators: true })`, awaited without
+ *   `.exec()`, hydrated (not lean) and answered as its `toObject()`, which
+ *   is what `projectIntegrationMutationResponse` and the member-rate flag
+ *   turned the document into before the move.
  *
  * `session` is in the options (or `.session()` is chained) only when a
  * token is given, as the service spread `...(session ? { session } : {})`
@@ -323,7 +376,15 @@ export class MongoBrandRoutesAdapter extends BrandRoutesPort {
     source: Offer['source'],
     tx: TransactionToken | null,
   ): Promise<StoredProgramRow | null> {
-    let candidateQuery = this.offerModel.findOne({ _id: programId, source });
+    const safeProgramId = requireObjectIdValue(programId, 'program id');
+    const safeSource =
+      source === null || source === undefined
+        ? source
+        : requirePlainString(source, 'source');
+    let candidateQuery = this.offerModel.findOne({
+      _id: safeProgramId,
+      source: safeSource as Offer['source'],
+    });
     if (tx) candidateQuery = candidateQuery.session(mongoSessionOf(tx));
     return (await candidateQuery.lean()) as StoredProgramRow | null;
   }
@@ -333,20 +394,27 @@ export class MongoBrandRoutesAdapter extends BrandRoutesPort {
     set: Record<string, unknown>,
     tx: TransactionToken | null,
   ): Promise<StoredProgramRow | null> {
+    const safeProgramId = requireObjectIdValue(claim.programId, 'program id');
+    const safeBrandId = requireObjectIdValue(claim.brandId, 'brand id');
+    const safeSource =
+      claim.source === null || claim.source === undefined
+        ? claim.source
+        : requirePlainString(claim.source, 'source');
+    const safeSet = sanitizeMongoRecord(set, 'claim update');
     const updated = await this.offerModel.findOneAndUpdate(
       {
-        _id: claim.programId,
-        source: claim.source,
+        _id: safeProgramId,
+        source: safeSource as Offer['source'],
         sync_mode: { $ne: 'manual' },
         partner_availability: { $ne: 'unavailable' },
         $or: [
           { brand_id: { $exists: false } },
           { brand_id: null },
-          { brand_id: claim.brandId },
+          { brand_id: safeBrandId },
         ],
         ...(claim.onlyWithoutCashbackAnswer ? { cashback_allowed: null } : {}),
       },
-      { $set: set },
+      { $set: safeSet },
       {
         returnDocument: 'after',
         runValidators: true,
@@ -464,10 +532,146 @@ export class MongoBrandRoutesAdapter extends BrandRoutesPort {
     const existing = await existingQuery;
     return existing ? plainRow<StoredProgramRow>(existing) : null;
   }
+
+  async listLiveBrandsNamed(
+    names: readonly string[],
+  ): Promise<BulkImportBrandRow[]> {
+    return (await this.brandModel
+      .find({
+        disabled: false,
+        brand_name: { $in: [...names] },
+      })
+      .select('_id brand_name default_country shop_slug shop_visible')
+      .lean()) as BulkImportBrandRow[];
+  }
+
+  async listImpactProgramsOfBrands(
+    brandIds: readonly Types.ObjectId[],
+  ): Promise<BulkImpactProgramRow[]> {
+    return (await this.offerModel
+      .find({
+        brand_id: { $in: [...brandIds] },
+        source: 'impact',
+      })
+      .select(
+        '_id brand_id tracking_link provider_external_id offer_id fee_mode',
+      )
+      .lean()) as BulkImpactProgramRow[];
+  }
+
+  async findBrandDefaultCountry(
+    brandId: Types.ObjectId,
+  ): Promise<BrandDefaultCountryRow | null> {
+    return (await this.brandModel
+      .findById(brandId)
+      .select('default_country')
+      .lean()) as BrandDefaultCountryRow | null;
+  }
+
+  async isShopSlugHeldByAnother(
+    slug: string,
+    brandId: Types.ObjectId,
+  ): Promise<boolean> {
+    const holder = await this.brandModel
+      .findOne({ shop_slug: slug, _id: { $ne: brandId } })
+      .select('_id')
+      .lean();
+    return Boolean(holder);
+  }
+
+  async setImpactProgramRates(
+    ref: ImpactProgramRatesRef,
+    set: Record<string, unknown>,
+  ): Promise<StoredProgramRow | null> {
+    const filter = {
+      _id: ref.programId,
+      brand_id: ref.brandId,
+      source: 'impact' as const,
+    };
+    return (await this.offerModel
+      .findOneAndUpdate(
+        ref.feeMode === 'not-manual'
+          ? { ...filter, fee_mode: { $ne: 'manual' } }
+          : ref.feeMode === 'manual'
+            ? { ...filter, fee_mode: 'manual' }
+            : filter,
+        { $set: set },
+        { returnDocument: 'before', runValidators: true },
+      )
+      .lean()) as StoredProgramRow | null;
+  }
+
+  async findWholeBrand(brandId: Types.ObjectId): Promise<WholeBrandRow | null> {
+    return (await this.brandModel
+      .findById(brandId)
+      .lean()) as WholeBrandRow | null;
+  }
+
+  async findProgramSource(
+    brandId: Types.ObjectId,
+    programId: Types.ObjectId,
+  ): Promise<ProgramSourceRow | null> {
+    return (await this.offerModel
+      .findOne({ _id: programId, brand_id: brandId })
+      .select('source')
+      .lean()) as ProgramSourceRow | null;
+  }
+
+  async findProgramTerms(
+    brandId: Types.ObjectId,
+    programId: Types.ObjectId,
+  ): Promise<ProgramTermsRow | null> {
+    return (await this.offerModel
+      .findOne({ _id: programId, brand_id: brandId })
+      .select(
+        'source offer_id max_cap commission_store currency cap_currency upsize_max_cap',
+      )
+      .lean()) as ProgramTermsRow | null;
+  }
+
+  async setProgramOfBrand(
+    brandId: Types.ObjectId,
+    programId: Types.ObjectId,
+    set: Record<string, unknown>,
+  ): Promise<StoredProgramRow | null> {
+    const updated = await this.offerModel.findOneAndUpdate(
+      { _id: programId, brand_id: brandId },
+      { $set: set },
+      { returnDocument: 'after', runValidators: true },
+    );
+    return updated ? plainRow<StoredProgramRow>(updated) : null;
+  }
 }
 
-/** The brand routes port, on MongoDB, for BrandModule's providers. */
+/**
+ * The brand routes port, switching on `DATA_STORE` (`mongo` default,
+ * `postgres` fail-closed when `POSTGRES_POOL` is missing).
+ */
 export const BRAND_ROUTES_PORT_PROVIDER: Provider = {
   provide: BrandRoutesPort,
-  useClass: MongoBrandRoutesAdapter,
+  useFactory: (
+    pool?: Pool | null,
+    brandRouteModel?: Model<BrandRoute>,
+    brandModel?: Model<Brand>,
+    offerModel?: Model<Offer>,
+  ): BrandRoutesPort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) {
+        throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      }
+      return new PostgresBrandRoutesAdapter(pool);
+    }
+    if (!brandRouteModel || !brandModel || !offerModel) {
+      throw new Error(
+        'BrandRoutesPort requires BrandRoute, Brand, and Offer models on MongoDB.',
+      );
+    }
+    return new MongoBrandRoutesAdapter(brandRouteModel, brandModel, offerModel);
+  },
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(BrandRoute.name), optional: true },
+    { token: getModelToken(Brand.name), optional: true },
+    { token: getModelToken(Offer.name), optional: true },
+  ],
 };

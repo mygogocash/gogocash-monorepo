@@ -53,13 +53,21 @@ describe('Missing-order claims wiring (#6463 Part 12)', () => {
       .sort((a, b) => a.index - b.index)
       .map((dep) => dep.param);
 
-  it('lists the Mongo adapter as the claims port provider in OfferModule', () => {
+  it('lists the claims port factory provider in OfferModule', () => {
     expect(metadata(MODULE_METADATA.PROVIDERS)).toContain(
       MISSING_ORDER_CLAIM_PORT_PROVIDER,
     );
     expect(MISSING_ORDER_CLAIM_PORT_PROVIDER).toEqual({
       provide: MissingOrderClaimPort,
-      useClass: MongoMissingOrderClaimAdapter,
+      useFactory: expect.any(Function),
+      inject: [
+        { token: expect.anything(), optional: true },
+        { token: expect.anything(), optional: true },
+        { token: expect.anything(), optional: true },
+        { token: expect.anything(), optional: true },
+        { token: expect.anything(), optional: true },
+        { token: expect.anything(), optional: true },
+      ],
     });
   });
 

@@ -185,7 +185,7 @@ describe('market-variant legal authoring (#1907)', () => {
       })),
     };
     const service = new LegalDocumentService(
-      { appendRequired: jest.fn().mockResolvedValue(undefined) } as never,
+      { appendRequiredInTx: jest.fn().mockResolvedValue(undefined) } as never,
       undefined as never,
       port as never,
       runTransactions() as never,
@@ -709,7 +709,7 @@ describe('admin legal documents name their country (#4370)', () => {
       archived_by: actor.id,
     };
     const service = new LegalDocumentService(
-      { appendRequired: jest.fn().mockResolvedValue(undefined) } as never,
+      { appendRequiredInTx: jest.fn().mockResolvedValue(undefined) } as never,
       undefined as never,
       { archiveDocument: jest.fn(async () => archived) } as never,
       runTransactions() as never,

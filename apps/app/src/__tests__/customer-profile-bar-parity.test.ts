@@ -42,7 +42,9 @@ describe("Expo ProfileBar pixel parity", () => {
     // The 180deg fade is svg-painted now (native parity); same colours, same order.
     expect(profileBar).toContain('["0", "rgba(255, 255, 255, 0.96)"]');
     expect(profileBar).toContain('["1", "rgba(247, 250, 244, 0.92)"]');
-    expect(profileBar).toContain('direction="toBottom" stops={SOFT_PANEL_STOPS}');
+    expect(profileBar).toContain(
+      'direction="toBottom" stops={SOFT_PANEL_STOPS}',
+    );
   });
 
   it("profile bar > given a member > then shows the compact gold mark, never the GOGOPASS pill", () => {
@@ -158,10 +160,12 @@ describe("Expo profile dropdown menu navigation", () => {
   it("menu rows > given an external item > then open in a new tab (web parity: target=_blank)", () => {
     // The web renders external rows as <a target="_blank" rel="noopener noreferrer">.
     // expo-router <Link asChild> drops target/rel onto a custom child, so external rows
-    // open out via window.open(_blank) / Linking instead.
-    expect(menu).toContain("openExternalUrl");
-    expect(menu).toContain('"_blank"');
-    expect(menu).toContain('"noopener,noreferrer"');
+    // open out via the shared openExternalUrl helper.
+    const externalUrlHelper = readSource("src/components/openExternalUrl.ts");
+    expect(menu).toContain('from "@mobile/components/openExternalUrl"');
+    expect(menu).toContain("openExternalUrl(href)");
+    expect(externalUrlHelper).toContain('"_blank"');
+    expect(externalUrlHelper).toContain('"noopener,noreferrer"');
   });
 
   it("menu > given the list + hero + logout > then reuses the shared web-parity sources", () => {

@@ -11,10 +11,8 @@
  * question 2, option A).
  *
  * The member: a row whose `user_id` is the member's id as an ObjectId, or is
- * exactly the id's text as the caller gives it. That text is compared as
- * given, case included: an id given in capitals does not reach a row whose
- * text id is in lower case (the summary pins today's lower count, #6829).
- * `memberId` is 24 hex characters, in either case.
+ * the canonical lower-case text of that id (#6829). `memberId` is 24 hex
+ * characters, in either case.
  *
  * A group is one currency: a row with no currency, or a null one, is in
  * `THB`. `_id` is the currency, `count` the rows, and the total the sum of

@@ -32,6 +32,42 @@ describe("mockCouponRedemptions (#4237)", () => {
     ]);
   });
 
+  function post(referenceId: string, occurredAt: string) {
+    return tryMockCouponRedemptionsRequest({
+      method: "POST",
+      path: ["offer", "coupons", "cp1", "redemptions"],
+      searchParams: new URLSearchParams(),
+      body: { referenceId, occurredAt },
+    });
+  }
+
+  it("answers a repeated reference as the API does: recorded false, nothing added", () => {
+    expect(post("ORD-1001", "2026-07-22T05:00:00.000Z")).toEqual({
+      status: 201,
+      body: { recorded: true },
+    });
+    expect(post("ORD-1001", "2026-07-22T09:00:00.000Z")).toEqual({
+      status: 201,
+      body: { recorded: false },
+    });
+    expect(
+      listMockCouponRedemptions("cp1").map((row) => [
+        row.referenceId,
+        row.usedAt,
+      ]),
+    ).toEqual([["ORD-1001", "2026-07-22T05:00:00.000Z"]]);
+  });
+
+  it("lists newest first, as the API does, the later recorded first on a tie", () => {
+    post("ORD-1", "2026-07-22T05:00:00.000Z");
+    post("ORD-2", "2026-07-22T07:00:00.000Z");
+    post("ORD-3", "2026-07-22T06:00:00.000Z");
+    post("ORD-4", "2026-07-22T07:00:00.000Z");
+    expect(
+      listMockCouponRedemptions("cp1").map((row) => row.referenceId),
+    ).toEqual(["ORD-4", "ORD-2", "ORD-3", "ORD-1"]);
+  });
+
   it("ignores unrelated routes", () => {
     expect(
       tryMockCouponRedemptionsRequest({

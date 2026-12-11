@@ -8,13 +8,13 @@
     "note": "a competing insert (test) lands while the partner call is open; the identity index exists"
   },
   "output": {
-    "ok": false,
-    "name": "MongoServerError",
-    "message": "(driver message left out)",
-    "code": 11000
+    "ok": true,
+    "value": {
+      "deeplink": "https://go.example.test/rival"
+    }
   },
   "effects": {
-    "tapAppends": 0,
+    "tapAppends": 1,
     "logs": [],
     "partnerCalls": [
       {
@@ -104,6 +104,45 @@
           },
           "__v": 0
         }
+      },
+      {
+        "op": "find",
+        "collection": "deeplinks",
+        "filter": {
+          "source": "accesstrade",
+          "user_id": {
+            "$oid": "64b000000000000000000001"
+          },
+          "offer_id": 6001,
+          "merchant_id": 6001,
+          "destination_hash": "f87fd09398ed17b7d64c18c8b45d67047b9fe4358cdf05249b2351342fddb89d"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "update",
+        "collection": "deeplinks",
+        "filter": {
+          "_id": {
+            "$oid": "65d000000000000000000008"
+          }
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T05:49:00.000Z"
+            }
+          },
+          "$push": {
+            "click_date": {
+              "$date": "2026-11-15T05:49:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false
       }
     ],
     "offerRows": [],
@@ -117,9 +156,11 @@
         "destination_hash": "f87fd09398ed17b7d64c18c8b45d67047b9fe4358cdf05249b2351342fddb89d",
         "deeplink": "https://go.example.test/rival",
         "click_date": [
-          "2026-11-10T05:00:00.000Z"
+          "2026-11-10T05:00:00.000Z",
+          "2026-11-15T05:49:00.000Z"
         ],
-        "destination_url": "https://shop.example.test/item?a=1"
+        "destination_url": "https://shop.example.test/item?a=1",
+        "updatedAt": "2026-11-15T05:49:00.000Z"
       }
     ]
   }

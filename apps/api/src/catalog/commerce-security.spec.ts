@@ -5,6 +5,7 @@ import { validateAdminOrderStatusTransition } from './commerce-order-status';
 import { escapeRegexLiteral } from '../common/escape-regex';
 import { CommerceService } from './commerce.service';
 import { MongoCommerceCartAdapter } from './commerce-cart.mongo.adapter';
+import { MongoCommerceOrdersAdapter } from './commerce-orders.mongo.adapter';
 import { MongoCatalogProductsAdapter } from './catalog-products.mongo.adapter';
 
 const TEST_USER_A = '507f1f77bcf86cd799439011';
@@ -129,17 +130,23 @@ describe('CommerceService.createCheckoutSession security', () => {
     };
 
     const service = new CommerceService(
-      cartModel,
-      productModel,
-      orderModel,
-      reservationModel,
-      paymentAttemptModel,
       paymentProvider as never,
       new MongoCommerceCartAdapter(cartModel as never),
       new MongoCatalogProductsAdapter(productModel as never),
+      new MongoCommerceOrdersAdapter(
+        orderModel,
+        reservationModel,
+        paymentAttemptModel,
+      ),
     );
 
-    return { service, paymentAttemptModel, orderModel, paymentProvider };
+    return {
+      service,
+      paymentAttemptModel,
+      orderModel,
+      productModel,
+      paymentProvider,
+    };
   }
 
   beforeEach(() => {
@@ -205,6 +212,67 @@ describe('CommerceService.createCheckoutSession security', () => {
 
     delete process.env.CUSTOMER_APP_URL;
   });
+
+  it('cancels the created order when inventory reservation fails so subsequent checkout can proceed (#7317)', async () => {
+    const { service, orderModel, productModel } = makeService();
+    let pendingOrders = 0;
+    const orderId = '507f1f77bcf86cd799439099';
+
+    orderModel.countDocuments.mockImplementation(async () => pendingOrders);
+    orderModel.create.mockImplementation(async () => {
+      pendingOrders += 1;
+      return {
+        _id: orderId,
+        order_number: 'GGC-1-ABC',
+        total_amount: 100,
+        currency: 'THB',
+      };
+    });
+    orderModel.findByIdAndUpdate.mockImplementation(() => {
+      pendingOrders = 0;
+      return Object.assign(Promise.resolve({}), {
+        exec: jest.fn().mockResolvedValue({}),
+      });
+    });
+
+    productModel.updateOne.mockReturnValue({
+      exec: jest.fn().mockResolvedValue({ modifiedCount: 0 }),
+    });
+
+    await expect(
+      service.createCheckoutSession(TEST_USER_A, {}, 'stock-fail-key'),
+    ).rejects.toBeInstanceOf(BadRequestException);
+
+    expect(orderModel.findByIdAndUpdate).toHaveBeenCalledWith(
+      orderId,
+      expect.objectContaining({
+        $set: { status: 'cancelled', payment_status: 'failed' },
+      }),
+    );
+    expect(paymentProvider.createCheckoutSession).not.toHaveBeenCalled();
+
+    productModel.updateOne.mockReturnValue({
+      exec: jest.fn().mockResolvedValue({ modifiedCount: 1 }),
+    });
+    paymentProvider.createCheckoutSession.mockResolvedValue({
+      provider: 'stripe',
+      providerSessionId: 'cs_retry_1',
+      checkoutUrl: 'https://checkout.stripe.test/retry',
+    });
+
+    const retry = await service.createCheckoutSession(
+      TEST_USER_A,
+      {},
+      'stock-retry-key',
+    );
+    expect(retry).toEqual({
+      order_id: '507f1f77bcf86cd799439099',
+      order_number: 'GGC-1-ABC',
+      checkout_url: 'https://checkout.stripe.test/retry',
+      provider: 'stripe',
+      reused: false,
+    });
+  });
 });
 
 describe('CommerceService.updateOrderStatus security', () => {
@@ -224,14 +292,14 @@ describe('CommerceService.updateOrderStatus security', () => {
     };
 
     const service = new CommerceService(
-      {} as never,
-      {} as never,
-      orderModel as never,
-      {} as never,
-      {} as never,
       { createCheckoutSession: jest.fn(), parseWebhook: jest.fn() } as never,
       new MongoCommerceCartAdapter({} as never),
       new MongoCatalogProductsAdapter({} as never),
+      new MongoCommerceOrdersAdapter(
+        orderModel as never,
+        {} as never,
+        {} as never,
+      ),
     );
 
     await expect(

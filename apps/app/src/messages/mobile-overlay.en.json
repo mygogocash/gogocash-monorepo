@@ -2285,5 +2285,9 @@
   "authSocialLoginHeldFacebook": "This Facebook account is already used by a GoGoCash account. Sign in with your original method, then link Facebook from Profile.",
   "authSocialLoginHeldOther": "This sign-in is already used by a GoGoCash account. Sign in with your original method.",
   "mobilePdpaExportEmailUnconfirmed": "We could not confirm your export email was sent. Check your inbox and spam folder; you can ask again in 24 hours.",
-  "maintenanceWritesPausedNotice": "GoGoCash is moving to a faster system. You can still browse. Saving changes and signing in are paused for a short time. Please try again soon."
+  "maintenanceWritesPausedNotice": "GoGoCash is moving to a faster system. You can still browse. Saving changes and signing in are paused for a short time. Please try again soon.",
+  "stepUpOpeningLine": "Opening LINE",
+  "stepUpLineOpenExternalBrowser": "Open GoGoCash in Safari or Chrome to confirm with LINE.",
+  "stepUpLineGateExpired": "This confirmation expired. Start again.",
+  "stepUpLineGateConfirmed": "Confirmed with LINE. Add your number now."
 }

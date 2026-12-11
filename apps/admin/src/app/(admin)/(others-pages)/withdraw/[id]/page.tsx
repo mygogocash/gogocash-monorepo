@@ -3,7 +3,7 @@ import WithdrawDetail from "@/components/withdraw/WithdrawDetail";
 import WithdrawDetailPageHeader from "@/components/withdraw/WithdrawDetailPageHeader";
 import { mockUsers, mockWithdraws } from "@/app/api/mock/data";
 import { isAdminDesignMixOn } from "@/config/adminDesignMix";
-import MemberRoute from "@/redesign/member/MemberRoute";
+import MemberRoute from "@/redesign/member/MemberRouteLazy";
 
 /** Pre-render withdraw detail paths for static export (Firebase Hosting). */
 export function generateStaticParams() {
@@ -45,7 +45,8 @@ export default async function WithdrawDetailPage({
   params: Promise<{ id: string }>;
 }) {
   await params;
-  // Redesign Page 3 (#3510), behind NEXT_PUBLIC_ADMIN_DESIGN_MIX=member.
+  // Redesign Page 3 (#3510), behind NEXT_PUBLIC_ADMIN_DESIGN_MIX=member. It is
+  // loaded on demand, so the classic page's first load does not carry it (#8970).
   if (isAdminDesignMixOn("member")) {
     return (
       <Suspense fallback={null}>

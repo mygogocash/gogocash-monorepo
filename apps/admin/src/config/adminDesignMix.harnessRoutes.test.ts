@@ -15,7 +15,7 @@ import { ADMIN_DESIGN_MIX_PIECES } from "./adminDesignMix";
 /**
  * The width harness (#5705 S8, `npm run test:e2e:width`) runs outside CI, so
  * this pins its route list to the app in CI: a page that starts to call
- * `isAdminDesignMixOn` without a harness entry, an entry whose page stopped
+ * `isAdminDesignMixOn` or `isAdminDesignMixNamed` without a harness entry, an entry whose page stopped
  * switching, a URL that opens another route than the one it names, a member
  * section or a side panel no URL opens.
  */
@@ -23,7 +23,7 @@ const SRC = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const APP_ROOT = join(SRC, "app");
 const REDESIGN_ROOT = join(SRC, "redesign");
 /** One design-mix call, also as prettier wraps it (`(\n  "piece",\n)`). */
-const PIECE_CALL = /isAdminDesignMixOn\(\s*"([a-z-]+)"\s*,?\s*\)/g;
+const PIECE_CALL = /isAdminDesignMix(?:On|Named)\(\s*"([a-z-]+)"\s*,?\s*\)/g;
 
 type Pinned = { route: string; pieces: readonly string[] };
 
@@ -161,6 +161,15 @@ describe("width harness routes", () => {
         'if (isAdminDesignMixOn("member")) {}\nif (\n  isAdminDesignMixOn(\n    "cash-flow",\n  )\n) {}',
       ),
     ).toEqual(["member", "cash-flow"]);
+  });
+
+  it("reads a piece a route turns on only by name, as Edit quest does", () => {
+    expect(
+      piecesIn('if (\n  isAdminDesignMixNamed(\n    "edit-quest",\n  )\n) {}'),
+    ).toEqual(["edit-quest"]);
+    expect(switchedRoutes().get("/quest/[questId]/edit")).toEqual(
+      new Set(["edit-quest"]),
+    );
   });
 
   it("names a switched piece no entry visits, and a listed piece that no longer switches", () => {
@@ -366,7 +375,10 @@ describe("width harness routes", () => {
 const S12_MONEY_FOLDERS = [
   "withdraw",
   "held",
+  "unclaimed",
   "missing",
+  "shop-orders-watch",
+  "test-orders",
   "untagged",
   "created-conversions",
   "conversions",
@@ -416,7 +428,7 @@ function stackedTableCounts(
 describe("S12 Money queues opt into stacked cards", () => {
   const found = stackedTableCounts(S12_MONEY_FOLDERS);
 
-  it("finds every table of the sixteen pages (the scan itself works)", () => {
+  it("finds every table of the seventeen pages (the scan itself works)", () => {
     expect(found.map((f) => f.file).sort()).toEqual(
       [
         "bulk-attach/BulkAttachPage.tsx",
@@ -433,8 +445,11 @@ describe("S12 Money queues opt into stacked cards", () => {
         "refresh/RefreshByIds.tsx",
         "refresh/RefreshPreview.tsx",
         "rewards/GivenRewards.tsx",
+        "shop-orders-watch/ShopOrdersWatchPage.tsx",
         "stuck-links/StuckLinksPage.tsx",
+        "test-orders/TestOrdersPage.tsx",
         "transactions/TransactionsPage.tsx",
+        "unclaimed/UnclaimedPage.tsx",
         "untagged/UntaggedOrdersPage.tsx",
         "withdraw/WithdrawPage.tsx",
       ].sort(),
