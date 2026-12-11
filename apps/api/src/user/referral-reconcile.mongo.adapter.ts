@@ -24,11 +24,14 @@ import {
   type QuestOutboxDocument,
 } from 'src/quest-task-engine/schemas/quest-outbox.schema';
 
+import { storedObjectId } from './merged-account';
+import type { InviterRow } from './referral-chain';
 import { NO_INVITER_YET } from './referral-claim-settle';
 import {
   type ReferralMemberStep,
   recordReferralMemberStep,
 } from './referral-member-step';
+import { NO_MERGE_POINTER } from './referral-reconcile';
 import {
   type ReconcileFriendState,
   type ReconcileUserCandidate,
@@ -101,8 +104,15 @@ export class MongoReferralReconcileAdapter extends ReferralReconcilePort {
     limit: number,
   ): Promise<ReconcileUserCandidate[]> {
     if (!this.userModel || candidateIds.length === 0) return [];
+    // A closed (merged) member is left out before the limit (#9000), whatever
+    // its pointer holds (`NO_MERGE_POINTER`). The repair never writes to one,
+    // so it would hold the same place every night.
     const rows = (await this.userModel
-      .find({ _id: { $in: candidateIds }, $or: NO_INVITER_YET })
+      .find({
+        _id: { $in: candidateIds },
+        $or: NO_INVITER_YET,
+        ...NO_MERGE_POINTER,
+      })
       .limit(limit)
       .lean()
       .exec()) as unknown as Array<Record<string, unknown>>;
@@ -119,6 +129,10 @@ export class MongoReferralReconcileAdapter extends ReferralReconcilePort {
               : row.referred_by === null
                 ? null
                 : undefined,
+          // As stored, so the repair's own check still sees one (#9000).
+          ...(row.merged_into_user_id === undefined
+            ? {}
+            : { merged_into_user_id: row.merged_into_user_id }),
         },
       ];
     });
@@ -159,14 +173,14 @@ export class MongoReferralReconcileAdapter extends ReferralReconcilePort {
     }
   }
 
-  async readReferredBy(userId: string): Promise<string | null> {
-    if (!this.userModel) return null;
-    const doc = (await this.userModel
-      .findById(userId)
-      .select('_id referred_by')
+  async readInviterLink(userId: string): Promise<InviterRow | null> {
+    const id = storedObjectId(userId);
+    if (!this.userModel || !id) return null;
+    return (await this.userModel
+      .findById(id)
+      .select('_id referred_by merged_into_user_id')
       .lean()
-      .exec()) as { referred_by?: unknown } | null;
-    return typeof doc?.referred_by === 'string' ? doc.referred_by : null;
+      .exec()) as InviterRow | null;
   }
 
   async setInviterIfUnset(
@@ -177,6 +191,18 @@ export class MongoReferralReconcileAdapter extends ReferralReconcilePort {
     const result = await this.userModel.updateOne(
       { _id: friendId, $or: NO_INVITER_YET },
       { $set: { referred_by: inviterId } },
+    );
+    return (result?.modifiedCount ?? 0) > 0;
+  }
+
+  async clearInviterIfStill(
+    friendId: Types.ObjectId,
+    inviterId: string,
+  ): Promise<boolean> {
+    if (!this.userModel) return false;
+    const result = await this.userModel.updateOne(
+      { _id: friendId, referred_by: inviterId },
+      { $unset: { referred_by: '' } },
     );
     return (result?.modifiedCount ?? 0) > 0;
   }

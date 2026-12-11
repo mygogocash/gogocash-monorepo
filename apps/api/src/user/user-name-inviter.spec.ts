@@ -234,4 +234,108 @@ describe('UserService naming an inviter', () => {
       expect(userModel.findById).toHaveBeenCalledTimes(1);
     });
   });
+
+  /*
+   * #9000 (CodeRabbit, #9003): the inviter's own inviter was merged away, and
+   * its merge pointer names no account. The chain has not been shown
+   * loop-free, like a chain too long to walk, so the answer is the same
+   * refusal instead of a server error, and the log names nobody by their
+   * whole id (P-L3, #5862).
+   */
+  describe('a merge link the walk cannot follow', () => {
+    /** Read from now on as merged into something that is no account. */
+    let middleBroken: boolean;
+    /** Every read of anybody but the friend fails from now on. */
+    let readsFail: boolean;
+
+    const failing = {
+      exec: () => Promise.reject(new Error('connection reset')),
+      lean: () => failing,
+      select: () => failing,
+    };
+
+    const warnings = () =>
+      (
+        service as unknown as { logger: { warn: jest.Mock } }
+      ).logger.warn.mock.calls.map(([line]) => String(line));
+
+    const expectShortRefsOnly = () => {
+      const broken = warnings().filter((line) => line.includes('malformed'));
+      expect(broken).toHaveLength(1);
+      expect(broken[0]).toContain(`userRef=${MIDDLE_HEX.slice(-6)}`);
+      for (const id of [FRIEND_HEX, INVITER_HEX, MIDDLE_HEX]) {
+        expect(broken[0]).not.toContain(id);
+      }
+    };
+
+    const takenBack = () =>
+      expect(userModel.updateOne).toHaveBeenLastCalledWith(
+        { _id: FRIEND, referred_by: INVITER_HEX },
+        { $unset: { referred_by: '' } },
+      );
+
+    beforeEach(() => {
+      middleBroken = false;
+      readsFail = false;
+      referredBy[INVITER_HEX] = MIDDLE_HEX;
+      const ordinary = userModel.findById.getMockImplementation()!;
+      userModel.findById.mockImplementation((id: unknown) => {
+        const hex = String(id);
+        if (hex === FRIEND_HEX) return ordinary(id);
+        if (readsFail) return failing;
+        if (middleBroken && hex === MIDDLE_HEX) {
+          return chain({ _id: hex, merged_into_user_id: 'not-an-account' });
+        }
+        return ordinary(id);
+      });
+    });
+
+    it('given it is broken before the write > then it refuses as a loop and writes nothing', async () => {
+      middleBroken = true;
+
+      await expect(
+        service.nameMyInviter({ code: INVITER_CODE, userId: FRIEND_HEX }),
+      ).resolves.toEqual({ named: false, reason: 'referral_cycle' });
+      expect(userModel.updateOne).not.toHaveBeenCalled();
+      // The attempt is still evidence, like every other refusal.
+      expect(entryCreate).toHaveBeenCalledTimes(1);
+      expectShortRefsOnly();
+    });
+
+    it('given it breaks beside the write > then the write is taken back and it refuses as a loop', async () => {
+      userModel.updateOne.mockImplementationOnce(() => {
+        middleBroken = true;
+        return Promise.resolve({ modifiedCount: 1 });
+      });
+
+      await expect(
+        service.nameMyInviter({ code: INVITER_CODE, userId: FRIEND_HEX }),
+      ).resolves.toEqual({ named: false, reason: 'referral_cycle' });
+      expect(userModel.updateOne).toHaveBeenCalledTimes(2);
+      takenBack();
+      expectShortRefsOnly();
+    });
+
+    /* Only the broken link is answered. A failed read is still an error. */
+    it('given any other read failure before the write > then it still fails', async () => {
+      readsFail = true;
+
+      await expect(
+        service.nameMyInviter({ code: INVITER_CODE, userId: FRIEND_HEX }),
+      ).rejects.toThrow('connection reset');
+      expect(userModel.updateOne).not.toHaveBeenCalled();
+    });
+
+    it('given any other read failure beside the write > then the write is taken back and it still fails', async () => {
+      userModel.updateOne.mockImplementationOnce(() => {
+        readsFail = true;
+        return Promise.resolve({ modifiedCount: 1 });
+      });
+
+      await expect(
+        service.nameMyInviter({ code: INVITER_CODE, userId: FRIEND_HEX }),
+      ).rejects.toThrow('connection reset');
+      takenBack();
+    });
+  });
 });
