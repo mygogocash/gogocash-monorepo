@@ -165,7 +165,7 @@ New shared component (suggested path
 | compact | yes | no | no |
 | medium + dual-pane surface | optional hide when detail focused; default keep until expanded | no (unless profile hub) | no |
 | medium profile hubs | yes or compact top bar | **early rail** optional phase | no |
-| expanded | no | yes on profile paths | yes |
+| expanded | no | yes on profile paths | website only; the native app shows a navigation rail instead (D2) |
 
 Reconcile the home **1024 vs 1200** split in home layout helpers when touching
 chrome so medium foldables do not get desktop header with tablet home tokens.
@@ -291,7 +291,7 @@ concern, at most about 400 changed lines, and opens as a Draft PR.
 | D2 | At 1024 dp and wider the native app shows a navigation rail, not the website's desktop header. The website keeps its header. |
 | D3 | The rail starts at 600 dp wide and 480 dp tall, the Android window size class lines. |
 | D4 | The shops dual pane is for tablet and foldable widths only, not the desktop website. |
-| D5 | New layouts sit behind a PostHog UI flag (`useUiFlag`) that defaults to off. UI flags stay out of money paths; `analytics-flag-money-path-ban.test.ts` enforces that. |
+| D5 | New layouts sit behind a PostHog UI flag (`useUiFlag`) that defaults to off. UI flags stay out of money paths. `analytics-flag-money-path-ban.test.ts` checks the API's `withdraw`, `point`, `involve` and `involve-xtra` folders, the app's `withdraw` folder and the five money screens it names; a flag in a money module outside that list is not caught. |
 | D6 | `androidx.window` moves from 1.2.0 to 1.5.1 in the slice 2.2 native build. |
 | D7 | The half-open tabletop posture shows one pane. |
 | D8 | The iOS portrait lock is tested in Xcode's Device Hub simulator before anything changes. |
@@ -307,7 +307,7 @@ concern, at most about 400 changed lines, and opens as a Draft PR.
 | 1.2 | Folded into 3.4: the `DualPaneLayout` collapse path has no production caller yet, the GoGoTrack merchant pane keeps no state, and the shops dual pane is off | none |
 | 1.3 | `AccountPageShell` keeps the page body mounted when the profile rail appears or goes (#9012) | OTA |
 | 1.4 | The same fix for the screens that still swap layouts at 1024, after a triage of which ones lose state. Money screens get a full review | OTA, two PRs |
-| 1.5 | Hinge geometry, first part: one pane whenever a separating hinge runs horizontally (the tabletop posture, D7), the fold bounds converted from window pixels to dp in JS, and a failed first fold read handled. The list edge at the hinge in book posture moves to 3.5 and an honest minimum height to 3.1 | OTA |
+| 1.5 | Hinge geometry, first part: one pane in the half-open tabletop posture (D7); no hinge gutter for a horizontal hinge, which runs across both panes rather than between them; the fold bounds converted from window pixels to dp in JS; and a failed first fold read handled (#9019). The list edge at the hinge in book posture moves to 3.5 and an honest minimum height to 3.1 | OTA |
 | 1.6 | Thai and Vietnamese for the dual pane's empty line and the GoGoTrack cashback line (#9014) | OTA |
 | 2.1 | Fold module: re-subscription after the activity restarts, and `occlusionType`. The module keeps sending `FoldingFeature.bounds` in window pixels; the JS converts them to dp (1.5) | native build |
 | 2.2 | `androidx.window` 1.2.0 to 1.5.1 (D6) | native build |
