@@ -5757,14 +5757,11 @@ export class WithdrawService {
           );
         }
 
-        await this.assertWithinBalance(id, amountNet, currency, lockedFx);
-
-        const balance = await this.checkWithdraw(id, HQ_ACCESS, lockedFx);
-        const availableBalance =
-          currency === 'THB'
-            ? Number(balance.netAmountTHB || 0)
-            : Number(balance.netAmount || 0);
+        let balance: Awaited<ReturnType<WithdrawService['checkWithdraw']>>;
         if (options.accountClosure) {
+          // Check full closure balance before the upper-bound refusal so both
+          // upward and downward pre-lock shifts trigger a clean single re-plan.
+          balance = await this.checkWithdraw(id, HQ_ACCESS, lockedFx);
           const fullClosureAmount = closurePayoutAmountThb(
             balance.netAmountTHB,
           );
@@ -5776,7 +5773,15 @@ export class WithdrawService {
                 'Available balance changed before the account-closure payout could be filed.',
             });
           }
+          await this.assertWithinBalance(id, amountNet, currency, lockedFx);
+        } else {
+          await this.assertWithinBalance(id, amountNet, currency, lockedFx);
+          balance = await this.checkWithdraw(id, HQ_ACCESS, lockedFx);
         }
+        const availableBalance =
+          currency === 'THB'
+            ? Number(balance.netAmountTHB || 0)
+            : Number(balance.netAmount || 0);
 
         let couponDoc: WithdrawFeeCouponDocument | null = null;
         let userRedemptionCount = 0;

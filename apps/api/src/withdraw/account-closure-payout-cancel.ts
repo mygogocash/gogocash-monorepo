@@ -141,12 +141,21 @@ function compareClosurePayoutsNewestFirst(
 }
 
 /**
+ * Strict string check for closure-payout cancellation: non-string stored
+ * values (e.g. `['pending']`) must fail closed (`left`) instead of entering
+ * automatic rejection while shared merge/wallet checks keep them reserved.
+ */
+export function isStrictUnsentClosureStatus(value: unknown): boolean {
+  return typeof value === 'string' && isUnsentReservedWithdrawStatus(value);
+}
+
+/**
  * #3113 Call 4: selects which closure payout a deletion cancel inspects when
  * a member may have prior released attempts alongside a re-filed attempt:
  * 1. An unsent reserved payout (`pending` | `awaiting_payout_details`) first,
  *    so cancelling a re-filed deletion always takes back the active payout;
  * 2. Otherwise any non-released payout (`approved` | `paid` | `completed` |
- *    unknown), answered as `left`;
+ *    unknown/malformed), answered as `left`;
  * 3. Otherwise the newest released payout (`rejected` | `returned`), answered
  *    as `already_released`.
  */
@@ -159,7 +168,7 @@ export function selectClosurePayoutForCancel(
     compareClosurePayoutsNewestFirst(a, b, baseKey),
   );
   return (
-    sorted.find((row) => isUnsentReservedWithdrawStatus(row.status)) ??
+    sorted.find((row) => isStrictUnsentClosureStatus(row.status)) ??
     sorted.find((row) => !isReleasedWithdrawStatus(row.status)) ??
     sorted[0]
   );
@@ -242,7 +251,7 @@ async function rejectInTransaction(
   if (isReleasedWithdrawStatus(payout.status)) {
     return { kind: 'already_released', status };
   }
-  if (!isUnsentReservedWithdrawStatus(payout.status)) {
+  if (!isStrictUnsentClosureStatus(payout.status)) {
     return { kind: 'left', status };
   }
 

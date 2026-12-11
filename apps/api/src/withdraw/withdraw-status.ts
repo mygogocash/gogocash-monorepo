@@ -174,8 +174,6 @@ function isAwaitingPayoutDetailsStatus(value: unknown): boolean {
  * does not make reserved cash vanish from both available and pending.
  */
 export function isUnsentReservedWithdrawStatus(value: unknown): boolean {
-  // Require a string so malformed arrays/objects like `['pending']` fail closed.
-  if (typeof value !== 'string') return false;
   return isPendingWithdrawStatus(value) || isAwaitingPayoutDetailsStatus(value);
 }
 

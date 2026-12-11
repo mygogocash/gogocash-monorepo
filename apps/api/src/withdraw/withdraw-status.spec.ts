@@ -152,25 +152,19 @@ describe('withdraw status vocabularies', () => {
     );
   });
 
-  it('isUnsentReservedWithdrawStatus > given pending or awaiting-details strings > then true; settled, released, or non-string false', () => {
+  it('isUnsentReservedWithdrawStatus > given pending or awaiting-details strings > then true (also keeps non-string reserved rows fail-closed for shared merge/wallet consumers)', () => {
     expect(isUnsentReservedWithdrawStatus('pending')).toBe(true);
     expect(isUnsentReservedWithdrawStatus(' Pending ')).toBe(true);
     expect(isUnsentReservedWithdrawStatus(AWAITING_PAYOUT_DETAILS)).toBe(true);
     expect(isUnsentReservedWithdrawStatus(' AWAITING_PAYOUT_DETAILS ')).toBe(
       true,
     );
+    // Shared consumers (member-merge, wallet pending totals) stay fail-closed.
+    expect(isUnsentReservedWithdrawStatus(['pending'])).toBe(true);
     expect(isUnsentReservedWithdrawStatus('approved')).toBe(false);
     expect(isUnsentReservedWithdrawStatus('rejected')).toBe(false);
     // A returned transfer is back in Available, not "pending withdrawal".
     expect(isUnsentReservedWithdrawStatus(WITHDRAW_RETURNED)).toBe(false);
-    // Non-string values fail closed rather than coercing via String().
-    expect(isUnsentReservedWithdrawStatus(['pending'])).toBe(false);
-    expect(isUnsentReservedWithdrawStatus(['awaiting_payout_details'])).toBe(
-      false,
-    );
-    expect(isUnsentReservedWithdrawStatus({ toString: () => 'pending' })).toBe(
-      false,
-    );
   });
 
   it('reservedWithdrawStatusMongoMatch > given a Mongo predicate > then it is exact values so the index still seeks', () => {

@@ -14,6 +14,7 @@ import {
   ACCOUNT_CLOSURE_PAYOUT_CANCEL_ACTOR_ID,
   ACCOUNT_CLOSURE_PAYOUT_CANCELLED_REASON,
   findClosurePayoutsOfCancelledDeletions,
+  isStrictUnsentClosureStatus,
   rejectPendingAccountClosurePayout,
   selectClosurePayoutForCancel,
 } from './account-closure-payout-cancel';
@@ -592,6 +593,18 @@ describe('rejectPendingAccountClosurePayout (#5862 R-L6)', () => {
           },
         ])?._id,
       ).toEqual(id1);
+      // isStrictUnsentClosureStatus accepts string unsent statuses and rejects non-strings
+      expect(isStrictUnsentClosureStatus(' Pending ')).toBe(true);
+      expect(isStrictUnsentClosureStatus(' AWAITING_PAYOUT_DETAILS ')).toBe(
+        true,
+      );
+      expect(isStrictUnsentClosureStatus(['pending'])).toBe(false);
+      expect(isStrictUnsentClosureStatus(['awaiting_payout_details'])).toBe(
+        false,
+      );
+      expect(isStrictUnsentClosureStatus({ toString: () => 'pending' })).toBe(
+        false,
+      );
     });
   });
 });

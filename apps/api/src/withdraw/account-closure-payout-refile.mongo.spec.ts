@@ -655,6 +655,67 @@ describeLocalMongo(
         withdraw_fee_final: 0,
         account_closure_payout: true,
       });
+
+      // Decreasing-balance counterpart: 500 THB planned drops to 200 THB via concurrent withdrawal before lock.
+      const droppedMemberId = await seedPayableMember(500);
+      await withdrawModel.collection.insertOne({
+        _id: new Types.ObjectId(),
+        user_id: droppedMemberId,
+        idempotency_key: ACCOUNT_CLOSURE_PAYOUT_IDEMPOTENCY_KEY,
+        status: 'rejected',
+        method: 'bank_transfer',
+        currency: 'THB',
+        amount_net: 500,
+        amount_total: 500,
+      });
+      const realCheckDropped =
+        withdrawService.checkWithdraw.bind(withdrawService);
+      let injectedDebit = false;
+      const dropSpy = jest
+        .spyOn(withdrawService, 'checkWithdraw')
+        .mockImplementation(async (id, access, fx) => {
+          const answer = await realCheckDropped(id, access, fx);
+          if (!injectedDebit) {
+            injectedDebit = true;
+            await withdrawModel.collection.insertOne({
+              _id: new Types.ObjectId(),
+              user_id: droppedMemberId,
+              idempotency_key: 'ordinary-debit-race',
+              status: 'pending',
+              method: 'bank_transfer',
+              currency: 'THB',
+              amount_net: 300,
+              amount_total: 300,
+            });
+          }
+          return answer;
+        });
+
+      try {
+        const outcome = await closureService.fileForDeletion(
+          droppedMemberId.toHexString(),
+        );
+        expect(outcome).toMatchObject({
+          kind: 'filed',
+          amount: 200,
+          currency: 'THB',
+          replayed: false,
+        });
+      } finally {
+        dropSpy.mockRestore();
+      }
+      const droppedRows = await withdrawModel.collection
+        .find({
+          user_id: droppedMemberId,
+          idempotency_key: `${ACCOUNT_CLOSURE_PAYOUT_IDEMPOTENCY_KEY}:2`,
+        })
+        .toArray();
+      expect(droppedRows).toHaveLength(1);
+      expect(droppedRows[0]).toMatchObject({
+        amount_net: 200,
+        withdraw_fee_final: 0,
+        account_closure_payout: true,
+      });
     });
   },
 );

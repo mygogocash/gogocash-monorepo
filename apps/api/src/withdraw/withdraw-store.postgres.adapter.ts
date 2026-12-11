@@ -93,6 +93,7 @@ import {
 import {
   ACCOUNT_CLOSURE_PAYOUT_CANCEL_ACTOR_ID,
   ACCOUNT_CLOSURE_PAYOUT_CANCELLED_REASON,
+  isStrictUnsentClosureStatus,
   selectClosurePayoutForCancel,
   type AccountClosurePayoutCancelOutcome,
   type AccountClosurePayoutCancelSource,
@@ -130,7 +131,6 @@ import {
   canonicalWithdrawStatus,
   isReleasedWithdrawStatus,
   isReservedWithdrawStatus,
-  isUnsentReservedWithdrawStatus,
   WITHDRAW_RELEASED_STATUSES,
   WITHDRAW_RESERVED_STATUSES,
   WITHDRAW_RETURNED,
@@ -861,7 +861,7 @@ export class PostgresWithdrawStoreAdapter extends WithdrawStorePort {
         if (source === 'daily_sweep') assertWithdrawalsEnabledForJob();
         return;
       }
-      if (!isUnsentReservedWithdrawStatus(payout.status)) {
+      if (!isStrictUnsentClosureStatus(payout.status)) {
         outcome = { kind: 'left', status };
         if (source === 'daily_sweep') assertWithdrawalsEnabledForJob();
         return;

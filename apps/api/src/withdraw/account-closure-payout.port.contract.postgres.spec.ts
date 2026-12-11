@@ -225,26 +225,34 @@ async function seedWithdraws(
           ? 'objectid'
           : 'text';
 
+    const hasRawStatus = 'status' in w && typeof w.status !== 'string';
+    // NULL marks a plain string status, as the app's own writes store it.
+    const statusKind = hasRawStatus ? 'raw' : null;
+    const statusRaw = hasRawStatus ? JSON.stringify(w.status) : null;
+    const statusText = typeof w.status === 'string' ? w.status : '';
+
     await pool.query(
       `INSERT INTO "${schema}".withdraws (
-         id, user_id, user_id_kind, idempotency_key, status,
+         id, user_id, user_id_kind, idempotency_key, status, status_kind, status_raw,
          rejection_reason, coupon_id, parent_withdraw_id, parent_withdraw_id_kind,
          mycashback_voided_at, amount_net, amount_total, percent_fee,
          withdraw_fee_final, method, conversion_id, currency,
          account_name, account_number, bank_name,
          created_at, updated_at, stored_absent_keys, stored_null_keys, extra
        ) VALUES (
-         $1, $2, $3, $4, $5, $6, $7, $8, $9, $10::timestamptz,
-         $11::numeric, $12::numeric, $13::numeric, $14::numeric, $15,
-         $16::bigint[], $17, $18, $19, $20,
-         $21::timestamptz, $22::timestamptz, $23::text[], $24::text[], $25::jsonb
+         $1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9, $10, $11, $12::timestamptz,
+         $13::numeric, $14::numeric, $15::numeric, $16::numeric, $17,
+         $18::bigint[], $19, $20, $21, $22,
+         $23::timestamptz, $24::timestamptz, $25::text[], $26::text[], $27::jsonb
        )`,
       [
         toHex(w._id),
         toHex(w.user_id),
         userIdKind,
         w.idempotency_key ?? null,
-        w.status ?? 'pending',
+        hasRawStatus ? statusText : (w.status ?? 'pending'),
+        statusKind,
+        statusRaw,
         w.rejection_reason ?? null,
         couponId,
         toHex(w.parent_withdraw_id),
