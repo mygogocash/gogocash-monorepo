@@ -236,14 +236,15 @@ function arrangeReject() {
     return q;
   };
   const withdrawModel = {
-    findOne: jest.fn(() => chain(() => ({ ...payout }))),
     findOneAndUpdate: jest.fn((_filter: Doc, update: { $set: Doc }) =>
       chain(() => {
         Object.assign(payout, update.$set);
         return { ...payout };
       }),
     ),
-    find: jest.fn(() => chain(() => [])),
+    find: jest.fn((filter: Doc) =>
+      chain(() => ('parent_withdraw_id' in filter ? [] : [{ ...payout }])),
+    ),
     updateMany: jest.fn(() => chain(() => ({ matchedCount: 0 }))),
   };
   const userModel = {

@@ -1,6 +1,7 @@
 import { ConflictException } from '@nestjs/common';
 import { Types } from 'mongoose';
 
+import { mongoFilterMatches } from 'src/test-support/mongo-filter-match';
 import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
 import {
   WriteFenceLostError,
@@ -14,6 +15,7 @@ import {
   ACCOUNT_CLOSURE_PAYOUT_CANCELLED_REASON,
   findClosurePayoutsOfCancelledDeletions,
   rejectPendingAccountClosurePayout,
+  selectClosurePayoutForCancel,
 } from './account-closure-payout-cancel';
 
 /**
@@ -29,17 +31,9 @@ const MEMBER = '64b0000000000000000a5862';
 const PAYOUT = new Types.ObjectId('64b0000000000000000b5862');
 const COMPANION = new Types.ObjectId('64b0000000000000000c5862');
 
-const same = (a: unknown, b: unknown) =>
-  a instanceof Types.ObjectId || b instanceof Types.ObjectId
-    ? String(a) === String(b)
-    : a === b;
-
 /** Mongo semantics for the operators the cancel sends (null matches missing). */
 function matches(doc: Doc, filter: Doc): boolean {
-  return Object.entries(filter).every(([key, condition]) => {
-    if (condition === null) return doc[key] === undefined || doc[key] === null;
-    return same(doc[key], condition);
-  });
+  return mongoFilterMatches(doc, filter);
 }
 
 /** The member row the reject locks; by default the deletion was cancelled. */
@@ -413,6 +407,121 @@ describe('rejectPendingAccountClosurePayout (#5862 R-L6)', () => {
     expect(w.adminActivity.appendRequiredInTx).not.toHaveBeenCalled();
     expect(w.endSession).toHaveBeenCalledTimes(1);
   });
+
+  // #3113 Call 4: cancelling a re-filed closure payout (account-closure:v1:2)
+  // when attempt 1 (account-closure:v1) was rejected or returned.
+  describe('re-filed closure payout cancel (#3113 Call 4)', () => {
+    const ATTEMPT_2 = new Types.ObjectId('64b0000000000000000d5862');
+
+    it.each(['rejected', 'returned'])(
+      'given attempt 1 is %s and attempt 2 is pending > rejects attempt 2 and leaves attempt 1 untouched',
+      async (priorStatus) => {
+        const w = world([
+          closurePayout(priorStatus),
+          closurePayout('pending', {
+            _id: ATTEMPT_2,
+            idempotency_key: 'account-closure:v1:2',
+          }),
+        ]);
+
+        await expect(w.cancel()).resolves.toEqual({
+          kind: 'rejected',
+          withdrawId: String(ATTEMPT_2),
+          companions: 0,
+        });
+
+        expect(w.withdrawModel.rows[0].status).toBe(priorStatus);
+        expect(w.withdrawModel.rows[1]).toMatchObject({
+          status: 'rejected',
+          rejection_reason: ACCOUNT_CLOSURE_PAYOUT_CANCELLED_REASON,
+        });
+      },
+    );
+
+    it.each(['approved', 'paid'])(
+      'given attempt 1 is rejected and attempt 2 is %s > leaves attempt 2 alone and writes nothing',
+      async (status) => {
+        const w = world([
+          closurePayout('rejected'),
+          closurePayout(status, {
+            _id: ATTEMPT_2,
+            idempotency_key: 'account-closure:v1:2',
+          }),
+        ]);
+
+        await expect(w.cancel()).resolves.toEqual({ kind: 'left', status });
+        expect(w.withdrawModel.findOneAndUpdate).not.toHaveBeenCalled();
+        expect(w.adminActivity.appendRequiredInTx).not.toHaveBeenCalled();
+      },
+    );
+
+    it('given attempt 1 is rejected and attempt 2 is returned > answers already_released for the newest attempt and writes nothing', async () => {
+      const w = world([
+        closurePayout('rejected'),
+        closurePayout('returned', {
+          _id: ATTEMPT_2,
+          idempotency_key: 'account-closure:v1:2',
+        }),
+      ]);
+
+      await expect(w.cancel()).resolves.toEqual({
+        kind: 'already_released',
+        status: 'returned',
+      });
+      expect(w.withdrawModel.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(w.adminActivity.appendRequiredInTx).not.toHaveBeenCalled();
+    });
+
+    it('selectClosurePayoutForCancel prioritizes unsent > non-released > newest released', () => {
+      const id1 = new Types.ObjectId('64b000000000000000000001');
+      const id2 = new Types.ObjectId('64b000000000000000000002');
+      const id3 = new Types.ObjectId('64b000000000000000000003');
+      expect(selectClosurePayoutForCancel([])).toBeNull();
+      expect(
+        selectClosurePayoutForCancel([
+          {
+            _id: id1,
+            idempotency_key: 'account-closure:v1',
+            status: 'rejected',
+          },
+          {
+            _id: id2,
+            idempotency_key: 'account-closure:v1:2',
+            status: 'awaiting_payout_details',
+          },
+        ])?._id,
+      ).toEqual(id2);
+      expect(
+        selectClosurePayoutForCancel([
+          {
+            _id: id1,
+            idempotency_key: 'account-closure:v1',
+            status: 'returned',
+          },
+          { _id: id2, idempotency_key: 'account-closure:v1:2', status: 'paid' },
+        ])?._id,
+      ).toEqual(id2);
+      expect(
+        selectClosurePayoutForCancel([
+          {
+            _id: id1,
+            idempotency_key: 'account-closure:v1',
+            status: 'rejected',
+          },
+          {
+            _id: id3,
+            idempotency_key: 'account-closure:v1:3',
+            status: 'returned',
+          },
+          {
+            _id: id2,
+            idempotency_key: 'account-closure:v1:2',
+            status: 'rejected',
+          },
+        ])?._id,
+      ).toEqual(id3);
+    });
+  });
 });
 
 /**
@@ -460,7 +569,15 @@ describe('findClosurePayoutsOfCancelledDeletions (#5862 L-6)', () => {
     ).resolves.toEqual([b.toHexString()]);
 
     expect(f.withdrawModel.distinct).toHaveBeenCalledWith('user_id', {
-      idempotency_key: ACCOUNT_CLOSURE_PAYOUT_IDEMPOTENCY_KEY,
+      $or: [
+        { idempotency_key: ACCOUNT_CLOSURE_PAYOUT_IDEMPOTENCY_KEY },
+        {
+          idempotency_key: {
+            $gte: `${ACCOUNT_CLOSURE_PAYOUT_IDEMPOTENCY_KEY}:`,
+            $lt: `${ACCOUNT_CLOSURE_PAYOUT_IDEMPOTENCY_KEY};`,
+          },
+        },
+      ],
       status: { $in: ['pending', 'awaiting_payout_details'] },
     });
     expect(f.userModel.find).toHaveBeenCalledWith(

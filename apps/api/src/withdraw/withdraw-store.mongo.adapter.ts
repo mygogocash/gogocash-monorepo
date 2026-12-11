@@ -94,6 +94,10 @@ import { UserMyCashback } from 'src/user/schemas/user-my-cashback.schema';
 import { User } from 'src/user/schemas/user.schema';
 
 import {
+  MAX_ACCOUNT_CLOSURE_PAYOUT_ATTEMPTS,
+  closurePayoutKeyMongoMatch,
+} from './account-closure-payout';
+import {
   rejectPendingAccountClosurePayout,
   type AccountClosurePayoutCancelOutcome,
   type AccountClosurePayoutCancelSource,
@@ -153,6 +157,7 @@ import { payoutCorrectionSatisfiedBy } from './payout-detail-correction';
 import { withdrawSlaPauseFields } from './withdraw-sla-clock';
 import {
   AWAITING_PAYOUT_DETAILS,
+  isReleasedWithdrawStatus,
   reservedWithdrawStatusMongoMatch,
   settledWithdrawStatusMongoMatch,
   WITHDRAW_RELEASED_STATUSES,
@@ -425,6 +430,49 @@ export class MongoWithdrawStoreAdapter extends WithdrawStorePort {
       { session: tx as ClientSession },
     )) as { deletion_requested_at?: unknown } | null;
     return member?.deletion_requested_at instanceof Date;
+  }
+
+  async hasBlockingAccountClosurePayout(
+    userId: string,
+    baseKey: string,
+    tx: unknown,
+  ): Promise<boolean> {
+    const ownerId = new Types.ObjectId(userId);
+    const query = this.withdrawModel.find(
+      {
+        user_id: ownerId,
+        ...closurePayoutKeyMongoMatch(baseKey),
+      },
+      { _id: 1, status: 1 },
+    );
+    if (tx) query.session(tx as ClientSession);
+    const rows = (await query.lean()) as Array<{
+      _id?: unknown;
+      status?: unknown;
+    }>;
+    if (
+      rows.length >= MAX_ACCOUNT_CLOSURE_PAYOUT_ATTEMPTS ||
+      rows.some((row) => !isReleasedWithdrawStatus(row.status))
+    ) {
+      return true;
+    }
+    const parentIds = rows
+      .map((row) => row._id)
+      .filter((id): id is Types.ObjectId => id instanceof Types.ObjectId);
+    if (parentIds.length === 0) return false;
+    const companionQuery = this.withdrawModel.find(
+      {
+        user_id: ownerId,
+        parent_withdraw_id: { $in: parentIds },
+        mycashback_voided_at: null,
+      },
+      { _id: 1, status: 1 },
+    );
+    if (tx) companionQuery.session(tx as ClientSession);
+    const liveCompanions = (await companionQuery.lean()) as Array<{
+      status?: unknown;
+    }>;
+    return liveCompanions.some((row) => !isReleasedWithdrawStatus(row.status));
   }
 
   rejectAccountClosurePayoutOnCancel(

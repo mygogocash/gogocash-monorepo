@@ -1,6 +1,6 @@
 import { Injectable, type Provider } from '@nestjs/common';
 import { getModelToken, InjectModel } from '@nestjs/mongoose';
-import type { Model, Types } from 'mongoose';
+import { type Model, Types } from 'mongoose';
 import type { Pool } from 'pg';
 import { User } from 'src/user/schemas/user.schema';
 
@@ -12,7 +12,10 @@ import {
   POSTGRES_POOL_MISSING_MESSAGE,
 } from 'src/data-access/transaction.mongo.adapter';
 import type { TransactionToken } from 'src/data-access/transaction.port';
+import { closurePayoutKeyMongoMatch } from './account-closure-payout';
+import { isReleasedWithdrawStatus } from './withdraw-status';
 import {
+  type AccountClosureFiledPayout,
   type AccountClosureMember,
   type AccountClosurePayoutHalf,
   AccountClosurePayoutPort,
@@ -49,16 +52,42 @@ export class MongoAccountClosurePayoutAdapter extends AccountClosurePayoutPort {
       .lean()) as AccountClosureMember | null;
   }
 
-  async filedClosurePayout(
+  async filedClosurePayouts(
     ownerId: Types.ObjectId,
     idempotencyKey: string,
-  ): Promise<{ _id: unknown } | null> {
-    return (await this.withdrawModel
-      .findOne(
-        { user_id: ownerId, idempotency_key: idempotencyKey },
-        { _id: 1 },
+  ): Promise<AccountClosureFiledPayout[]> {
+    const parents = (await this.withdrawModel
+      .find(
+        { user_id: ownerId, ...closurePayoutKeyMongoMatch(idempotencyKey) },
+        { _id: 1, idempotency_key: 1, status: 1 },
       )
-      .lean()) as { _id: unknown } | null;
+      .lean()) as AccountClosureFiledPayout[];
+    if (
+      parents.length === 0 ||
+      parents.some((row) => !isReleasedWithdrawStatus(row.status))
+    ) {
+      return parents;
+    }
+    const parentIds = parents
+      .map((row) => row._id)
+      .filter((id): id is Types.ObjectId => id instanceof Types.ObjectId);
+    if (parentIds.length === 0) return parents;
+    const liveCompanions = (await this.withdrawModel
+      .find(
+        {
+          user_id: ownerId,
+          parent_withdraw_id: { $in: parentIds },
+          mycashback_voided_at: null,
+        },
+        { _id: 1, status: 1 },
+      )
+      .lean()) as Array<{ _id: unknown; status?: unknown }>;
+    const blockingCompanions = liveCompanions.filter(
+      (row) => !isReleasedWithdrawStatus(row.status),
+    );
+    return blockingCompanions.length > 0
+      ? [...parents, ...blockingCompanions]
+      : parents;
   }
 
   async savedMethods(
@@ -81,7 +110,7 @@ export class MongoAccountClosurePayoutAdapter extends AccountClosurePayoutPort {
   ): Promise<unknown[]> {
     return (await this.withdrawModel
       .distinct('user_id', {
-        idempotency_key: idempotencyKey,
+        ...closurePayoutKeyMongoMatch(idempotencyKey),
         status: { $in: [...statuses] },
       })
       .exec()) as unknown[];
@@ -107,19 +136,19 @@ export class MongoAccountClosurePayoutAdapter extends AccountClosurePayoutPort {
     await currentWriteFence()?.assertInSession(mongoSessionOf(tx));
   }
 
-  async closurePayoutInTransaction(
+  async closurePayoutsInTransaction(
     tx: TransactionToken,
     ownerId: Types.ObjectId,
     idempotencyKey: string,
-  ): Promise<AccountClosurePayoutUnderReject | null> {
+  ): Promise<AccountClosurePayoutUnderReject[]> {
     return (await this.withdrawModel
-      .findOne(
-        { user_id: ownerId, idempotency_key: idempotencyKey },
-        { _id: 1, status: 1, coupon_id: 1 },
+      .find(
+        { user_id: ownerId, ...closurePayoutKeyMongoMatch(idempotencyKey) },
+        { _id: 1, idempotency_key: 1, status: 1, coupon_id: 1 },
       )
       .session(mongoSessionOf(tx))
       .lean()
-      .exec()) as AccountClosurePayoutUnderReject | null;
+      .exec()) as AccountClosurePayoutUnderReject[];
   }
 
   async lockMemberWithNoDeletion(

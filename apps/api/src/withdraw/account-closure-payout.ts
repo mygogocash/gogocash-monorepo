@@ -5,11 +5,13 @@ import {
 } from '@nestjs/common';
 import { cutMoneyToMinor } from '@gogocash/contracts';
 
+import { DuplicateKeyError } from 'src/data-access/duplicate-key.error';
 import { WithdrawBlockedError } from './withdraw-analytics';
 import {
   WITHDRAW_COMMAND_REPLAY_MISMATCH_CODE,
   WITHDRAW_COMMAND_REPLAY_SETTLED_CODE,
 } from './withdraw-command-replay';
+import { isReleasedWithdrawStatus } from './withdraw-status';
 
 /**
  * #3113 decision 17 (founder, 30 Oct 2026, "B, with A's screen first"): when a
@@ -18,12 +20,17 @@ import {
  * no fee. Terms v2.1 section 13: on closure, Confirmed Cashback above the
  * withdrawal threshold is paid to the member's withdrawal method.
  *
- * One per account, ever: the payout uses one fixed idempotency key, and the
- * unique index `uniq_withdraw_user_idempotency_key` (user_id, idempotency_key)
- * makes a second row impossible. A repeated request, a double tap or a new
- * request after a cancelled deletion files nothing new. A member cannot take
- * the key with a request of their own: `assertMemberIdempotencyKeyAllowed`
- * refuses every member key under `account-closure:` (#3113 slice 2).
+ * #3113 Call 4 (founder decision, 11 Dec 2026, Option A): a failed or returned
+ * closure payout (`rejected` or `returned`, `WITHDRAW_RELEASED_STATUSES`) may
+ * be filed again at a later deletion request using the next deterministic
+ * attempt key (`account-closure:v1:2`, `account-closure:v1:3`, ...). Any
+ * active or settled closure payout (`pending`, `awaiting_payout_details`,
+ * `approved`, `paid`, `completed`, or any unknown stored status) blocks
+ * filing (`already_filed`). The unique index
+ * `uniq_withdraw_user_idempotency_key` (user_id, idempotency_key) plus the
+ * per-member `withdraw_lock_seq` lock inside `createBankTransfer` prevent
+ * concurrent double-filing. A member cannot take any key under
+ * `account-closure:` (`assertMemberIdempotencyKeyAllowed`, #3113 slice 2).
  *
  * Switch: opt-in, off by default. Only the literal `1` or `true` in
  * `ACCOUNT_CLOSURE_PAYOUT_ENABLED` files anything. Read on every call.
@@ -37,6 +44,151 @@ export const ACCOUNT_CLOSURE_PAYOUT_IDEMPOTENCY_KEY = 'account-closure:v1';
  * to the `not_pending_deletion` skip.
  */
 export const ACCOUNT_CLOSURE_NOT_PENDING = 'ACCOUNT_CLOSURE_NOT_PENDING';
+
+/**
+ * #3113 Call 4: the closure write's refusal when the member already has a
+ * non-released account-closure payout under the per-member lock. Thrown only
+ * with the closure option, which no route sets, so it never reaches a client;
+ * it maps to the `already_filed` skip.
+ */
+export const ACCOUNT_CLOSURE_ALREADY_FILED = 'ACCOUNT_CLOSURE_ALREADY_FILED';
+
+/** Upper bound on parsed attempt suffixes to avoid unsafe integer arithmetic. */
+const MAX_CLOSURE_ATTEMPT_NUMBER = 1_000_000;
+
+/**
+ * #3113 Call 4: hard ceiling on total closure-payout filing attempts per
+ * account so an automated deletion/cancel loop cannot mint unbounded
+ * withdrawal rows or flood ops alerts. Generous enough for real re-files after
+ * failed/returned transfers or cancelled deletions.
+ */
+export const MAX_ACCOUNT_CLOSURE_PAYOUT_ATTEMPTS = 10;
+
+/**
+ * Lexicographic bounds matching every re-filed attempt key under `${baseKey}:`
+ * (`account-closure:v1:2`, ...). Because ASCII `:` (0x3A) immediately precedes
+ * `;` (0x3B), `[lower, upper)` matches every string starting with `${baseKey}:`
+ * and nothing else on the `(user_id, idempotency_key)` B-tree index in both
+ * MongoDB and PostgreSQL (`COLLATE "C"`), with no regex or LIKE escaping.
+ */
+export function closurePayoutKeyPrefixBounds(
+  baseKey: string = ACCOUNT_CLOSURE_PAYOUT_IDEMPOTENCY_KEY,
+): { readonly lower: string; readonly upper: string } {
+  return { lower: `${baseKey}:`, upper: `${baseKey};` };
+}
+
+/**
+ * Mongo filter matching `baseKey` (attempt 1) or any re-filed attempt key
+ * under `${baseKey}:` (#3113 Call 4). Returns a fresh object per call.
+ */
+export function closurePayoutKeyMongoMatch(
+  baseKey: string = ACCOUNT_CLOSURE_PAYOUT_IDEMPOTENCY_KEY,
+): { $or: Array<Record<string, unknown>> } {
+  const { lower, upper } = closurePayoutKeyPrefixBounds(baseKey);
+  return {
+    $or: [
+      { idempotency_key: baseKey },
+      { idempotency_key: { $gte: lower, $lt: upper } },
+    ],
+  };
+}
+
+/** True when `key` is a valid, bounded member of the `baseKey` closure-payout family. */
+export function isAccountClosurePayoutKey(
+  key: unknown,
+  baseKey: string = ACCOUNT_CLOSURE_PAYOUT_IDEMPOTENCY_KEY,
+): boolean {
+  const attempt = closurePayoutAttemptNumber(key, baseKey);
+  return attempt !== null && attempt <= MAX_ACCOUNT_CLOSURE_PAYOUT_ATTEMPTS;
+}
+
+/** A stored closure payout row as the filing-slot check reads it. */
+export type ClosurePayoutHistoryRow = {
+  readonly _id?: unknown;
+  readonly idempotency_key?: unknown;
+  readonly status?: unknown;
+};
+
+export type ClosurePayoutFilingSlot =
+  | { readonly kind: 'blocked' }
+  | { readonly kind: 'available'; readonly idempotencyKey: string };
+
+/**
+ * Parses the 1-based attempt number from a closure payout key under `baseKey`:
+ * `baseKey` itself is attempt 1; `${baseKey}:<n>` with an integer `<n>` in
+ * `[2, MAX_CLOSURE_ATTEMPT_NUMBER]` is attempt `n`. Any other value returns
+ * null.
+ */
+export function closurePayoutAttemptNumber(
+  key: unknown,
+  baseKey: string = ACCOUNT_CLOSURE_PAYOUT_IDEMPOTENCY_KEY,
+): number | null {
+  if (typeof key !== 'string') return null;
+  if (key === baseKey) return 1;
+  const prefix = `${baseKey}:`;
+  if (!key.startsWith(prefix)) return null;
+  const suffix = key.slice(prefix.length);
+  if (!/^[1-9]\d*$/.test(suffix)) return null;
+  const parsed = Number(suffix);
+  return Number.isSafeInteger(parsed) &&
+    parsed >= 2 &&
+    parsed <= MAX_CLOSURE_ATTEMPT_NUMBER
+    ? parsed
+    : null;
+}
+
+/**
+ * #3113 Call 4: resolves whether a member may file (or re-file) an
+ * account-closure payout and which deterministic idempotency key that attempt
+ * uses.
+ *
+ * - Any prior closure payout whose canonical status is NOT in
+ *   `WITHDRAW_RELEASED_STATUSES` (`rejected` | `returned`) returns `blocked`
+ *   (failing closed for active, settled, missing, or unknown statuses).
+ * - No prior closure payout -> `baseKey` (`account-closure:v1`).
+ * - Only released prior closure payouts -> `${baseKey}:${n}` (`n >= 2`),
+ *   strictly above prior attempt numbers and row count, collision-free with
+ *   every stored key.
+ */
+export function resolveClosurePayoutFilingSlot(
+  priorPayouts: readonly ClosurePayoutHistoryRow[],
+  baseKey: string = ACCOUNT_CLOSURE_PAYOUT_IDEMPOTENCY_KEY,
+): ClosurePayoutFilingSlot {
+  if (priorPayouts.length === 0) {
+    return { kind: 'available', idempotencyKey: baseKey };
+  }
+  if (priorPayouts.length >= MAX_ACCOUNT_CLOSURE_PAYOUT_ATTEMPTS) {
+    return { kind: 'blocked' };
+  }
+  const usedKeys = new Set<string>();
+  let maxAttempt = 1;
+  for (const row of priorPayouts) {
+    if (!isReleasedWithdrawStatus(row.status)) {
+      return { kind: 'blocked' };
+    }
+    if (typeof row.idempotency_key === 'string') {
+      usedKeys.add(row.idempotency_key);
+    }
+    const attempt = closurePayoutAttemptNumber(row.idempotency_key, baseKey);
+    if (attempt !== null && attempt > maxAttempt) {
+      maxAttempt = attempt;
+    }
+  }
+  let nextAttempt = Math.max(priorPayouts.length, maxAttempt, 1) + 1;
+  while (usedKeys.has(`${baseKey}:${nextAttempt}`)) {
+    nextAttempt += 1;
+  }
+  if (
+    nextAttempt > MAX_ACCOUNT_CLOSURE_PAYOUT_ATTEMPTS ||
+    nextAttempt > MAX_CLOSURE_ATTEMPT_NUMBER
+  ) {
+    return { kind: 'blocked' };
+  }
+  return {
+    kind: 'available',
+    idempotencyKey: `${baseKey}:${nextAttempt}`,
+  };
+}
 
 export function isAccountClosurePayoutEnabled(
   env: NodeJS.ProcessEnv = process.env,
@@ -183,6 +335,7 @@ export function closurePayoutSkipReasonOf(
         : undefined;
     if (code === 'PAYOUT_ACCOUNT_RETURNED') return 'account_returned';
     if (code === ACCOUNT_CLOSURE_NOT_PENDING) return 'not_pending_deletion';
+    if (code === ACCOUNT_CLOSURE_ALREADY_FILED) return 'already_filed';
     if (
       code === WITHDRAW_COMMAND_REPLAY_MISMATCH_CODE ||
       code === WITHDRAW_COMMAND_REPLAY_SETTLED_CODE
@@ -194,10 +347,14 @@ export function closurePayoutSkipReasonOf(
     }
     return null;
   }
+  if (error instanceof DuplicateKeyError) {
+    return 'already_filed';
+  }
   if (
     typeof error === 'object' &&
     error !== null &&
-    (error as { code?: unknown }).code === 11000
+    ((error as { code?: unknown }).code === 11000 ||
+      (error as { code?: unknown }).code === '23505')
   ) {
     return 'already_filed';
   }

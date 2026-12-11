@@ -10,8 +10,14 @@ import {
   type ReservationReleaseModels,
 } from 'src/admin/withdraw-reservation-release';
 
-import { ACCOUNT_CLOSURE_PAYOUT_IDEMPOTENCY_KEY } from './account-closure-payout';
-import type { AccountClosurePayoutPort } from './account-closure-payout.port';
+import {
+  ACCOUNT_CLOSURE_PAYOUT_IDEMPOTENCY_KEY,
+  closurePayoutAttemptNumber,
+} from './account-closure-payout';
+import type {
+  AccountClosurePayoutPort,
+  AccountClosurePayoutUnderReject,
+} from './account-closure-payout.port';
 import { assertWithdrawalsEnabledForJob } from './withdraw-gate';
 import {
   AWAITING_PAYOUT_DETAILS,
@@ -39,9 +45,11 @@ import {
  *
  * An approved or paid payout is left alone: the money already left or is
  * about to, and the accountant decides (the caller logs a warning). A payout
- * already rejected or returned is a replay and writes nothing. One per
- * account, ever (`ACCOUNT_CLOSURE_PAYOUT_IDEMPOTENCY_KEY`): a later deletion
- * request after this cancel files no new closure payout, as before.
+ * already rejected or returned is a replay and writes nothing. Under #3113
+ * Call 4, a member whose earlier closure payout ended in `rejected` or
+ * `returned` may re-file under a later attempt key (`account-closure:v1:2`,
+ * ...), so both the cancel and the daily sweep inspect the whole closure key
+ * family and act on any active unsent attempt.
  *
  * Review round 1, L-6: the cancel never fails on this reject (the deletion is
  * cleared first, and a member must always be able to keep their account), so
@@ -57,9 +65,10 @@ import {
  * Before its first write the reject locks the member row
  * (`withdraw_lock_seq`) on `deletion_requested_at: null, anonymized_at: null`.
  * A member who asked to delete again since keeps the payout for that
- * deletion (one per account, so the new request files none), and the reject
- * writes nothing (`deletion_pending`). The lock meets a new deletion request
- * and a closure filing on the same row, so neither can commit around it.
+ * deletion (so the new request sees it as already filed and skips filing a
+ * duplicate), and the reject writes nothing (`deletion_pending`). The lock
+ * meets a new deletion request and a closure filing on the same row, so
+ * neither can commit around it.
  *
  * #6358 Part 2 D: the daily sweep runs inside the scheduler write fence that
  * `UserService.purgeDueAccountDeletionsCron` captures when its run starts.
@@ -108,7 +117,7 @@ export interface AccountClosurePayoutCancelDeps extends ReservationReleaseModels
   store: Pick<
     AccountClosurePayoutPort,
     | 'assertWriteFence'
-    | 'closurePayoutInTransaction'
+    | 'closurePayoutsInTransaction'
     | 'lockMemberWithNoDeletion'
     | 'rejectClosurePayoutInStatus'
     | 'liveHalvesOf'
@@ -116,6 +125,48 @@ export interface AccountClosurePayoutCancelDeps extends ReservationReleaseModels
   >;
   /** The reject's one transaction. */
   transactions: TransactionPort;
+}
+
+function compareClosurePayoutsNewestFirst(
+  a: AccountClosurePayoutUnderReject,
+  b: AccountClosurePayoutUnderReject,
+  baseKey: string,
+): number {
+  const attemptA = closurePayoutAttemptNumber(a.idempotency_key, baseKey) ?? 0;
+  const attemptB = closurePayoutAttemptNumber(b.idempotency_key, baseKey) ?? 0;
+  return (
+    attemptB - attemptA ||
+    String(b._id ?? '').localeCompare(String(a._id ?? ''))
+  );
+}
+
+/**
+ * #3113 Call 4: selects which closure payout a deletion cancel inspects when
+ * a member may have prior released attempts alongside a re-filed attempt:
+ * 1. An unsent reserved payout (`pending` | `awaiting_payout_details`) first,
+ *    so cancelling a re-filed deletion always takes back the active payout;
+ * 2. Otherwise any non-released payout (`approved` | `paid` | `completed` |
+ *    unknown), answered as `left`;
+ * 3. Otherwise the newest released payout (`rejected` | `returned`), answered
+ *    as `already_released`.
+ */
+export function selectClosurePayoutForCancel(
+  payouts: readonly AccountClosurePayoutUnderReject[],
+  baseKey: string = ACCOUNT_CLOSURE_PAYOUT_IDEMPOTENCY_KEY,
+): AccountClosurePayoutUnderReject | null {
+  if (payouts.length === 0) return null;
+  const sorted = [...payouts].sort((a, b) =>
+    compareClosurePayoutsNewestFirst(a, b, baseKey),
+  );
+  return (
+    sorted.find((row) =>
+      isUnsentReservedWithdrawStatus(canonicalWithdrawStatus(row.status)),
+    ) ??
+    sorted.find(
+      (row) => !isReleasedWithdrawStatus(canonicalWithdrawStatus(row.status)),
+    ) ??
+    sorted[0]
+  );
 }
 
 /** The two statuses a closure payout can still be taken back from. */
@@ -181,9 +232,13 @@ async function rejectInTransaction(
   source: AccountClosurePayoutCancelSource,
   tx: TransactionToken,
 ): Promise<AccountClosurePayoutCancelOutcome> {
-  const payout = await deps.store.closurePayoutInTransaction(
+  const payouts = await deps.store.closurePayoutsInTransaction(
     tx,
     ownerId,
+    ACCOUNT_CLOSURE_PAYOUT_IDEMPOTENCY_KEY,
+  );
+  const payout = selectClosurePayoutForCancel(
+    payouts,
     ACCOUNT_CLOSURE_PAYOUT_IDEMPOTENCY_KEY,
   );
   if (!payout) return { kind: 'absent' };

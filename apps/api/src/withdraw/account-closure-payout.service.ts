@@ -27,6 +27,7 @@ import {
   closurePayoutSkipReasonOf,
   isAccountClosurePayoutEnabled,
   pickClosurePayoutMethod,
+  resolveClosurePayoutFilingSlot,
   toAccountClosurePayoutAnswer,
 } from './account-closure-payout';
 import {
@@ -247,7 +248,8 @@ export class AccountClosurePayoutService implements OnModuleInit {
     userId: string,
     fx?: FxReadOptions,
   ): Promise<AccountClosurePayoutPlan> {
-    return this.planFor(userId, await this.loadMember(userId), fx);
+    return (await this.planWithSlot(userId, await this.loadMember(userId), fx))
+      .plan;
   }
 
   /**
@@ -282,8 +284,11 @@ export class AccountClosurePayoutService implements OnModuleInit {
       if (!(member.deletion_requested_at instanceof Date)) {
         return this.skip('not_pending_deletion', userId);
       }
-      const plan = await this.planFor(userId, member);
-      if (plan.kind === 'not_payable') return this.skip(plan.reason, userId);
+      const planned = await this.planWithSlot(userId, member);
+      if (planned.plan.kind === 'not_payable') {
+        return this.skip(planned.plan.reason, userId);
+      }
+      const { plan, idempotencyKey } = planned;
       const dto: CreateWithdrawDto = {
         account_name: plan.method.account_name,
         account_number: plan.method.account_number,
@@ -295,7 +300,7 @@ export class AccountClosurePayoutService implements OnModuleInit {
       const result = await this.withdrawService.createBankTransfer(
         dto,
         userId,
-        ACCOUNT_CLOSURE_PAYOUT_IDEMPOTENCY_KEY,
+        idempotencyKey,
         { accountClosure: true },
       );
       const replayed = result.reused === true;
@@ -330,13 +335,19 @@ export class AccountClosurePayoutService implements OnModuleInit {
     reason: AccountClosurePayoutSkipReason,
     amount = 0,
     minWithdraw: number | null = null,
-  ): AccountClosurePayoutPlan {
+  ): {
+    plan: Extract<AccountClosurePayoutPlan, { kind: 'not_payable' }>;
+    idempotencyKey: null;
+  } {
     return {
-      kind: 'not_payable',
-      reason,
-      amount,
-      currency: 'THB',
-      minWithdraw,
+      plan: {
+        kind: 'not_payable',
+        reason,
+        amount,
+        currency: 'THB',
+        minWithdraw,
+      },
+      idempotencyKey: null,
     };
   }
 
@@ -348,11 +359,20 @@ export class AccountClosurePayoutService implements OnModuleInit {
     return member;
   }
 
-  private async planFor(
+  private async planWithSlot(
     userId: string,
     member: AccountClosureMember,
     fx?: FxReadOptions,
-  ): Promise<AccountClosurePayoutPlan> {
+  ): Promise<
+    | {
+        plan: Extract<AccountClosurePayoutPlan, { kind: 'payable' }>;
+        idempotencyKey: string;
+      }
+    | {
+        plan: Extract<AccountClosurePayoutPlan, { kind: 'not_payable' }>;
+        idempotencyKey: null;
+      }
+  > {
     if (member.anonymized_at) return this.notPayable('anonymized');
     if (member.wallet_frozen === true) return this.notPayable('wallet_frozen');
     const market =
@@ -384,11 +404,15 @@ export class AccountClosurePayoutService implements OnModuleInit {
       return this.notPayable('below_minimum', amount, minWithdraw);
     }
     const ownerId = new Types.ObjectId(userId);
-    const existing = await this.store.filedClosurePayout(
+    const priorPayouts = await this.store.filedClosurePayouts(
       ownerId,
       ACCOUNT_CLOSURE_PAYOUT_IDEMPOTENCY_KEY,
     );
-    if (existing) {
+    const slot = resolveClosurePayoutFilingSlot(
+      priorPayouts,
+      ACCOUNT_CLOSURE_PAYOUT_IDEMPOTENCY_KEY,
+    );
+    if (slot.kind === 'blocked') {
       return this.notPayable('already_filed', amount, minWithdraw);
     }
     const method = pickClosurePayoutMethod(
@@ -415,6 +439,9 @@ export class AccountClosurePayoutService implements OnModuleInit {
     ) {
       return this.notPayable('withdrawals_paused', amount, minWithdraw);
     }
-    return { kind: 'payable', amount, currency: 'THB', minWithdraw, method };
+    return {
+      plan: { kind: 'payable', amount, currency: 'THB', minWithdraw, method },
+      idempotencyKey: slot.idempotencyKey,
+    };
   }
 }

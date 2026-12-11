@@ -114,8 +114,12 @@ import {
 } from './withdraw-returned';
 import { decideWithdrawCommandReplay } from './withdraw-command-replay';
 import {
+  ACCOUNT_CLOSURE_ALREADY_FILED,
   ACCOUNT_CLOSURE_NOT_PENDING,
+  ACCOUNT_CLOSURE_PAYOUT_IDEMPOTENCY_KEY,
   assertMemberIdempotencyKeyAllowed,
+  closurePayoutAttemptNumber,
+  isAccountClosurePayoutKey,
 } from './account-closure-payout';
 import {
   type AccountClosurePayoutCancelOutcome,
@@ -5548,10 +5552,17 @@ export class WithdrawService {
         'The Idempotency-Key header you provided is not valid.',
       );
     }
-    // #3113 slice 2: the account-closure: key space is the server's. Only the
-    // closure payout itself (options.accountClosure, never set by a route)
-    // files under it.
-    if (!options.accountClosure) {
+    // #3113 slice 2 / Call 4: the account-closure: key space is the server's.
+    // Only the closure payout itself (options.accountClosure, never set by a
+    // route) files under it, and it must always stay inside the closure key
+    // family so the plan, lock guard, cancel and sweep all see every attempt.
+    if (options.accountClosure) {
+      if (!isAccountClosurePayoutKey(idempotencyKey)) {
+        throw new BadRequestException(
+          'Account closure payouts must use an account-closure idempotency key.',
+        );
+      }
+    } else {
       assertMemberIdempotencyKeyAllowed(idempotencyKey);
     }
     const currency = requireOneOf(
@@ -5592,6 +5603,9 @@ export class WithdrawService {
     const couponCode = couponCodeRaw
       ? normalizeWithdrawFeeCouponCode(couponCodeRaw)
       : null;
+    const includeMyCashback =
+      !options.accountClosure &&
+      shouldAutoIncludeMyCashback(createWithdrawDto.include_mycashback);
     const idempotencyEffectHash = createHash('sha256')
       .update(
         JSON.stringify({
@@ -5601,9 +5615,7 @@ export class WithdrawService {
           bank_name: bankName,
           coupon_code: couponCode,
           currency,
-          ...(shouldAutoIncludeMyCashback(createWithdrawDto.include_mycashback)
-            ? { include_mycashback: true }
-            : {}),
+          ...(includeMyCashback ? { include_mycashback: true } : {}),
         }),
       )
       .digest('hex');
@@ -5680,6 +5692,22 @@ export class WithdrawService {
             code: ACCOUNT_CLOSURE_NOT_PENDING,
             message:
               'The account deletion was cancelled, so nothing was filed.',
+          });
+        }
+
+        if (
+          options.accountClosure &&
+          (await this.storePort().hasBlockingAccountClosurePayout(
+            String(user._id),
+            ACCOUNT_CLOSURE_PAYOUT_IDEMPOTENCY_KEY,
+            session,
+          ))
+        ) {
+          throw new ConflictException({
+            statusCode: 409,
+            code: ACCOUNT_CLOSURE_ALREADY_FILED,
+            message:
+              'An active or settled account-closure payout already exists for this account.',
           });
         }
 
@@ -5902,7 +5930,7 @@ export class WithdrawService {
           );
         }
         let companionAmount = 0;
-        if (shouldAutoIncludeMyCashback(createWithdrawDto.include_mycashback)) {
+        if (includeMyCashback) {
           const companion = await this.createGatedMyCashbackCompanion(
             id,
             new Types.ObjectId(String(user._id)),
@@ -5948,7 +5976,10 @@ export class WithdrawService {
                 : undefined,
               withdraw_fee_final: record.withdraw_fee_final,
               ...(options.accountClosure
-                ? { account_closure_payout: true }
+                ? {
+                    account_closure_payout: true,
+                    closure_attempt: closurePayoutAttemptNumber(idempotencyKey),
+                  }
                 : {}),
             },
           },

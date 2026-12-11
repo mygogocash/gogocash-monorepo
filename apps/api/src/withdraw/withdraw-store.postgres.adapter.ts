@@ -86,8 +86,14 @@ import { mergedAccountRefusal } from 'src/user/merged-account-lock';
 import { questPayoutDueAt } from 'src/point/quest-payout-schedule';
 
 import {
+  ACCOUNT_CLOSURE_PAYOUT_IDEMPOTENCY_KEY,
+  MAX_ACCOUNT_CLOSURE_PAYOUT_ATTEMPTS,
+  closurePayoutKeyPrefixBounds,
+} from './account-closure-payout';
+import {
   ACCOUNT_CLOSURE_PAYOUT_CANCEL_ACTOR_ID,
   ACCOUNT_CLOSURE_PAYOUT_CANCELLED_REASON,
+  selectClosurePayoutForCancel,
   type AccountClosurePayoutCancelOutcome,
   type AccountClosurePayoutCancelSource,
 } from './account-closure-payout-cancel';
@@ -745,6 +751,87 @@ export class PostgresWithdrawStoreAdapter extends WithdrawStorePort {
     return row?.pending === true;
   }
 
+  async hasBlockingAccountClosurePayout(
+    userId: string,
+    baseKey: string,
+    tx: unknown,
+  ): Promise<boolean> {
+    const hex = toPgHexId(userId);
+    if (!hex) {
+      throw new Error(
+        `Invalid userId for hasBlockingAccountClosurePayout: ${String(userId)}`,
+      );
+    }
+    const { lower, upper } = closurePayoutKeyPrefixBounds(baseKey);
+    const rows = await this.exec(tx).query<{
+      id: string;
+      status: string;
+      status_kind: string | null;
+      status_raw: unknown;
+      stored_absent_keys: string[] | null;
+    }>(
+      pgSql`SELECT
+              id,
+              status,
+              status_kind,
+              status_raw,
+              stored_absent_keys
+            FROM ${this.withdrawsTable}
+            WHERE user_id = ${hex}
+              AND COALESCE(user_id_kind, 'objectid') = 'objectid'
+              AND idempotency_key > ''
+              AND (
+                idempotency_key = ${baseKey}
+                OR (
+                  idempotency_key COLLATE "C" >= ${lower}
+                  AND idempotency_key COLLATE "C" < ${upper}
+                )
+              )`,
+    );
+    const decodeStatus = (row: {
+      status: string;
+      status_kind: string | null;
+      status_raw: unknown;
+      stored_absent_keys: string[] | null;
+    }) => {
+      const absent = new Set(row.stored_absent_keys ?? []);
+      return absent.has('status')
+        ? undefined
+        : row.status_kind === 'raw'
+          ? row.status_raw
+          : row.status;
+    };
+    if (
+      rows.length >= MAX_ACCOUNT_CLOSURE_PAYOUT_ATTEMPTS ||
+      rows.some((row) => !isReleasedWithdrawStatus(decodeStatus(row)))
+    ) {
+      return true;
+    }
+    if (rows.length === 0) return false;
+    const parentIds = rows.map((row) => row.id);
+    const companions = await this.exec(tx).query<{
+      status: string;
+      status_kind: string | null;
+      status_raw: unknown;
+      stored_absent_keys: string[] | null;
+    }>(
+      pgSql`SELECT
+              status,
+              status_kind,
+              status_raw,
+              stored_absent_keys
+            FROM ${this.withdrawsTable}
+            WHERE user_id = ${hex}
+              AND COALESCE(user_id_kind, 'objectid') = 'objectid'
+              AND parent_withdraw_id = ANY(${parentIds}::text[])
+              AND COALESCE(parent_withdraw_id_kind, 'objectid') = 'objectid'
+              AND mycashback_voided_at IS NULL`,
+    );
+    return companions.some(
+      (row) => !isReleasedWithdrawStatus(decodeStatus(row)),
+    );
+  }
+
   async rejectAccountClosurePayoutOnCancel(
     userId: string,
     source: AccountClosurePayoutCancelSource,
@@ -754,10 +841,14 @@ export class PostgresWithdrawStoreAdapter extends WithdrawStorePort {
     await this.txAdapter.run(async (tx) => {
       outcome = { kind: 'absent' };
       await this.closureAdapter.assertWriteFence(tx);
-      const payout = await this.closureAdapter.closurePayoutInTransaction(
+      const payouts = await this.closureAdapter.closurePayoutsInTransaction(
         tx,
         ownerId,
-        'account-closure:v1',
+        ACCOUNT_CLOSURE_PAYOUT_IDEMPOTENCY_KEY,
+      );
+      const payout = selectClosurePayoutForCancel(
+        payouts,
+        ACCOUNT_CLOSURE_PAYOUT_IDEMPOTENCY_KEY,
       );
       if (!payout) {
         outcome = { kind: 'absent' };
