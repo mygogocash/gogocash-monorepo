@@ -153,14 +153,15 @@ describe("ConversionTable > waiting for partner payment (#3107 follow-up 6)", ()
     // #9005: the slot is found by its hook; on a phone it sits on the row
     // under the name, so it is no longer the title's next sibling. The full
     // label is the card's subtitle, so it must stay out of both the name and
-    // the status slot (the two parts the old title-row check covered).
+    // the status slot (the two parts the old title-row check covered). Each
+    // part's own text is read, so a label joined into the name's text fails
+    // too, not only an element whose whole text is the label.
     const statusSlot = card.querySelector<HTMLElement>('[data-slot="status"]');
-    const labels = within(card).queryAllByText(LABEL);
     expect({
       statusSlot: statusSlot?.textContent ?? null,
-      labelInTitle: labels.some((node) => title.contains(node)),
-      labelInStatusSlot: labels.some((node) => statusSlot?.contains(node)),
-      labelInCard: labels.length,
+      labelInTitle: (title.textContent ?? "").includes(LABEL),
+      labelInStatusSlot: (statusSlot?.textContent ?? "").includes(LABEL),
+      labelInCard: within(card).queryAllByText(LABEL).length,
     }).toEqual({
       statusSlot: "Approved",
       labelInTitle: false,
