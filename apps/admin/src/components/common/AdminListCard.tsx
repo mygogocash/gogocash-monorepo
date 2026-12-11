@@ -6,9 +6,9 @@ export type AdminListCardFact = {
   label: string;
   value: ReactNode;
   /**
-   * #9005: the exact text a one-tap copy button at the end of the row puts
-   * on the clipboard (a bare amount, a trimmed account number). Blank or
-   * missing means no button.
+   * #9005: the text a one-tap copy button at the end of the row puts on the
+   * clipboard (a bare amount, an account number). Spaces around it are
+   * dropped. Blank or missing means no button.
    */
   copy?: string | null;
   /** The copy button's name; defaults to "Copy <label>". */
@@ -96,31 +96,39 @@ export function AdminListCard({
           the end of its own row, so every copy lands in one column.
         */
         <dl className="mt-3 grid grid-cols-1 gap-2 border-t border-gray-100 pt-3 dark:border-gray-800">
-          {facts.map((fact) => (
-            <div
-              key={fact.label}
-              className="grid min-w-0 grid-cols-[5.5rem_minmax(0,1fr)] items-baseline gap-x-3"
-            >
-              <dt className="text-xs font-medium text-gray-500 dark:text-gray-400">
-                {fact.label}
-              </dt>
-              <dd
-                className={`flex min-w-0 items-center justify-between gap-2 text-gray-900 dark:text-gray-100 ${
-                  fact.emphasis
-                    ? "text-head-md font-semibold tabular-nums"
-                    : "text-sm"
-                }`}
+          {facts.map((fact) => {
+            const copy = fact.copy?.trim();
+            return (
+              <div
+                key={fact.label}
+                className="grid min-w-0 grid-cols-[5.5rem_minmax(0,1fr)] items-baseline gap-x-3"
               >
-                <span className="min-w-0 break-words">{fact.value}</span>
-                {fact.copy != null ? (
-                  <CopyButton
-                    value={fact.copy}
-                    title={fact.copyTitle ?? `Copy ${fact.label.toLowerCase()}`}
-                  />
-                ) : null}
-              </dd>
-            </div>
-          ))}
+                <dt className="text-xs font-medium text-gray-500 dark:text-gray-400">
+                  {fact.label}
+                </dt>
+                <dd
+                  className={`flex min-w-0 items-center justify-between gap-2 text-gray-900 dark:text-gray-100 ${
+                    fact.emphasis
+                      ? "text-head-md font-semibold tabular-nums"
+                      : "text-sm"
+                  }`}
+                >
+                  <span className="min-w-0 break-words">{fact.value}</span>
+                  {/* The card grows with its rows, so it can take the 44px
+                      phone chip that a table row cannot. */}
+                  {copy ? (
+                    <CopyButton
+                      value={copy}
+                      title={
+                        fact.copyTitle ?? `Copy ${fact.label.toLowerCase()}`
+                      }
+                      phoneTarget
+                    />
+                  ) : null}
+                </dd>
+              </div>
+            );
+          })}
         </dl>
       ) : null}
     </article>

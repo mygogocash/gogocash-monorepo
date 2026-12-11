@@ -162,6 +162,51 @@ describe("AdminListCard > facts on a phone (#9005)", () => {
     expect(onClick).not.toHaveBeenCalled();
   });
 
+  // The chip is opt-in on the copy button (a table row would overflow), so
+  // the card must ask for it: a thumb cannot hit the 18px desktop icon.
+  it("given a fact with copy text > then its copy button is a 44px chip below 768px", () => {
+    render(
+      <AdminListCard
+        title="Ada User"
+        facts={[
+          {
+            label: "Account no.",
+            value: "6609840458",
+            copy: "6609840458",
+            copyTitle: "Copy account number",
+          },
+        ]}
+      />,
+    );
+
+    expect(
+      screen.getByRole("button", { name: "Copy account number" }),
+    ).toHaveClass("max-md:min-h-11", "max-md:min-w-11", "max-md:bg-gray-100");
+  });
+
+  it("given copy text with spaces around it > then the clipboard gets the text without them", async () => {
+    const writeText = stubClipboard();
+    render(
+      <AdminListCard
+        title="Ada User"
+        facts={[
+          {
+            label: "Email",
+            value: "ada@example.com",
+            copy: "  ada@example.com \n",
+          },
+        ]}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Copy email" }));
+
+    await vi.waitFor(() => {
+      expect(writeText).toHaveBeenCalledTimes(1);
+    });
+    expect(writeText).toHaveBeenCalledWith("ada@example.com");
+  });
+
   it("given copy text and no copyTitle > then the button is named after the label", () => {
     render(
       <AdminListCard
