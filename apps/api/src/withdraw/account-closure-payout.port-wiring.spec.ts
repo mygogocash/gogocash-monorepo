@@ -23,6 +23,7 @@ import {
   MongoAccountClosurePayoutAdapter,
 } from './account-closure-payout.mongo.adapter';
 import {
+  type AccountClosureFiledPayout,
   type AccountClosureMember,
   AccountClosurePayoutPort,
   type AccountClosureSavedMethod,
@@ -172,7 +173,7 @@ class RecordingClosurePort extends AccountClosurePayoutPort {
   constructor(
     private readonly answers: {
       member?: AccountClosureMember | null;
-      filed?: { _id: unknown } | null;
+      filed?: AccountClosureFiledPayout[];
       methods?: AccountClosureSavedMethod[] | Error;
     } = {},
   ) {
@@ -186,9 +187,9 @@ class RecordingClosurePort extends AccountClosurePayoutPort {
       : this.answers.member;
   }
 
-  async filedClosurePayout(ownerId: Types.ObjectId, idempotencyKey: string) {
-    this.reads.push(['filedClosurePayout', ownerId, idempotencyKey]);
-    return this.answers.filed ?? null;
+  async filedClosurePayouts(ownerId: Types.ObjectId, idempotencyKey: string) {
+    this.reads.push(['filedClosurePayouts', ownerId, idempotencyKey]);
+    return this.answers.filed ?? [];
   }
 
   async savedMethods(ownerId: Types.ObjectId) {
@@ -212,8 +213,8 @@ class RecordingClosurePort extends AccountClosurePayoutPort {
     return notThePlans('assertWriteFence');
   }
 
-  closurePayoutInTransaction(): Promise<null> {
-    return notThePlans('closurePayoutInTransaction');
+  closurePayoutsInTransaction(): Promise<[]> {
+    return notThePlans('closurePayoutsInTransaction');
   }
 
   lockMemberWithNoDeletion(): Promise<null> {
@@ -295,13 +296,13 @@ describe('AccountClosurePayoutService plan reads through AccountClosurePayoutPor
     });
     expect(port.reads.map(([read]) => read)).toEqual([
       'closureMember',
-      'filedClosurePayout',
+      'filedClosurePayouts',
       'savedMethods',
     ]);
     const owner = new Types.ObjectId(USER_ID);
     expect(port.reads).toEqual([
       ['closureMember', owner],
-      ['filedClosurePayout', owner, ACCOUNT_CLOSURE_PAYOUT_IDEMPOTENCY_KEY],
+      ['filedClosurePayouts', owner, ACCOUNT_CLOSURE_PAYOUT_IDEMPOTENCY_KEY],
       ['savedMethods', owner],
     ]);
     for (const [, id] of port.reads) {
@@ -309,8 +310,16 @@ describe('AccountClosurePayoutService plan reads through AccountClosurePayoutPor
     }
   });
 
-  it('reads no saved method when a closure payout was filed already', async () => {
-    const port = new RecordingClosurePort({ filed: { _id: 'w1' } });
+  it('reads no saved method when a blocking closure payout was filed already', async () => {
+    const port = new RecordingClosurePort({
+      filed: [
+        {
+          _id: 'w1',
+          idempotency_key: ACCOUNT_CLOSURE_PAYOUT_IDEMPOTENCY_KEY,
+          status: 'pending',
+        },
+      ],
+    });
 
     await expect(serviceOver(port).plan(USER_ID)).resolves.toMatchObject({
       kind: 'not_payable',
@@ -318,7 +327,34 @@ describe('AccountClosurePayoutService plan reads through AccountClosurePayoutPor
     });
     expect(port.reads.map(([read]) => read)).toEqual([
       'closureMember',
-      'filedClosurePayout',
+      'filedClosurePayouts',
+    ]);
+  });
+
+  it('reads saved methods when prior closure payouts are all released (rejected or returned)', async () => {
+    const port = new RecordingClosurePort({
+      filed: [
+        {
+          _id: 'w1',
+          idempotency_key: ACCOUNT_CLOSURE_PAYOUT_IDEMPOTENCY_KEY,
+          status: 'rejected',
+        },
+        {
+          _id: 'w2',
+          idempotency_key: `${ACCOUNT_CLOSURE_PAYOUT_IDEMPOTENCY_KEY}:2`,
+          status: 'returned',
+        },
+      ],
+    });
+
+    await expect(serviceOver(port).plan(USER_ID)).resolves.toMatchObject({
+      kind: 'payable',
+      amount: 1234.56,
+    });
+    expect(port.reads.map(([read]) => read)).toEqual([
+      'closureMember',
+      'filedClosurePayouts',
+      'savedMethods',
     ]);
   });
 

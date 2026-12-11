@@ -181,6 +181,11 @@ export function describeAccountClosureCancelPortContract(
             user_id: OTHER_MEMBER,
             status: 'awaiting_payout_details',
           }),
+          // A re-filed attempt key under `${KEY}:*` (#3113 Call 4): kept too.
+          payoutRow(oid(0x113), {
+            user_id: oid(0x28),
+            idempotency_key: `${KEY}:2`,
+          }),
           // A member stored as text: another value, kept as stored.
           payoutRow(oid(0x112), { user_id: textUser }),
           // Decoys, each differing from a kept payout in one clause.
@@ -194,6 +199,10 @@ export function describeAccountClosureCancelPortContract(
             user_id: oid(0x24),
             idempotency_key: KEY.toUpperCase(),
           }),
+          payoutRow(oid(0x125), {
+            user_id: oid(0x29),
+            idempotency_key: 'account-closure:v10',
+          }),
           halfRow(oid(0x124), { user_id: oid(0x25) }),
         ],
       });
@@ -201,7 +210,12 @@ export function describeAccountClosureCancelPortContract(
       const owners = await port().closurePayoutOwnersInStatuses(KEY, UNSENT);
 
       expect(owners.map(typed).sort()).toStrictEqual(
-        [typed(MEMBER), typed(OTHER_MEMBER), typed(textUser)].sort(),
+        [
+          typed(MEMBER),
+          typed(OTHER_MEMBER),
+          typed(oid(0x28)),
+          typed(textUser),
+        ].sort(),
       );
     });
 
@@ -284,7 +298,7 @@ export function describeAccountClosureCancelPortContract(
 
     // --- the reject's reads, inside the run ----------------------------
 
-    it('closurePayoutInTransaction answers _id, status and coupon_id of the member closure payout, as stored', async () => {
+    it('closurePayoutsInTransaction answers _id, idempotency_key, status and coupon_id of every member closure payout in the key family, as stored', async () => {
       const {
         port,
         transactions,
@@ -299,23 +313,40 @@ export function describeAccountClosureCancelPortContract(
             ? [payoutRow(oid(0x151), { user_id: MEMBER.toHexString() })]
             : []),
           payoutRow(oid(0x152), { idempotency_key: 'withdraw:ordinary' }),
+          payoutRow(oid(0x153), { idempotency_key: 'account-closure:v10' }),
           payoutRow(PAYOUT, { status: 'PENDING', coupon_id: 'coupon-as-text' }),
+          payoutRow(oid(0x154), {
+            idempotency_key: `${KEY}:2`,
+            status: 'rejected',
+            coupon_id: oid(0x302),
+          }),
         ],
       });
 
-      const payout = await transactions().run((tx) =>
-        port().closurePayoutInTransaction(tx, MEMBER, KEY),
+      const payouts = await transactions().run((tx) =>
+        port().closurePayoutsInTransaction(tx, MEMBER, KEY),
       );
 
-      expectPlainRow(payout);
-      expect(payout).toStrictEqual({
-        _id: PAYOUT,
-        status: 'PENDING',
-        coupon_id: 'coupon-as-text',
-      });
+      payouts.forEach((payout) => expectPlainRow(payout));
+      expect(byId(payouts)).toStrictEqual(
+        byId([
+          {
+            _id: PAYOUT,
+            idempotency_key: KEY,
+            status: 'PENDING',
+            coupon_id: 'coupon-as-text',
+          },
+          {
+            _id: oid(0x154),
+            idempotency_key: `${KEY}:2`,
+            status: 'rejected',
+            coupon_id: oid(0x302),
+          },
+        ]),
+      );
     });
 
-    it('closurePayoutInTransaction leaves absent fields absent and answers null when only decoys are stored', async () => {
+    it('closurePayoutsInTransaction leaves absent fields absent and answers an empty list when only decoys are stored', async () => {
       const { port, transactions, seed } = harness();
       await seed({
         withdraws: [
@@ -329,30 +360,33 @@ export function describeAccountClosureCancelPortContract(
 
       await expect(
         transactions().run((tx) =>
-          port().closurePayoutInTransaction(tx, MEMBER, KEY),
+          port().closurePayoutsInTransaction(tx, MEMBER, KEY),
         ),
-      ).resolves.toStrictEqual({ _id: PAYOUT });
+      ).resolves.toStrictEqual([{ _id: PAYOUT, idempotency_key: KEY }]);
       await expect(
         transactions().run((tx) =>
-          port().closurePayoutInTransaction(tx, OTHER_MEMBER, KEY),
+          port().closurePayoutsInTransaction(tx, OTHER_MEMBER, KEY),
         ),
-      ).resolves.toBeNull();
+      ).resolves.toStrictEqual([]);
     });
 
-    it("closurePayoutInTransaction reads the run's own write", async () => {
+    it("closurePayoutsInTransaction reads the run's own write", async () => {
       const { port, transactions, seed } = harness();
       await seed({ withdraws: [payoutRow(PAYOUT)] });
 
       const read = await transactions().run(async (tx) => {
         await port().rejectClosurePayoutInStatus(tx, PAYOUT, 'pending', REASON);
-        return port().closurePayoutInTransaction(tx, MEMBER, KEY);
+        return port().closurePayoutsInTransaction(tx, MEMBER, KEY);
       });
 
-      expect(read).toStrictEqual({
-        _id: PAYOUT,
-        status: 'rejected',
-        coupon_id: oid(0x301),
-      });
+      expect(read).toStrictEqual([
+        {
+          _id: PAYOUT,
+          idempotency_key: KEY,
+          status: 'rejected',
+          coupon_id: oid(0x301),
+        },
+      ]);
     });
 
     it("liveHalvesOf reads the run's own write", async () => {
@@ -708,12 +742,12 @@ export function describeAccountClosureCancelPortContract(
       ).rejects.toMatchObject(h.readErrorMatch ?? { code: 2 });
     });
 
-    it('closurePayoutInTransaction propagates a refused read through the run', async () => {
+    it('closurePayoutsInTransaction propagates a refused read through the run', async () => {
       const h = harness();
       const { brokenPort, brokenTransactions } = h;
       await expect(
         brokenTransactions().run((tx) =>
-          brokenPort().closurePayoutInTransaction(tx, MEMBER, KEY),
+          brokenPort().closurePayoutsInTransaction(tx, MEMBER, KEY),
         ),
       ).rejects.toMatchObject(h.readErrorMatch ?? { code: 2 });
     });

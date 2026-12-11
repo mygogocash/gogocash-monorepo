@@ -18,11 +18,23 @@ export type AccountClosureMember = {
 export type AccountClosureSavedMethod = Readonly<Record<string, unknown>>;
 
 /**
- * #6405 Part 20b: the closure payout as the reject reads it, lean: `_id`,
- * and `status` and `coupon_id` as stored, each absent when not stored.
+ * #3113 Call 4: a stored closure payout as the plan reads it, lean: `_id`,
+ * `idempotency_key` and `status` as stored (each absent when not stored).
+ */
+export type AccountClosureFiledPayout = {
+  _id: unknown;
+  idempotency_key?: unknown;
+  status?: unknown;
+};
+
+/**
+ * #6405 Part 20b / #3113 Call 4: a closure payout as the reject reads it,
+ * lean: `_id`, and `idempotency_key`, `status` and `coupon_id` as stored, each
+ * absent when not stored.
  */
 export type AccountClosurePayoutUnderReject = {
   _id: Types.ObjectId;
+  idempotency_key?: unknown;
   status?: unknown;
   coupon_id?: unknown;
 };
@@ -55,14 +67,19 @@ export abstract class AccountClosurePayoutPort {
   ): Promise<AccountClosureMember | null>;
 
   /**
-   * The `_id` of the member's closure payout (`user_id` the ObjectId
-   * `ownerId`, `idempotency_key` exactly `idempotencyKey`), whatever its
-   * status, or null when none was filed. Only `_id` is answered.
+   * #3113 Call 4: every closure payout filed for `ownerId` (`user_id` the
+   * ObjectId `ownerId`, `idempotency_key` equal to `idempotencyKey` or
+   * starting with `${idempotencyKey}:`), whatever its status, with `_id`,
+   * `idempotency_key` and `status` as stored. When all matched parents are
+   * released (`rejected` or `returned`), also appends any live
+   * (`mycashback_voided_at == null`) non-released companion half linked by
+   * `parent_withdraw_id` so re-filing fails closed. Empty list when none was
+   * filed.
    */
-  abstract filedClosurePayout(
+  abstract filedClosurePayouts(
     ownerId: Types.ObjectId,
     idempotencyKey: string,
-  ): Promise<{ _id: unknown } | null>;
+  ): Promise<AccountClosureFiledPayout[]>;
 
   /**
    * Every withdrawal method saved under `ownerId` (`user_id` the ObjectId),
@@ -74,11 +91,12 @@ export abstract class AccountClosurePayoutPort {
   ): Promise<AccountClosureSavedMethod[]>;
 
   /**
-   * #6405 Part 20b, the daily sweep: every distinct `user_id` stored on a
-   * withdrawal whose `idempotency_key` is exactly `idempotencyKey` and whose
-   * `status` is exactly one of `statuses` (no case folding), each as stored
-   * (an ObjectId, or any other stored type), in the store's order. Outside
-   * any transaction. None answers an empty list.
+   * #6405 Part 20b / #3113 Call 4, the daily sweep: every distinct `user_id`
+   * stored on a withdrawal whose `idempotency_key` is `idempotencyKey` or
+   * starts with `${idempotencyKey}:` and whose `status` is exactly one of
+   * `statuses` (no case folding), each as stored (an ObjectId, or any other
+   * stored type), in the store's order. Outside any transaction. None answers
+   * an empty list.
    */
   abstract closurePayoutOwnersInStatuses(
     idempotencyKey: string,
@@ -105,16 +123,17 @@ export abstract class AccountClosurePayoutPort {
   abstract assertWriteFence(tx: TransactionToken): Promise<void>;
 
   /**
-   * #6405 Part 20b: the member's closure payout (`user_id` the ObjectId
-   * `ownerId`, `idempotency_key` exactly `idempotencyKey`), read inside
-   * `tx`, with only `_id`, `status` and `coupon_id`, each as stored (absent
-   * when not stored), or null when none was filed.
+   * #6405 Part 20b / #3113 Call 4: every closure payout of `ownerId`
+   * (`user_id` the ObjectId `ownerId`, `idempotency_key` equal to
+   * `idempotencyKey` or starting with `${idempotencyKey}:`), read inside `tx`,
+   * with only `_id`, `idempotency_key`, `status` and `coupon_id`, each as
+   * stored (absent when not stored). Empty list when none was filed.
    */
-  abstract closurePayoutInTransaction(
+  abstract closurePayoutsInTransaction(
     tx: TransactionToken,
     ownerId: Types.ObjectId,
     idempotencyKey: string,
-  ): Promise<AccountClosurePayoutUnderReject | null>;
+  ): Promise<AccountClosurePayoutUnderReject[]>;
 
   /**
    * #6405 Part 20b: the member lock. Adds 1 to `withdraw_lock_seq` of the
