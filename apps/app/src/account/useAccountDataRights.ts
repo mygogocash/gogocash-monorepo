@@ -49,7 +49,10 @@ export type DataRightsWords = {
 
 /**
  * PDPA data portability + erasure, shared by today's page and the design-mix
- * page so both run one set of rules. Export posts to Nest POST /pdpa/data-export.
+ * page so both run one set of rules. The account settings screen calls it once,
+ * above its width switch, and hands the result to whichever page shows, so a
+ * typed DELETE, an open confirm step and a request in flight survive crossing
+ * the desktop line (slice 1.4). Export posts to Nest POST /pdpa/data-export.
  * Deletion is REAL (Google Play policy, 2026-07-11): a two-step confirm POSTs
  * /user/account-deletion — the backend schedules a 30-day anonymizing purge,
  * cancellable within the window — then the session signs out.
@@ -360,3 +363,6 @@ export function useAccountDataRights(words?: DataRightsWords) {
     submitExportRequest,
   };
 }
+
+/** One owner's export and deletion state and actions, as a page receives them. */
+export type AccountDataRights = ReturnType<typeof useAccountDataRights>;

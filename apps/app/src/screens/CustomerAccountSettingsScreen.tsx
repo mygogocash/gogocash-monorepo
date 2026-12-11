@@ -8,7 +8,6 @@ import { goGoPassDeletionWarning } from "@mobile/account/storeBillingCopy";
 import { Text, TextInput } from "@mobile/theme/AppText";
 import { Link } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import type { UserProfileResponse } from "@mobile/api/profileTypes";
 import { safeHttpUrl } from "@mobile/api/safeHttpUrl";
 import {
   AppState,
@@ -40,28 +39,27 @@ import { LineAppIcon } from "@mobile/components/LineAppIcon";
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { OsGrantChecklistSection } from "@mobile/components/OsGrantChecklistSection";
 import { isDesignMixOn } from "@mobile/design/designMix";
-import { SettingsGuideRoute } from "@mobile/screens/guide/settings/SettingsGuideRoute";
+import {
+  SettingsGuideRoute,
+  settingsGuideDataRightsWords,
+} from "@mobile/screens/guide/settings/SettingsGuideRoute";
 import { GuideSheetPresence } from "@mobile/design/guide/GuideSheet";
 import { ProfileInfoPasswordSheet } from "@mobile/screens/guide/profileInfo/ProfileInfoPasswordSheet";
 import { PROFILE_INFO_GUIDE_COPY } from "@mobile/screens/guide/profileInfo/profileInfoGuideCopy";
 import { useProfileInfoPassword } from "@mobile/screens/guide/profileInfo/useProfileInfoPassword";
 import { openAppSettings } from "@mobile/lib/openAppSettings";
 import { getSharedMobileApiClient } from "@mobile/api/sharedClient";
-import { isGoGoPassSubscriptionStatus } from "@mobile/api/billingTypes";
-import { maskEmailForDisplay } from "@mobile/auth/maskEmail";
-import { forgetRememberedSignIn } from "@mobile/auth/rememberedSignIn";
-import { getSharedSessionStore } from "@mobile/auth/sharedSessionStore";
-import {
-  mobileSessionMatchesIdentity,
-  resolveMobileSessionIdentity,
-} from "@mobile/auth/session";
+import { resolveMobileSessionIdentity } from "@mobile/auth/session";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
 import { useEmailPasswordReset } from "@mobile/account/useEmailPasswordReset";
 import {
   CLOSURE_PAYOUT_COPY,
   closurePayoutNotice,
 } from "@mobile/account/accountClosurePayout";
-import { useAccountClosurePayoutStep } from "@mobile/account/useAccountClosurePayoutStep";
+import {
+  type AccountDataRights,
+  useAccountDataRights,
+} from "@mobile/account/useAccountDataRights";
 import { getMobileEnv } from "@mobile/config/env";
 import { useCopy, useCopyLine } from "@mobile/i18n/useCopy";
 import { useLocale } from "@mobile/i18n/LocaleProvider";
@@ -70,11 +68,8 @@ import {
   userErrorMessageFromUnknown,
 } from "@mobile/i18n/toastMessages";
 import { useToast } from "@mobile/hooks/useToast";
-import { useMobileLogout } from "@mobile/auth/useMobileLogout";
-import { createCustomerBillingApi } from "@mobile/billing/api";
 import { revenueCatCustomerCenterClient } from "@mobile/billing/revenuecatCustomerCenter";
 import { useGoGoPassPurchase } from "@mobile/billing/useGoGoPassPurchase";
-import { createPdpaApi, pdpaExportErrorMessage } from "@mobile/pdpa/api";
 import {
   createNotificationsApi,
   notificationPreferencesFallback,
@@ -147,25 +142,24 @@ const communityBanners: Record<CommunityCardModel["id"], ImageSourcePropType> =
     crunchbase: crunchbaseBanner,
   };
 
-/**
- * #1429 — the word a member must type to confirm account deletion.
- *
- * Case-sensitive on purpose: "delete" is what someone types by habit, "DELETE"
- * is what they type because they read the instruction and meant it. Not
- * translated — the member types these exact latin characters regardless of
- * locale, so translating it would make the gate unpassable for anyone whose
- * keyboard does not produce the localised word.
- */
-const ACCOUNT_DELETION_CONFIRM_WORD = "DELETE";
-
 export function CustomerAccountSettingsScreen() {
   const styles = useThemedStyles(createAccountSettingsScreenStyles);
   const tc = useCopy();
   const { width } = useWindowDimensions();
   // Design mix (owner, 2026-10-17): phones get Account Settings look A and the
   // drawn delete steps; wide screens keep this page.
-  if (width < mobileShellLayout.desktopBreakpoint && isDesignMixOn("guideAccountSettings")) {
-    return <SettingsGuideRoute />;
+  const guide =
+    width < mobileShellLayout.desktopBreakpoint &&
+    isDesignMixOn("guideAccountSettings");
+  // Slice 1.4: export and deletion have one owner here, above the width
+  // switch. Crossing the desktop line swaps the page under it, so a typed
+  // DELETE, an open confirm step and a request in flight stay. Each page
+  // keeps its own confirmation words.
+  const rights = useAccountDataRights(
+    guide ? settingsGuideDataRightsWords(tc) : undefined,
+  );
+  if (guide) {
+    return <SettingsGuideRoute rights={rights} />;
   }
   return (
     // Password + notification fields make this page keyboard-aware.
@@ -206,7 +200,7 @@ export function CustomerAccountSettingsScreen() {
        */}
       <OsGrantChecklistSection />
       <CommunitySection />
-      <PdpaDataRightsSection />
+      <PdpaDataRightsSection rights={rights} />
       {/* Owner placement 2026-08-15. Last on purpose: the terms are what the settings
           above are governed by, so the card closes the page rather than interrupting a
           run of controls. */}
@@ -889,330 +883,41 @@ function formatDeletionDate(iso: string, locale: string): string {
 
 // PDPA data portability + erasure (web parity: PdpaDataRightsSection).
 // Export posts to Nest POST /pdpa/data-export. Deletion is REAL (Google Play
-// policy, 2026-07-11): a two-tap confirm POSTs /user/account-deletion — the
-// backend schedules a 30-day anonymizing purge (cancellable by support within
-// the window) — then the session signs out.
-function PdpaDataRightsSection() {
+// policy, 2026-07-11): a confirm step with a typed DELETE POSTs
+// /user/account-deletion — the backend schedules a 30-day anonymizing purge
+// (cancellable within the window) — then the session signs out. The rules live
+// in useAccountDataRights, which the screen owns so both widths share them.
+function PdpaDataRightsSection({ rights }: { rights: AccountDataRights }) {
   const styles = useThemedStyles(createAccountSettingsScreenStyles);
   const { colors } = useTheme();
   const tc = useCopy();
   const { locale } = useLocale();
-  const toast = useToast();
-  const { logout } = useMobileLogout();
   const copyLine = useCopyLine();
-  // #3113 decision 17: the balance step's read; the design-mix page runs the
-  // same hook through useAccountDataRights.
   const {
-    read: readClosurePayout,
-    reset: resetClosurePayout,
-    state: closurePayoutState,
-  } = useAccountClosurePayoutStep();
-  const [confirmingDeletion, setConfirmingDeletion] = useState(false);
-  const [deletionBillingCheck, setDeletionBillingCheck] = useState<
-    "active" | "idle" | "inactive" | "unknown"
-  >("idle");
-  const [deletionManagementUrl, setDeletionManagementUrl] = useState<
-    string | null
-  >(null);
-  const [deletionCheckPending, setDeletionCheckPending] = useState(false);
-  /*
-   * #1429 — the typed confirmation.
-   *
-   * Deleting an account is irreversible and takes the member's cashback balance
-   * and history with it, but the guard was a second press of the SAME button in
-   * the SAME position: an accidental double tap, a fat-finger while scrolling,
-   * or a curious tap to see what happens all reached the same outcome as a
-   * deliberate decision. A word no mis-tap can produce is the cheapest guard
-   * that actually separates intent from accident.
-   */
-  const [deletionConfirmText, setDeletionConfirmText] = useState("");
-  const [deletionPending, setDeletionPending] = useState(false);
-  /*
-   * The scheduled purge date, read from GET /user/profile.
-   *
-   * `POST /user/account-deletion/cancel` shipped without a caller, so the 30-day
-   * grace window was real on the server and unreachable in the app — a member
-   * who changed their mind had to open a support ticket. Requesting deletion
-   * signs the session out, so this state is what a member sees when they sign
-   * back in during the window.
-   *
-   * Absent means no deletion pending: Mongo omits unset fields, so a profile
-   * response without the key is the normal case and must render nothing.
-   */
-  const [deletionScheduledFor, setDeletionScheduledFor] = useState<
-    string | null
-  >(null);
-  const [cancelPending, setCancelPending] = useState(false);
-  const [exportPending, setExportPending] = useState(false);
-  const exportPendingRef = useRef(false);
-  const sessionSnapshot = useMobileSessionSnapshot();
-  const snapshotIdentity = resolveMobileSessionIdentity(sessionSnapshot);
-  const sectionOwnerRef = useRef(snapshotIdentity);
-  if (!sectionOwnerRef.current && snapshotIdentity) {
-    sectionOwnerRef.current = snapshotIdentity;
-  }
-  const sectionReady = Boolean(sectionOwnerRef.current);
-  const deletionConfirmed =
-    !confirmingDeletion ||
-    deletionConfirmText === ACCOUNT_DELETION_CONFIRM_WORD;
-  const deletionOwnerRef = useRef(sectionOwnerRef.current);
-
-  useEffect(() => {
-    if (
-      confirmingDeletion &&
-      deletionOwnerRef.current &&
-      snapshotIdentity &&
-      !mobileSessionMatchesIdentity(sessionSnapshot, deletionOwnerRef.current)
-    ) {
-      deletionOwnerRef.current = null;
-      setConfirmingDeletion(false);
-      setDeletionConfirmText("");
-      setDeletionBillingCheck("idle");
-      setDeletionManagementUrl(null);
-      resetClosurePayout();
-    }
-  }, [
+    cancelPending,
+    cancelScheduledDeletion,
+    closurePayout,
     confirmingDeletion,
-    resetClosurePayout,
-    sessionSnapshot,
-    snapshotIdentity,
-  ]);
-
-  // Read the pending-deletion state so the grace window is visible and
-  // cancellable. Best-effort: a failed profile read must not block the export or
-  // deletion actions, so it simply leaves the notice hidden.
-  useEffect(() => {
-    let cancelled = false;
-    const readDeletionState = async () => {
-      try {
-        const client = await getSharedMobileApiClient(getMobileEnv().apiUrl);
-        if (!client) {
-          return;
-        }
-        const profile = (await client.get("/user/profile")) as
-          | UserProfileResponse
-          | null
-          | undefined;
-        if (cancelled) {
-          return;
-        }
-        const scheduledFor = profile?.deletion_scheduled_for;
-        setDeletionScheduledFor(
-          typeof scheduledFor === "string" && scheduledFor ? scheduledFor : null,
-        );
-      } catch {
-        // Leave the notice hidden rather than guessing at deletion state.
-      }
-    };
-    void readDeletionState();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  const submitExportRequest = async () => {
-    if (exportPendingRef.current) {
-      return;
-    }
-    exportPendingRef.current = true;
-    setExportPending(true);
-    try {
-      const env = getMobileEnv();
-      const sessionStore = await getSharedSessionStore();
-      const initiatingSession = await sessionStore?.getSession();
-      const requestIdentity = sectionOwnerRef.current;
-      if (
-        !sessionStore ||
-        !initiatingSession ||
-        !requestIdentity ||
-        !mobileSessionMatchesIdentity(initiatingSession, requestIdentity)
-      ) {
-        throw new Error("No authenticated session is available.");
-      }
-      const client = await getSharedMobileApiClient(env.apiUrl);
-      if (!client) {
-        toast.show(tc(toastErrorMessages.submitRequestFailed));
-        return;
-      }
-      await createPdpaApi(client, requestIdentity).requestDataExport({
-        // The PDPA export email ships in en/th only; other locales (vi, M2)
-        // receive the English export until a translated template exists.
-        locale: locale === "th" ? "th" : "en",
-      });
-      const currentSession = await sessionStore.getSession();
-      if (!mobileSessionMatchesIdentity(currentSession, requestIdentity)) {
-        throw new Error("The signed-in account changed during data export.");
-      }
-      const email =
-        typeof initiatingSession.email === "string"
-          ? initiatingSession.email.trim()
-          : "";
-      const masked = email ? maskEmailForDisplay(email) : null;
-      toast.show(
-        masked
-          ? `${tc("Request submitted")} — we'll email ${masked}`
-          : tc("Request submitted"),
-      );
-    } catch (error) {
-      toast.show(tc(pdpaExportErrorMessage(error)));
-    } finally {
-      exportPendingRef.current = false;
-      setExportPending(false);
-    }
-  };
-
-  const requestAccountDeletion = async () => {
-    if (!confirmingDeletion) {
-      if (deletionCheckPending) {
-        return;
-      }
-      setDeletionCheckPending(true);
-      try {
-        const sessionStore = await getSharedSessionStore();
-        const ownerIdentity = sectionOwnerRef.current;
-        if (
-          !sessionStore ||
-          !ownerIdentity ||
-          !mobileSessionMatchesIdentity(
-            await sessionStore.getSession(),
-            ownerIdentity,
-          )
-        ) {
-          toast.show(tc(toastErrorMessages.submitRequestFailed));
-          return;
-        }
-        // #3113 decision 17: the balance read runs beside the GoGoPass check
-        // and is never awaited, so it can neither block nor slow a deletion.
-        void readClosurePayout(ownerIdentity);
-        let billingCheck: "active" | "inactive" | "unknown" = "unknown";
-        let managementUrl: string | null = null;
-        try {
-          const client = await getSharedMobileApiClient(getMobileEnv().apiUrl);
-          if (client) {
-            const status = await createCustomerBillingApi(
-              client,
-              ownerIdentity,
-            ).getGoGoPassStatus();
-            if (isGoGoPassSubscriptionStatus(status)) {
-              managementUrl = status.managementUrl ?? null;
-              billingCheck = status.enabled
-                ? status.isActive
-                  ? "active"
-                  : "inactive"
-                : "unknown";
-            } else {
-              billingCheck = "unknown";
-            }
-          }
-        } catch {
-          billingCheck = "unknown";
-        }
-        deletionOwnerRef.current = ownerIdentity;
-        setDeletionBillingCheck(billingCheck);
-        setDeletionManagementUrl(managementUrl);
-        setConfirmingDeletion(true);
-      } catch {
-        resetClosurePayout();
-        toast.show(tc(toastErrorMessages.submitRequestFailed));
-      } finally {
-        setDeletionCheckPending(false);
-      }
-      return;
-    }
-    // #1429 — the word is the gate. Enforced here as well as on the button's
-    // `disabled` prop, so a replayed or programmatic press cannot slip past a
-    // guard that is only visual.
-    if (deletionConfirmText !== ACCOUNT_DELETION_CONFIRM_WORD) {
-      return;
-    }
-    if (deletionPending) {
-      return;
-    }
-    setDeletionPending(true);
-    try {
-      const sessionStore = await getSharedSessionStore();
-      const initiatingSession = await sessionStore?.getSession();
-      const requestIdentity = deletionOwnerRef.current;
-      if (
-        !sessionStore ||
-        !requestIdentity ||
-        !mobileSessionMatchesIdentity(initiatingSession, requestIdentity)
-      ) {
-        deletionOwnerRef.current = null;
-        setConfirmingDeletion(false);
-        setDeletionConfirmText("");
-        throw new Error("No authenticated session is available.");
-      }
-      const client = await getSharedMobileApiClient(getMobileEnv().apiUrl);
-      if (!client) {
-        throw new Error("No session client");
-      }
-      await client.post("/user/account-deletion", undefined, undefined, {
-        expectedSessionIdentity: requestIdentity,
-      });
-      // Sign-in B1: Welcome back must not greet a deleted account by name.
-      // Forgotten whoever is signed in by now: the phone holds one memory.
-      await forgetRememberedSignIn();
-      toast.show(
-        tc(
-          "Deletion scheduled. Your account will be permanently removed in 30 days.",
-        ),
-      );
-      const currentSession = await sessionStore.getSession();
-      if (!mobileSessionMatchesIdentity(currentSession, requestIdentity)) {
-        return;
-      }
-      const currentAccessToken =
-        resolveMobileSessionIdentity(currentSession)?.accessToken;
-      if (currentAccessToken) {
-        await logout({ expectedAccessToken: currentAccessToken });
-      }
-    } catch {
-      toast.show(tc("Could not complete your request. Please try again."));
-    } finally {
-      setDeletionPending(false);
-      setConfirmingDeletion(false);
-      setDeletionConfirmText("");
-      setDeletionBillingCheck("idle");
-      setDeletionManagementUrl(null);
-      resetClosurePayout();
-    }
-  };
-
-  const cancelScheduledDeletion = async () => {
-    if (cancelPending) {
-      return;
-    }
-    setCancelPending(true);
-    try {
-      const requestIdentity = deletionOwnerRef.current ?? sectionOwnerRef.current;
-      const client = await getSharedMobileApiClient(getMobileEnv().apiUrl);
-      if (!client) {
-        throw new Error("No session client");
-      }
-      await client.post(
-        "/user/account-deletion/cancel",
-        undefined,
-        undefined,
-        requestIdentity ? { expectedSessionIdentity: requestIdentity } : undefined,
-      );
-      // Clear locally rather than refetching: the member needs immediate
-      // confirmation that the account is staying, and the server has already
-      // cleared both deletion fields.
-      setDeletionScheduledFor(null);
-      toast.show(tc("Your account will not be deleted."));
-    } catch {
-      // Leave the notice in place on failure — clearing it would tell the member
-      // the deletion is cancelled when it is still scheduled.
-      toast.show(tc("Could not complete your request. Please try again."));
-    } finally {
-      setCancelPending(false);
-    }
-  };
+    deletionBillingCheck,
+    deletionCheckPending,
+    deletionConfirmText,
+    deletionConfirmed,
+    deletionManageLink,
+    deletionPending,
+    deletionScheduledFor,
+    exportPending,
+    requestAccountDeletion,
+    sectionReady,
+    setDeletionConfirmText,
+    submitExportRequest,
+  } = rights;
+  // This page links the verified management URL when the server sent one.
+  const deletionManagementUrl =
+    deletionManageLink.kind === "link" ? deletionManageLink.url : null;
 
   // #3113 decision 17: the balance box shows only inside the confirm step.
   const closureNotice = confirmingDeletion
-    ? closurePayoutNotice(closurePayoutState)
+    ? closurePayoutNotice(closurePayout)
     : null;
 
   return (
