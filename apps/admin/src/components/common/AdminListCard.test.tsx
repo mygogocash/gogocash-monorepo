@@ -119,7 +119,7 @@ describe("AdminListCard > facts on a phone (#9005)", () => {
           {
             label: "Account no.",
             value: "660-984045-8",
-            copy: "6609840458",
+            copy: "1234567890",
             copyTitle: "Copy account number",
           },
         ]}
@@ -131,7 +131,7 @@ describe("AdminListCard > facts on a phone (#9005)", () => {
     );
 
     await vi.waitFor(() => {
-      expect(writeText).toHaveBeenCalledWith("6609840458");
+      expect(writeText).toHaveBeenCalledWith("1234567890");
     });
     expect(onClick).not.toHaveBeenCalled();
   });
@@ -148,8 +148,8 @@ describe("AdminListCard > facts on a phone (#9005)", () => {
         facts={[
           {
             label: "Account no.",
-            value: "6609840458",
-            copy: "6609840458",
+            value: "1234567890",
+            copy: "1234567890",
             copyTitle: "Copy account number",
           },
         ]}
@@ -171,8 +171,8 @@ describe("AdminListCard > facts on a phone (#9005)", () => {
         facts={[
           {
             label: "Account no.",
-            value: "6609840458",
-            copy: "6609840458",
+            value: "1234567890",
+            copy: "1234567890",
             copyTitle: "Copy account number",
           },
         ]}
@@ -242,13 +242,13 @@ describe("AdminListCard > facts on a phone (#9005)", () => {
       <AdminListCard
         title="Ada User"
         facts={[
-          { label: "Transfer", value: "244.95 THB", emphasis: true },
+          { label: "Transfer", value: "200.78 THB", emphasis: true },
           { label: "Bank", value: "SCB" },
         ]}
       />,
     );
 
-    const transfer = screen.getByText("244.95 THB").closest("dd");
+    const transfer = screen.getByText("200.78 THB").closest("dd");
     const bank = screen.getByText("SCB").closest("dd");
     expect(transfer).toHaveClass("text-head-md", "font-semibold");
     expect(bank).toHaveClass("text-sm");

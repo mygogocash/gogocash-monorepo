@@ -57,16 +57,20 @@ function renderRow(overrides: Record<string, unknown>) {
       {
         _id: "withdraw-1",
         address: "",
-        account_name: "Pholchavate",
+        account_name: "Somchai Jaidee",
         bank_name: "Siam Commercial Bank",
-        account_number: "4370161027",
+        account_number: "9876543210",
         amount_total: 2233.94,
         amount_net: 2233.94,
         percent_fee: 0,
         status: "pending",
         method: "bank_transfer",
         tx_hash: "",
-        user_id: { _id: "user-1", username: "jobjob", email: "a@example.com" },
+        user_id: {
+          _id: "user-1",
+          username: "walletuser",
+          email: "a@example.com",
+        },
         conversion_id: [] as number[],
         currency: "THB",
         createdAt: "2026-08-08T05:00:00.000Z",
@@ -140,7 +144,7 @@ describe("WithdrawTable METHOD cell (#9005)", () => {
       method: "minipay_manual",
       address: "0x7a3f9b2c4d5e6f708192a3b4c5d6e7f8091a2c91",
       tx_hash: "0xfeedbeef",
-      account_name: "jobjob",
+      account_name: "walletuser",
       bank_name: "",
       account_number: "",
       currency: "USDC",
@@ -157,7 +161,7 @@ describe("WithdrawTable METHOD cell (#9005)", () => {
 
     expect(await readMethodLines()).toEqual([
       "Bank Name: Siam Commercial Bank",
-      "Account Number: 4370161027",
+      "Account Number: 9876543210",
     ]);
   });
 
@@ -170,7 +174,7 @@ describe("WithdrawTable METHOD cell (#9005)", () => {
       method: "minipay_manual",
       address: "  0x7a3f9b2c4d5e6f708192a3b4c5d6e7f8091a2c91 ",
       tx_hash: "",
-      account_name: "jobjob",
+      account_name: "walletuser",
       bank_name: "",
       account_number: "",
       currency: "USDC",
@@ -247,6 +251,6 @@ describe("WithdrawTable METHOD cell (#9005)", () => {
         }),
       );
     });
-    expect(writeText).toHaveBeenCalledWith("Pholchavate");
+    expect(writeText).toHaveBeenCalledWith("Somchai Jaidee");
   });
 });
