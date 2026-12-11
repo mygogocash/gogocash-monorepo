@@ -18,8 +18,9 @@
  * and an admin has signed off on it: live in that country (which already rules
  * out `cashback_allowed: false`, #2874), "Partner allows cashback" answered Yes
  * (#3112: a missing or null answer is left out, although serving still treats
- * it as allowed), a member rate the app shows, taps below the mint circuit
- * threshold, and not reported missing by the partner at the last rate check.
+ * it as allowed), a member rate the app shows, the mint circuit not currently
+ * open (below the failure threshold or past its 6-hour cooldown), and not
+ * reported missing by the partner at the last rate check.
  *
  * Rates are ranked only when they can be compared: every usable link from one
  * partner, each with a single percent. Partners report rates in different units
@@ -30,7 +31,7 @@
  * "Brand" here is the Brand record (the brand page's grouping), because the
  * suggestion sits next to the main-link pick stored on that record.
  */
-import { BRAND_MINT_CIRCUIT_FAILURE_THRESHOLD } from 'src/involve/brand-mint-circuit';
+import { brandMintCircuitIsOpen } from 'src/involve/brand-mint-circuit';
 import { isCashbackAllowedAnswered } from 'src/offer/cashback-allowed';
 import {
   memberCashbackPercent,
@@ -166,6 +167,7 @@ function checkState(
 function candidate(
   link: ProgrammeView,
   health: LinkHealth,
+  now: Date,
 ): SuggestionCandidate {
   const state = checkState(health);
   const error = health.partner_last_sync_error ?? null;
@@ -183,8 +185,10 @@ function candidate(
   // The gate follows the member rate the app shows (#3129). With none, the app
   // shows no figure at all, so the link is left out.
   else if (shown == null) excluded = 'no_member_rate';
-  else if (failures >= BRAND_MINT_CIRCUIT_FAILURE_THRESHOLD)
-    excluded = 'taps_failing';
+  // Match `storedPickBrokenReason` and `brand-page.util.ts` (#4537/#3883):
+  // once the 6-hour mint-circuit cooldown expires, a live link is half-open
+  // and eligible again until a trial mint succeeds or fails.
+  else if (brandMintCircuitIsOpen(health, now)) excluded = 'taps_failing';
   else if (
     state === 'failed' &&
     error === 'provider_no_confirmed_commercial_data'
@@ -238,8 +242,13 @@ export function suggestMainLink(input: {
   links: readonly ProgrammeView[];
   currentMainId: string | null;
   healthOf: (offerId: string) => LinkHealth;
+  /** Clock for checking the 6-hour mint-circuit cooldown. */
+  now?: Date;
 }): LinkSuggestion {
-  const all = input.links.map((l) => candidate(l, input.healthOf(l.offer_id)));
+  const now = input.now ?? new Date();
+  const all = input.links.map((l) =>
+    candidate(l, input.healthOf(l.offer_id), now),
+  );
   const eligible = all.filter((c) => c.eligible).sort(byRate);
   const excluded = all.filter((c) => !c.eligible).sort(byName);
   // Rates rank only when they can be compared: one partner, each with a single
@@ -302,8 +311,15 @@ export type AutoPickReason = Exclude<
 
 /** Why the system set no Primary in a country (#3883). */
 export type AutoPickSkip =
-  /** A saved order, or a pick stored for the country or on the All tab. */
+  /** A saved order, or a working admin pick stored for the country or All tab. */
   | 'already_chosen'
+  /** The system's own current pick is still the best link. */
+  | 'already_best'
+  /**
+   * The system's own working pick is beaten only within the 0.1-point band;
+   * kept to avoid daily flips (#3883 Option A).
+   */
+  | 'within_close_call'
   /** Fewer than two live links: one is used without a choice. */
   | 'not_a_choice'
   /**
@@ -319,6 +335,72 @@ export type AutoPickSkip =
   | 'sub_programme'
   /** The winner's rate was never checked, or its last check failed. */
   | 'rate_unchecked';
+
+/** Why a stored pick can no longer serve customers (#3883 Option A). */
+export type StoredPickBrokenReason =
+  | 'gone'
+  | 'cashback_not_allowed'
+  | 'not_live'
+  | 'taps_failing'
+  | 'partner_not_listing';
+
+/** Why auto-pick replaced a previously stored pick (#3883 Option A). */
+export type AutoPickReplaceReason = StoredPickBrokenReason | 'better_link';
+
+/** The stored pick that auto-pick is replacing (#3883 Option A). */
+export type AutoPickReplaced = {
+  offer_id: string;
+  name: string | null;
+  by: 'admin' | 'system';
+  reason: AutoPickReplaceReason;
+};
+
+/**
+ * #3883 Option A: the existing choice stored for this country before auto-pick
+ * runs.
+ * - `saved_order`: an admin saved a program order (`program_orders`), which
+ *   owns Primary and fallback; auto-pick never touches it.
+ * - `stored_pick`: a stored `main_links` pick applies to this country (no saved
+ *   order). `by: 'admin'` stays while working and is replaced when it stops
+ *   working; `by: 'system'` is replaced when it stops working or another link
+ *   now wins outside the 0.1-point band.
+ * - `none`: nobody has chosen yet.
+ */
+export type AutoPickExisting =
+  | { kind: 'none' }
+  | { kind: 'saved_order' }
+  | {
+      kind: 'stored_pick';
+      offer_id: string;
+      by: 'admin' | 'system';
+    };
+
+/**
+ * #3883 Option A: whether a stored pick has stopped working, checked directly
+ * so a legacy admin pick whose "Partner allows cashback" is unanswered (which
+ * still serves customers) is not treated as broken unless its taps fail or the
+ * partner stopped listing it. Uses `brandMintCircuitIsOpen(health, now)` so a
+ * link whose 6-hour mint-circuit cooldown passed (and `CatalogueAutoReturnService`
+ * just brought back live) is not falsely treated as broken.
+ */
+export function storedPickBrokenReason(
+  link: ProgrammeView | undefined,
+  health: LinkHealth,
+  now: Date = new Date(),
+): StoredPickBrokenReason | null {
+  if (!link) return 'gone';
+  if (link.state === 'cashback_not_allowed') return 'cashback_not_allowed';
+  if (link.state !== 'live') return 'not_live';
+  if (brandMintCircuitIsOpen(health, now)) return 'taps_failing';
+  if (
+    checkState(health) === 'failed' &&
+    (health.partner_last_sync_error ?? null) ===
+      'provider_no_confirmed_commercial_data'
+  ) {
+    return 'partner_not_listing';
+  }
+  return null;
+}
 
 /**
  * #3883 review round 1: link states that never come back live by
@@ -350,6 +432,7 @@ export type AutoPick =
       offer_id: string;
       reason: AutoPickReason;
       candidate: SuggestionCandidate;
+      replaced: AutoPickReplaced | null;
       skipped: null;
     }
   | {
@@ -357,26 +440,27 @@ export type AutoPick =
       offer_id: null;
       reason: null;
       candidate: null;
+      replaced: null;
       skipped: AutoPickSkip;
     };
 
 /**
- * #3883: the program the system makes the Primary of a country nobody has
- * chosen one for, by the suggestion's own rule above (owner, 22 Oct 2026:
- * "the pick rules are correct; the system should now apply them on its own").
+ * #3883 (Option A, founder decision 11 Dec 2026): the program the system makes
+ * the Primary of a country by the suggestion's own rule above.
  *
- * - A choice already made stays: an admin's pick, a pick on the All tab that
- *   works here, or a saved order (D13, 25 Oct: an admin's pick stays until it
- *   stops working, and the daily check only suggests). What happens once a
- *   stored pick stops working is not this rule's call.
+ * - A saved program order stays (it owns Primary and fallback).
+ * - An admin's working pick stays (D13: the daily check only suggests). Once a
+ *   stored pick stops working (gone, switched off, paused/hidden by partner,
+ *   cashback not allowed, taps failing, or partner not listing), it may be
+ *   replaced — including an admin's pick.
+ * - The system's own prior pick is replaced when it stops working, becomes
+ *   ineligible, or another link now wins outside the 0.1-point band (to avoid
+ *   daily flips).
  * - Links from more than one partner: nothing, so the system never chooses
  *   a partner (founder, 30 Oct: Lazada TH keeps waiting and an admin is asked
  *   to choose). Every link that can come back live without an admin counts
- *   (switched off, paused, hidden, waiting for review), else its partner
- *   would find the system's pick in place, counted as a choice, once it is
- *   back; only a rejected link and one the partner does not allow cashback on
- *   do not (#3883 review round 1).
- * - Otherwise the suggestion's winner, or nothing when it names none.
+ *   (switched off, paused, hidden, waiting for review); only a rejected link
+ *   and one the partner does not allow cashback on do not (#3883 review round 1).
  * - Left to an admin until the founder relaxes them (review round 1): a tie
  *   that only the name decides, a sub-programme winner (KOL, Bonus,
  *   Non-deeplinkable), and a winner whose rate was never checked or whose
@@ -386,18 +470,42 @@ export function autoPickMainLink(input: {
   country: string;
   links: readonly ProgrammeView[];
   healthOf: (offerId: string) => LinkHealth;
-  /** A saved order, or a stored pick that applies to this country. */
-  chosen: boolean;
+  /** Existing choice stored for this country (#3883 Option A). */
+  existing?: AutoPickExisting;
+  /** Legacy shorthand when `existing` is omitted (`true` → `saved_order`). */
+  chosen?: boolean;
+  /** Clock for checking the 6-hour mint-circuit cooldown. */
+  now?: Date;
 }): AutoPick {
   const { country } = input;
+  const now = input.now ?? new Date();
   const skip = (skipped: AutoPickSkip): AutoPick => ({
     country,
     offer_id: null,
     reason: null,
     candidate: null,
+    replaced: null,
     skipped,
   });
-  if (input.chosen) return skip('already_chosen');
+  const existing: AutoPickExisting =
+    input.existing ??
+    (input.chosen ? { kind: 'saved_order' } : { kind: 'none' });
+  if (existing.kind === 'saved_order') return skip('already_chosen');
+
+  let existingLink: ProgrammeView | undefined;
+  let existingBroken: StoredPickBrokenReason | null = null;
+  if (existing.kind === 'stored_pick') {
+    existingLink = input.links.find((l) => l.offer_id === existing.offer_id);
+    existingBroken = storedPickBrokenReason(
+      existingLink,
+      existingLink ? input.healthOf(existingLink.offer_id) : {},
+      now,
+    );
+    if (existing.by === 'admin' && existingBroken === null) {
+      return skip('already_chosen');
+    }
+  }
+
   const live = input.links.filter((l) => l.state === 'live');
   if (live.length < 2) return skip('not_a_choice');
   const partners = new Set(
@@ -409,33 +517,81 @@ export function autoPickMainLink(input: {
   const suggestion = suggestMainLink({
     country,
     links: input.links,
-    currentMainId: null,
+    currentMainId: existing.kind === 'stored_pick' ? existing.offer_id : null,
     healthOf: input.healthOf,
+    now,
   });
   const winner = suggestion.candidates[0];
   if (!suggestion.suggested_offer_id || !winner) {
     return skip(suggestion.reason as AutoPickSkip);
   }
   if (suggestion.reason === 'tie') return skip('name_tie');
+  if (
+    existing.kind === 'stored_pick' &&
+    existingBroken === null &&
+    winner.offer_id === existing.offer_id
+  ) {
+    return skip('already_best');
+  }
   if (isSubProgramme(input.healthOf(winner.offer_id))) {
     return skip('sub_programme');
   }
   if (winner.last_rate_check.state !== 'succeeded') {
     return skip('rate_unchecked');
   }
+  if (
+    existing.kind === 'stored_pick' &&
+    existing.by === 'system' &&
+    existingBroken === null
+  ) {
+    const current = suggestion.candidates.find(
+      (c) => c.offer_id === existing.offer_id,
+    );
+    if (
+      current?.eligible &&
+      current.rate != null &&
+      winner.rate != null &&
+      winner.rate - current.rate <= CLOSE_CALL_POINTS + EPSILON
+    ) {
+      return skip('within_close_call');
+    }
+  }
+  const replaced: AutoPickReplaced | null =
+    existing.kind === 'stored_pick'
+      ? {
+          offer_id: existing.offer_id,
+          name: existingLink?.name ?? null,
+          by: existing.by,
+          reason: existingBroken ?? 'better_link',
+        }
+      : null;
   return {
     country,
     offer_id: suggestion.suggested_offer_id,
     reason: suggestion.reason as AutoPickReason,
     candidate: winner,
+    replaced,
     skipped: null,
   };
 }
 
+const BROKEN_LABEL: Record<StoredPickBrokenReason, string> = {
+  not_live: 'no longer live',
+  cashback_not_allowed: 'cashback not allowed',
+  taps_failing: 'taps failing',
+  partner_not_listing: 'no longer listed by partner',
+  gone: 'no longer part of this country',
+};
+
 /**
- * The brand history line for the system's pick: "Made Shopee TH - CPS
- * primary in Thailand, where none was chosen: it has the highest member rate
- * (15%)". The history marks it as the system, with the date and time.
+ * The brand history line for the system's pick:
+ * - none chosen before: "Made Shopee TH - CPS primary in Thailand, where none
+ *   was chosen: it has the highest member rate (15%)"
+ * - broken pick replaced: "Made Shopee TH - CPS primary in Thailand (replaced
+ *   Shopee TH - App, no longer live): it has the highest member rate (15%)"
+ * - prior system pick replaced: "Made Shopee TH - CPS primary in Thailand
+ *   (replaced the system's pick Shopee TH - App): it has the highest member
+ *   rate (15%)"
  */
 export function autoPickSummary(pick: {
   country: string;
@@ -444,6 +600,7 @@ export function autoPickSummary(pick: {
     SuggestionCandidate,
     'name' | 'member_rate' | 'total_approval_days'
   >;
+  replaced?: AutoPickReplaced | null;
 }): string {
   const { name, member_rate: rate, total_approval_days: days } = pick.candidate;
   const why: Record<AutoPickReason, string> = {
@@ -451,5 +608,16 @@ export function autoPickSummary(pick: {
     close_call_shorter_approval: `its member rate (${rate}) is within ${CLOSE_CALL_POINTS} point of the highest and its approval is the shortest (${days} days)`,
     only_eligible_link: 'it is the only program there that can serve members',
   };
-  return `Made ${name} primary in ${countryName(pick.country)}, where none was chosen: ${why[pick.reason]}`;
+  const where = countryName(pick.country);
+  if (!pick.replaced) {
+    return `Made ${name} primary in ${where}, where none was chosen: ${why[pick.reason]}`;
+  }
+  const previous = pick.replaced.name ?? 'the previous primary';
+  const context =
+    pick.replaced.reason === 'better_link'
+      ? pick.replaced.name
+        ? `replaced the system's pick ${pick.replaced.name}`
+        : "replaced the system's previous pick"
+      : `replaced ${previous}, ${BROKEN_LABEL[pick.replaced.reason]}`;
+  return `Made ${name} primary in ${where} (${context}): ${why[pick.reason]}`;
 }

@@ -1034,6 +1034,344 @@ export function describeBrandPagesPortContract(
         ).resolves.toBe(false);
         expect(await h.stored('brands')).toEqual([other]);
       });
+
+      describe('replacing an existing pick (#3883 Option A)', () => {
+        const previous: MainLinkEntry = {
+          country: 'TH',
+          offer_id: offerId(1),
+          set_by: 'the system',
+          set_at: at(5),
+        };
+        const replaceGuard = {
+          ...guard,
+          replacing: [previous],
+        };
+
+        it('replaces the matching country entry and keeps other countries, null entries and orders', async () => {
+          const sg = storedMainLink(mainLink('SG', offerId(3), 1));
+          const seed = brand(1, {
+            main_links: [sg, null, storedMainLink(previous)],
+            program_orders: [
+              storedOrder(order('SG', [offerId(3)], offerId(3), 2)),
+            ],
+          });
+          await h.store('brands', seed);
+          const nextPick = systemPick('TH', offerId(2));
+
+          await expect(
+            port.saveSystemPick(brandId(1), nextPick, replaceGuard),
+          ).resolves.toBe(true);
+
+          const after = await expectOnlyEntriesChanged(seed, ['main_links']);
+          expect(after.main_links).toEqual([
+            sg,
+            null,
+            { ...nextPick, offer_id: oid(offerId(2)) },
+          ]);
+        });
+
+        it('matches a legacy country entry with no set_at or explicit null set_by/set_at, and refuses if it gained a set_at meanwhile', async () => {
+          const legacy: MainLinkEntry = {
+            country: 'TH',
+            offer_id: offerId(1),
+            set_by: 'synthetic-admin@example.invalid',
+          };
+          const seed = brand(1, {
+            main_links: [storedMainLink(legacy)],
+          });
+          await h.store('brands', seed);
+
+          await expect(
+            port.saveSystemPick(brandId(1), systemPick('TH', offerId(2)), {
+              ...guard,
+              replacing: [legacy],
+            }),
+          ).resolves.toBe(true);
+
+          await h.reset();
+          const explicitNulls = {
+            country: 'TH',
+            offer_id: offerId(1),
+            set_by: null as unknown as string,
+            set_at: null as unknown as Date,
+          };
+          const withNulls = brand(1, {
+            main_links: [storedMainLink(explicitNulls)],
+          });
+          await h.store('brands', withNulls);
+
+          await expect(
+            port.saveSystemPick(brandId(1), systemPick('TH', offerId(2)), {
+              ...guard,
+              replacing: [{ country: 'TH', offer_id: offerId(1) }],
+            }),
+          ).resolves.toBe(true);
+
+          await h.reset();
+          const withDate = brand(1, {
+            main_links: [storedMainLink({ ...legacy, set_at: at(9) })],
+          });
+          await h.store('brands', withDate);
+
+          await expect(
+            port.saveSystemPick(brandId(1), systemPick('TH', offerId(2)), {
+              ...guard,
+              replacing: [legacy],
+            }),
+          ).resolves.toBe(false);
+          expect(await h.stored('brands')).toEqual([withDate]);
+        });
+
+        it('replaces multiple country entries together and refuses a partial match or absent main_links', async () => {
+          const older: MainLinkEntry = {
+            country: 'TH',
+            offer_id: offerId(1),
+            set_by: 'synthetic-admin@example.invalid',
+            set_at: at(2),
+          };
+          const newer: MainLinkEntry = {
+            country: 'TH',
+            offer_id: offerId(1),
+            set_by: 'the system',
+            set_at: at(5),
+          };
+          const seed = brand(1, {
+            main_links: [storedMainLink(older), storedMainLink(newer)],
+          });
+          await h.store('brands', seed);
+          const nextPick = systemPick('TH', offerId(2));
+
+          await expect(
+            port.saveSystemPick(brandId(1), nextPick, {
+              ...guard,
+              replacing: [older, newer],
+            }),
+          ).resolves.toBe(true);
+          const after = await expectOnlyEntriesChanged(seed, ['main_links']);
+          expect(after.main_links).toEqual([
+            { ...nextPick, offer_id: oid(offerId(2)) },
+          ]);
+
+          // Partial match (only one of the two expected entries stored): refuse.
+          await h.reset();
+          const partial = brand(1, { main_links: [storedMainLink(newer)] });
+          await h.store('brands', partial);
+          await expect(
+            port.saveSystemPick(brandId(1), nextPick, {
+              ...guard,
+              replacing: [older, newer],
+            }),
+          ).resolves.toBe(false);
+          expect(await h.stored('brands')).toEqual([partial]);
+
+          // Absent main_links when expecting a pick to replace: refuse.
+          await h.reset();
+          const missingLinks = brand(1);
+          await h.store('brands', missingLinks);
+          await expect(
+            port.saveSystemPick(brandId(1), nextPick, replaceGuard),
+          ).resolves.toBe(false);
+          expect(await h.stored('brands')).toEqual([missingLinks]);
+        });
+
+        it('normalizes an uppercase hex offer_id in the saved system pick', async () => {
+          const seed = brand(1, { main_links: [storedMainLink(previous)] });
+          await h.store('brands', seed);
+          const upperPick = systemPick('TH', offerId(2).toUpperCase());
+
+          await expect(
+            port.saveSystemPick(brandId(1), upperPick, replaceGuard),
+          ).resolves.toBe(true);
+          const readBack = await port.brandForPage(brandId(1));
+          expect(readBack?.main_links).toEqual([
+            { ...systemPick('TH', offerId(2)), offer_id: offerId(2) },
+          ]);
+        });
+
+        it.each([
+          [
+            'the country entry was removed',
+            { main_links: [storedMainLink(mainLink('SG', offerId(3), 1))] },
+          ],
+          [
+            'the country entry offer_id changed',
+            {
+              main_links: [
+                storedMainLink({ ...previous, offer_id: offerId(2) }),
+              ],
+            },
+          ],
+          [
+            'the country entry set_by changed',
+            {
+              main_links: [
+                storedMainLink({
+                  ...previous,
+                  set_by: 'synthetic-admin@example.invalid',
+                }),
+              ],
+            },
+          ],
+          [
+            'the country entry set_at changed',
+            {
+              main_links: [storedMainLink({ ...previous, set_at: at(6) })],
+            },
+          ],
+          [
+            'a second country entry was added alongside the expected one',
+            {
+              main_links: [
+                storedMainLink(previous),
+                storedMainLink(mainLink('TH', offerId(2), 7)),
+              ],
+            },
+          ],
+          [
+            'a saved order was added for the country',
+            {
+              main_links: [storedMainLink(previous)],
+              program_orders: [
+                storedOrder(order('TH', [offerId(1), offerId(2)], null, 7)),
+              ],
+            },
+          ],
+          [
+            'a brand-wide pick of a country link was added',
+            {
+              main_links: [
+                storedMainLink(previous),
+                storedMainLink(mainLink(BRAND_WIDE, offerId(2), 7)),
+              ],
+            },
+          ],
+        ])(
+          'answers false and writes nothing when %s',
+          async (_what, fields) => {
+            const seed = brand(1, fields);
+            await h.store('brands', seed);
+
+            await expect(
+              port.saveSystemPick(
+                brandId(1),
+                systemPick('TH', offerId(2)),
+                replaceGuard,
+              ),
+            ).resolves.toBe(false);
+            expect(await h.stored('brands')).toEqual([seed]);
+          },
+        );
+
+        it('allows an already-seen broken brand-wide pick to remain untouched while refusing a new or updated one', async () => {
+          const brokenAll: MainLinkEntry = {
+            country: BRAND_WIDE,
+            offer_id: offerId(1),
+            set_by: 'synthetic-admin@example.invalid',
+            set_at: at(4),
+          };
+          const seed = brand(1, {
+            main_links: [storedMainLink(brokenAll)],
+          });
+          await h.store('brands', seed);
+          const nextPick = systemPick('TH', offerId(2));
+
+          await expect(
+            port.saveSystemPick(brandId(1), nextPick, {
+              ...guard,
+              allowedBrandWide: [brokenAll],
+            }),
+          ).resolves.toBe(true);
+          const after = await expectOnlyEntriesChanged(seed, ['main_links']);
+          expect(after.main_links).toEqual([
+            storedMainLink(brokenAll),
+            { ...nextPick, offer_id: oid(offerId(2)) },
+          ]);
+
+          await h.reset();
+          const refreshedAll = brand(1, {
+            main_links: [storedMainLink({ ...brokenAll, set_at: at(10) })],
+          });
+          await h.store('brands', refreshedAll);
+          await expect(
+            port.saveSystemPick(brandId(1), nextPick, {
+              ...guard,
+              allowedBrandWide: [brokenAll],
+            }),
+          ).resolves.toBe(false);
+          expect(await h.stored('brands')).toEqual([refreshedAll]);
+
+          await h.reset();
+          const differentAll = brand(1, {
+            main_links: [storedMainLink(mainLink(BRAND_WIDE, offerId(2), 10))],
+          });
+          await h.store('brands', differentAll);
+          await expect(
+            port.saveSystemPick(brandId(1), nextPick, {
+              ...guard,
+              allowedBrandWide: [brokenAll],
+            }),
+          ).resolves.toBe(false);
+          expect(await h.stored('brands')).toEqual([differentAll]);
+        });
+
+        it('checks replacing and allowedBrandWide together, including multiple brand-wide entries', async () => {
+          const olderAll: MainLinkEntry = {
+            country: BRAND_WIDE,
+            offer_id: offerId(1),
+            set_by: 'synthetic-admin@example.invalid',
+            set_at: at(2),
+          };
+          const newerAll: MainLinkEntry = {
+            country: BRAND_WIDE,
+            offer_id: offerId(1),
+            set_by: 'synthetic-admin@example.invalid',
+            set_at: at(4),
+          };
+          const seed = brand(1, {
+            main_links: [
+              storedMainLink(olderAll),
+              storedMainLink(newerAll),
+              storedMainLink(previous),
+            ],
+          });
+          await h.store('brands', seed);
+          const nextPick = systemPick('TH', offerId(2));
+
+          await expect(
+            port.saveSystemPick(brandId(1), nextPick, {
+              ...guard,
+              replacing: [previous],
+              allowedBrandWide: [olderAll, newerAll],
+            }),
+          ).resolves.toBe(true);
+          const after = await expectOnlyEntriesChanged(seed, ['main_links']);
+          expect(after.main_links).toEqual([
+            storedMainLink(olderAll),
+            storedMainLink(newerAll),
+            { ...nextPick, offer_id: oid(offerId(2)) },
+          ]);
+
+          // Extra unallowed ALL entry alongside the expected country pick: refuse.
+          await h.reset();
+          const extraAll = brand(1, {
+            main_links: [
+              storedMainLink(olderAll),
+              storedMainLink(newerAll),
+              storedMainLink(mainLink(BRAND_WIDE, offerId(2), 11)),
+              storedMainLink(previous),
+            ],
+          });
+          await h.store('brands', extraAll);
+          await expect(
+            port.saveSystemPick(brandId(1), nextPick, {
+              ...guard,
+              replacing: [previous],
+              allowedBrandWide: [olderAll, newerAll],
+            }),
+          ).resolves.toBe(false);
+          expect(await h.stored('brands')).toEqual([extraAll]);
+        });
+      });
     });
 
     describe('takeBackSystemPick', () => {
@@ -1072,6 +1410,97 @@ export function describeBrandPagesPortContract(
 
         const after = await expectOnlyEntriesChanged(seed, ['main_links']);
         expect(after.main_links).toEqual([]);
+      });
+
+      it('with restore: puts back the previous entries only while the pick is still stored', async () => {
+        const pick = systemPick('TH', offerId(2));
+        const previous: MainLinkEntry = {
+          country: 'TH',
+          offer_id: offerId(1),
+          set_by: 'synthetic-admin@example.invalid',
+          set_at: at(5),
+        };
+        const sg = storedMainLink(mainLink('SG', offerId(3), 1));
+        const seed = brand(1, {
+          main_links: [sg, { ...pick, offer_id: oid(offerId(2)) }],
+        });
+        await h.store('brands', seed);
+
+        await port.takeBackSystemPick(brandId(1), pick, [previous]);
+
+        const after = await expectOnlyEntriesChanged(seed, ['main_links']);
+        expect(after.main_links).toEqual([sg, storedMainLink(previous)]);
+
+        // If an admin already overwrote the pick, restore does nothing.
+        await h.reset();
+        const adminPick = storedMainLink(mainLink('TH', offerId(3), 40));
+        const overwritten = brand(1, { main_links: [sg, adminPick] });
+        await h.store('brands', overwritten);
+
+        await port.takeBackSystemPick(brandId(1), pick, [previous]);
+
+        expect(await h.stored('brands')).toEqual([overwritten]);
+
+        // If an admin saved a program order for the country meanwhile, restore refuses to clobber it.
+        await h.reset();
+        const withSavedOrder = brand(1, {
+          main_links: [sg, { ...pick, offer_id: oid(offerId(2)) }],
+          program_orders: [
+            storedOrder(order('TH', [offerId(2), offerId(1)], offerId(2), 41)),
+          ],
+        });
+        await h.store('brands', withSavedOrder);
+
+        await port.takeBackSystemPick(brandId(1), pick, [previous]);
+
+        expect(await h.stored('brands')).toEqual([withSavedOrder]);
+
+        // If another pick for the same country appeared alongside the system pick, restore refuses.
+        await h.reset();
+        const withExtraCountryPick = brand(1, {
+          main_links: [sg, { ...pick, offer_id: oid(offerId(2)) }, adminPick],
+        });
+        await h.store('brands', withExtraCountryPick);
+
+        await port.takeBackSystemPick(brandId(1), pick, [previous]);
+
+        expect(await h.stored('brands')).toEqual([withExtraCountryPick]);
+
+        // Absent main_links with restore writes nothing.
+        await h.reset();
+        const noLinks = brand(1);
+        await h.store('brands', noLinks);
+
+        await port.takeBackSystemPick(brandId(1), pick, [previous]);
+
+        expect(await h.stored('brands')).toEqual([noLinks]);
+      });
+
+      it('with restore: puts back legacy (no set_at) and multiple previous entries verbatim', async () => {
+        const pick = systemPick('TH', offerId(2));
+        const legacy: MainLinkEntry = {
+          country: 'TH',
+          offer_id: offerId(1),
+          set_by: 'synthetic-admin@example.invalid',
+        };
+        const newer: MainLinkEntry = {
+          country: 'TH',
+          offer_id: offerId(1),
+          set_by: 'the system',
+          set_at: at(6),
+        };
+        const seed = brand(1, {
+          main_links: [{ ...pick, offer_id: oid(offerId(2)) }],
+        });
+        await h.store('brands', seed);
+
+        await port.takeBackSystemPick(brandId(1), pick, [legacy, newer]);
+
+        const after = await expectOnlyEntriesChanged(seed, ['main_links']);
+        expect(after.main_links).toEqual([
+          storedMainLink(legacy),
+          storedMainLink(newer),
+        ]);
       });
     });
 
