@@ -50,6 +50,12 @@ vi.mock("@mobile/analytics/bus", async (importOriginal) => ({
   trackClientEvent: telemetry.track,
 }));
 
+// The confirm re-reads after a watched ad run back to back here, not 1.5 s apart.
+vi.mock("@mobile/ads/playRewardedAd", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@mobile/ads/playRewardedAd")>()),
+  REWARDED_AD_CONFIRM_RETRY_DELAYS_MS: [0, 0, 0],
+}));
+
 vi.mock("@mobile/ads/rewardedAdClient", () => ({
   createRewardedAdPlatformClient: () => ads.client,
   rewardedAdPlatformClient: ads.client,

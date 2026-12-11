@@ -807,6 +807,7 @@ describe("i18n screen copy coverage — Daily Bonus card", () => {
       "{remaining} left today",
       "Come back tomorrow",
       "Loading ad…",
+      "Checking your points…",
       "Sign in to watch",
       "No ads available right now",
       "Try again in a few minutes.",

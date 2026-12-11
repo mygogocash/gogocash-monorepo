@@ -1274,6 +1274,7 @@
   "dailyBonusCap": "กลับมาใหม่พรุ่งนี้",
   "dailyBonusCapToast": "วันนี้ดูโฆษณาครบแล้ว",
   "dailyBonusLoading": "กำลังโหลดโฆษณา…",
+  "dailyBonusConfirming": "กำลังตรวจสอบคะแนน…",
   "dailyBonusSignIn": "เข้าสู่ระบบเพื่อดู",
   "dailyBonusNoFill": "ตอนนี้ยังไม่มีโฆษณา",
   "dailyBonusNoFillDetail": "ลองใหม่อีกครั้งในอีกไม่กี่นาที",
