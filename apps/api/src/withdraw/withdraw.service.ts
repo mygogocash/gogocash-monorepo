@@ -114,8 +114,14 @@ import {
 } from './withdraw-returned';
 import { decideWithdrawCommandReplay } from './withdraw-command-replay';
 import {
+  ACCOUNT_CLOSURE_ALREADY_FILED,
+  ACCOUNT_CLOSURE_BALANCE_CHANGED,
   ACCOUNT_CLOSURE_NOT_PENDING,
+  ACCOUNT_CLOSURE_PAYOUT_IDEMPOTENCY_KEY,
   assertMemberIdempotencyKeyAllowed,
+  closurePayoutAmountThb,
+  closurePayoutAttemptNumber,
+  isAccountClosurePayoutKey,
 } from './account-closure-payout';
 import {
   type AccountClosurePayoutCancelOutcome,
@@ -3805,14 +3811,22 @@ export class WithdrawService {
    * Currency-aware: THB compares whole satang, while $-pegged tokens
    * (USD/USDT/USDC) compare six-decimal minor units; the balance is cut,
    * never rounded (#3106).
+   *
+   * `beforeBound` (#3113 Call 4) runs on this same read before the refusal,
+   * so an account closure compares it with its plan first and answers a
+   * drop with its retryable 409. Other withdrawals pass nothing.
    */
   private async assertWithinBalance(
     userId: string,
     amount: number | undefined,
     currency: string | undefined,
     fx: FxReadOptions,
+    beforeBound?: (
+      balance: Awaited<ReturnType<WithdrawService['checkWithdraw']>>,
+    ) => void,
   ) {
     const balance = await this.checkWithdraw(userId, HQ_ACCESS, fx);
+    beforeBound?.(balance);
     const normalizedCurrency = currency?.toUpperCase();
     const available =
       normalizedCurrency === 'THB'
@@ -5548,10 +5562,24 @@ export class WithdrawService {
         'The Idempotency-Key header you provided is not valid.',
       );
     }
-    // #3113 slice 2: the account-closure: key space is the server's. Only the
-    // closure payout itself (options.accountClosure, never set by a route)
-    // files under it.
-    if (!options.accountClosure) {
+    // #3113 slice 2 / Call 4: the account-closure: key space is the server's.
+    // Only the closure payout itself (options.accountClosure, never set by a
+    // route) files under it, and it must always stay inside the closure key
+    // family so the plan, lock guard, cancel and sweep all see every attempt.
+    // Founder decisions: decision 17 (30 Oct 2026, the closure payout, one per
+    // account as built in slice 1)
+    // https://github.com/mygogocash/gogocash-monorepo/issues/3113#issuecomment-6517084746
+    // and Call 4 Option A (re-file only after a rejected or returned attempt)
+    // https://github.com/mygogocash/gogocash-monorepo/issues/3113#issuecomment-6858267911
+    // recorded 11 Dec 2026:
+    // https://github.com/mygogocash/gogocash-monorepo/issues/3113#issuecomment-7610671514
+    if (options.accountClosure) {
+      if (!isAccountClosurePayoutKey(idempotencyKey)) {
+        throw new BadRequestException(
+          'Account closure payouts must use an account-closure idempotency key.',
+        );
+      }
+    } else {
       assertMemberIdempotencyKeyAllowed(idempotencyKey);
     }
     const currency = requireOneOf(
@@ -5561,6 +5589,16 @@ export class WithdrawService {
       ['THB', 'USD'] as const,
       'withdraw currency',
     );
+    // Founder decision: #3113 decision 17 (30 Oct 2026), a closure files the
+    // member's whole Confirmed THB balance as one fee-free bank withdrawal:
+    // https://github.com/mygogocash/gogocash-monorepo/issues/3113#issuecomment-6517084746
+    // (as built in slice 1:
+    // https://github.com/mygogocash/gogocash-monorepo/issues/3113#issuecomment-6524219304).
+    if (options.accountClosure && currency !== 'THB') {
+      throw new BadRequestException(
+        'Account closure payouts must be filed in THB.',
+      );
+    }
     const requestedAmountNet = Number(createWithdrawDto.amount_net ?? 0);
     if (!hasWithdrawCurrencyPrecision(requestedAmountNet, currency)) {
       throw new BadRequestException(
@@ -5592,6 +5630,9 @@ export class WithdrawService {
     const couponCode = couponCodeRaw
       ? normalizeWithdrawFeeCouponCode(couponCodeRaw)
       : null;
+    const includeMyCashback =
+      !options.accountClosure &&
+      shouldAutoIncludeMyCashback(createWithdrawDto.include_mycashback);
     const idempotencyEffectHash = createHash('sha256')
       .update(
         JSON.stringify({
@@ -5601,9 +5642,7 @@ export class WithdrawService {
           bank_name: bankName,
           coupon_code: couponCode,
           currency,
-          ...(shouldAutoIncludeMyCashback(createWithdrawDto.include_mycashback)
-            ? { include_mycashback: true }
-            : {}),
+          ...(includeMyCashback ? { include_mycashback: true } : {}),
         }),
       )
       .digest('hex');
@@ -5683,6 +5722,22 @@ export class WithdrawService {
           });
         }
 
+        if (
+          options.accountClosure &&
+          (await this.storePort().hasBlockingAccountClosurePayout(
+            String(user._id),
+            ACCOUNT_CLOSURE_PAYOUT_IDEMPOTENCY_KEY,
+            session,
+          ))
+        ) {
+          throw new ConflictException({
+            statusCode: 409,
+            code: ACCOUNT_CLOSURE_ALREADY_FILED,
+            message:
+              'An active or settled account-closure payout already exists for this account.',
+          });
+        }
+
         const unfixedReturns = (
           await this.storePort().findUnfixedReturnedTransfers(
             String(user._id),
@@ -5722,9 +5777,41 @@ export class WithdrawService {
           );
         }
 
-        await this.assertWithinBalance(id, amountNet, currency, lockedFx);
-
-        const balance = await this.checkWithdraw(id, HQ_ACCESS, lockedFx);
+        let balance: Awaited<ReturnType<WithdrawService['checkWithdraw']>>;
+        if (options.accountClosure) {
+          // A closure files the whole balance, so each locked balance read
+          // must equal the plan, and each is compared before the upper-bound
+          // refusal can answer. A balance that moved since planning, or
+          // between the two reads, up or down, gets the retryable 409, so the
+          // caller re-plans. Conversion approval and reversal do not take the
+          // member lock, so the two reads can disagree. Filing the old amount
+          // after a rise would leave money in a closing account; a drop must
+          // re-plan too, not end as `insufficient_balance`. The second read
+          // is the one the filing uses. Founder decision: #3113 decision 17
+          // (30 Oct 2026), the whole Confirmed THB balance as one payout:
+          // https://github.com/mygogocash/gogocash-monorepo/issues/3113#issuecomment-6517084746
+          const assertWholeBalance = (read: { netAmountTHB?: unknown }) => {
+            if (closurePayoutAmountThb(read.netAmountTHB) !== amountNet) {
+              throw new ConflictException({
+                statusCode: 409,
+                code: ACCOUNT_CLOSURE_BALANCE_CHANGED,
+                message:
+                  'Available balance changed before the account-closure payout could be filed.',
+              });
+            }
+          };
+          assertWholeBalance(await this.checkWithdraw(id, HQ_ACCESS, lockedFx));
+          balance = await this.assertWithinBalance(
+            id,
+            amountNet,
+            currency,
+            lockedFx,
+            assertWholeBalance,
+          );
+        } else {
+          await this.assertWithinBalance(id, amountNet, currency, lockedFx);
+          balance = await this.checkWithdraw(id, HQ_ACCESS, lockedFx);
+        }
         const availableBalance =
           currency === 'THB'
             ? Number(balance.netAmountTHB || 0)
@@ -5902,7 +5989,7 @@ export class WithdrawService {
           );
         }
         let companionAmount = 0;
-        if (shouldAutoIncludeMyCashback(createWithdrawDto.include_mycashback)) {
+        if (includeMyCashback) {
           const companion = await this.createGatedMyCashbackCompanion(
             id,
             new Types.ObjectId(String(user._id)),
@@ -5948,7 +6035,10 @@ export class WithdrawService {
                 : undefined,
               withdraw_fee_final: record.withdraw_fee_final,
               ...(options.accountClosure
-                ? { account_closure_payout: true }
+                ? {
+                    account_closure_payout: true,
+                    closure_attempt: closurePayoutAttemptNumber(idempotencyKey),
+                  }
                 : {}),
             },
           },
