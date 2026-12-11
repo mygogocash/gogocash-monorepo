@@ -163,11 +163,17 @@ describe("Withdraw — locked sub-page layout on phone", () => {
     }
   });
 
-  it("desktop > keeps the shell path and its rail", () => {
-    // The frame does not pass showProfileRail, so routing desktop through it would drop
-    // the persistent submenu this page was deliberately given.
-    expect(source).toContain("showProfileRail");
-    expect(source).toContain("<AccountPageShell");
+  it("desktop > the same frame at every width, with the rail on desktop only", () => {
+    // Foldable plan, slice 1.4: a desktop branch that returned AccountPageShell swapped
+    // the element above the form at the desktop line, so React remounted it and the
+    // "Confirm it's you" sheet lost what the member typed. Both withdraw branches (the
+    // form and the blocked page) now pass the rail through the frame, on desktop only,
+    // which keeps the persistent submenu this page was deliberately given.
+    expect(
+      source.match(
+        /<ProfileSubPageFrame\s+activeRouteId="wallet"[^>]*showProfileRail=\{isDesktop\}/g,
+      )?.length,
+    ).toBe(2);
   });
 });
 

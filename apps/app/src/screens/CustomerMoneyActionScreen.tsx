@@ -1956,25 +1956,14 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
         </View>
       );
 
-      if (isDesktop) {
-        return (
-          <AccountPageShell
-            activeRouteId="wallet"
-            showProfileRail
-            showTitle={false}
-            title={tc(withdrawCopy.screenTitle)}
-          >
-            {blockedBody}
-          </AccountPageShell>
-        );
-      }
-
-      // The blocked state needs the back row MORE than the form does: a member who
-      // cannot withdraw yet would otherwise be on a page with no way out.
+      // One frame at every width, as for the form below. The blocked state needs
+      // the back row MORE than the form does: a member who cannot withdraw yet
+      // would otherwise be on a page with no way out. Desktop shows the rail instead.
       return (
         <ProfileSubPageFrame
           activeRouteId="wallet"
           onBackPress={goBackToOrigin}
+          showProfileRail={isDesktop}
           title={tc(withdrawCopy.screenTitle)}
         >
           {blockedBody}
@@ -2546,24 +2535,18 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
       </View>
     );
 
-    if (isDesktop) {
-      return (
-        <AccountPageShell
-          activeRouteId="wallet"
-          showProfileRail
-          showTitle={false}
-          title={tc(withdrawCopy.screenTitle)}
-        >
-          {withdrawBody}
-        </AccountPageShell>
-      );
-    }
-
+    // One frame at every width (foldable plan, slice 1.4). Desktop used to return
+    // AccountPageShell here, so a fold, a rotation or a resized window that crossed
+    // the desktop line swapped the element above withdrawBody and React remounted
+    // it: the "Confirm it's you" sheet lost a typed password or code and started
+    // its proof step again. The frame renders one tree at both widths (#9012); the
+    // rail shows on desktop only, so the phone page is unchanged.
     return (
       <ProfileSubPageFrame
         activeRouteId="wallet"
         keyboardAware
         onBackPress={goBackToOrigin}
+        showProfileRail={isDesktop}
         title={tc(withdrawCopy.screenTitle)}
       >
         {withdrawBody}
