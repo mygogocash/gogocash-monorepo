@@ -61,7 +61,12 @@ only when an ad can run.
 ## Client fork (#2310)
 
 Android / iOS / web are separate files, same as RevenueCat. Web
-`supportsRewardedAd: false` and never imports an ad SDK. Android and iOS load
+`supportsRewardedAd: false` and never imports an ad SDK. Its `storeAppOnly:
+true` turns the Quest tab's Watch ads slot into a card that links to both app
+stores, with the server's amount and daily cap (web option A, founder, 11 Dec
+2026). That card needs no build flag (the web build pins
+`EXPO_PUBLIC_ENABLE_REWARDED_ADS` to 0), hides for a guest, a 404 or a failed
+read, and plays or pays nothing. Android and iOS load
 `react-native-google-mobile-ads` dynamically. iOS asks ATT once at first launch
 while rewarded ads are on (R120, #5116,
 `apps/app/src/ads/trackingPromptOnLaunch.ts`), and on Watch only while the

@@ -15,8 +15,11 @@ import { rewardedAdPlatformClient } from "@mobile/ads/rewardedAdClient";
 import type { RewardedAdPlatformClient } from "@mobile/ads/rewardedAdClient.types";
 import type { RewardedAdsDoubleOffer } from "@mobile/ads/rewardedAdsApi";
 import { useRewardedAdPlay } from "@mobile/ads/useRewardedAdPlay";
+import { useRewardedAdsAllowance } from "@mobile/ads/useRewardedAdsAllowance";
+import { APP_STORE_LISTING_URL, PLAY_STORE_LISTING_URL } from "@mobile/account/lineMiniAppStoreLaunch";
 import { useUiFlag } from "@mobile/analytics/uiFlags";
 import { MotionPressable } from "@mobile/components/MotionPressable";
+import { openExternalUrl } from "@mobile/components/openExternalUrl";
 import { isRewardedAdsEnabled } from "@mobile/config/featureFlags";
 import { motion } from "@mobile/theme/motion";
 import { countReferralInvites } from "@mobile/api/referralMapper";
@@ -37,7 +40,7 @@ import { useCountUp } from "@mobile/design/guide/useCountUp";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { copyToClipboard } from "@mobile/lib/clipboard";
 import { playHaptic } from "@mobile/lib/hapticMoment";
-import { Check, CheckCircle, CoinVertical, Copy, Export, Info, PlayCircle } from "@mobile/theme/icons";
+import { Check, CheckCircle, CoinVertical, Copy, DeviceMobile, Export, ExternalLink, Info, PlayCircle } from "@mobile/theme/icons";
 import { useGuide, useGuideSoftCardStops } from "@mobile/design/guide/useGuide";
 
 import shopeeLogo from "../../../../assets/partner-shopee.png";
@@ -289,9 +292,11 @@ function TaskRow({
  * and it never navigates. It shows only when an ad can really run, as Home
  * decides: the build and the platform allow rewarded ads (`RewardedAdsSurface`),
  * the member is signed in, and the server has answered with today's allowance
- * (a 404 means ads are off server-side, and the card goes away).
+ * (a 404 means ads are off server-side, and the card goes away). The web build
+ * cannot play an ad, so its slot points to the app stores instead.
  */
 function QuestWatchAdsCard({ onDouble }: { onDouble: (binding: QuestDoubleBinding | null) => void }) {
+  if (rewardedAdPlatformClient.storeAppOnly === true) return <WatchAdsInAppCard />;
   return (
     <RewardedAdsSurface client={rewardedAdPlatformClient} enabled={isRewardedAdsEnabled()}>
       <QuestWatchAdsHost client={rewardedAdPlatformClient} onDouble={onDouble} />
@@ -431,6 +436,113 @@ function WatchAdsCard({
           {status}
         </GText>
       </View>
+    </MotionPressable>
+  );
+}
+
+/**
+ * The web build's Watch ads card (web option A, founder, 11 Dec 2026). AdMob
+ * plays rewarded ads only in the phone app, so on the web the dark card says
+ * so, with what one ad pays and the daily cap, and links to both app stores.
+ * It shows on the phone card's terms: a signed-in member and the server's
+ * numbers (a 404 means ads are off server-side, and the card goes away). It
+ * needs no build flag (the web build pins rewarded ads off), and it plays
+ * nothing, asks for no permit and pays nothing.
+ */
+function WatchAdsInAppCard() {
+  const g = useGuide();
+  const tc = useCopy();
+  const allowance = useRewardedAdsAllowance();
+  if (!allowance) return null;
+  const line =
+    allowance.pointsPerAd === 1
+      ? tc("Ads play only in the GoGoCash app. +1 bonus point each time.")
+      : tc("Ads play only in the GoGoCash app. +{points} bonus points each time.", { points: allowance.pointsPerAd });
+  return (
+    <View
+      // design-ok: guideTokens has no card corner, inset or gap (only GUIDE_ROUND 999 and the page edge), so this card
+      // copies the phone Watch ads card it stands in for: its 20 corner and 16 inset, and 12 between its rows.
+      style={{ borderRadius: 20, gap: 12, overflow: "hidden", padding: 16 }}
+      testID="guide-quest-watch-ads-in-app"
+    >
+      <GuideGradientFill stops={GUIDE_DARK_CARD_STOPS} />
+      <View style={{ alignItems: "center", flexDirection: "row", justifyContent: "space-between" }}>
+        <View
+          style={{
+            alignItems: "center",
+            // The dark card is the same by day and night, so its white circle is too.
+            backgroundColor: GUIDE_ON_BAND.white,
+            borderRadius: GUIDE_ROUND,
+            height: 40,
+            justifyContent: "center",
+            width: 40,
+          }}
+        >
+          <DeviceMobile color={GUIDE_ON_BAND.ink} size={24} />
+        </View>
+        <View
+          style={{
+            alignItems: "center",
+            backgroundColor: g.onDarkSoft,
+            borderRadius: GUIDE_ROUND,
+            flexDirection: "row",
+            // design-ok: the phone card's pill as drawn: 4 between the coin and its words, 12 a side.
+            gap: 4,
+            height: 28,
+            paddingHorizontal: 12,
+          }}
+        >
+          <CoinVertical color={g.goldLight} size={16} weight="fill" />
+          <GText bold color={g.white} size={12}>
+            {tc("Up to {count} a day", { count: allowance.dailyCap })}
+          </GText>
+        </View>
+      </View>
+      {/* design-ok: 4 between the title and its line, the pill's own 4 between a coin and its words. */}
+      <View style={{ gap: 4 }}>
+        <GText bold color={g.white} size={16}>
+          {tc("Watch ads, get bonus points")}
+        </GText>
+        <GText color={g.onBandWordsSoft} size={12}>
+          {line}
+        </GText>
+      </View>
+      {/* design-ok: 8 between the two stores, as the invite card just below sets Share link and Copy. */}
+      <View style={{ flexDirection: "row", gap: 8 }}>
+        <StoreLinkButton label={tc("Apple Store")} testID="guide-quest-watch-ads-app-store" url={APP_STORE_LISTING_URL} />
+        <StoreLinkButton label={tc("Play Store")} testID="guide-quest-watch-ads-play-store" url={PLAY_STORE_LISTING_URL} />
+      </View>
+    </View>
+  );
+}
+
+/** A white pill on the dark card that opens one store's GoGoCash page in a new tab. */
+function StoreLinkButton({ label, testID, url }: { label: string; testID: string; url: string }) {
+  return (
+    <MotionPressable
+      accessibilityLabel={label}
+      accessibilityRole="link"
+      onPress={() => {
+        openExternalUrl(url);
+      }}
+      pressScale={motion.scale.tilePress}
+      style={{
+        alignItems: "center",
+        backgroundColor: GUIDE_ON_BAND.white,
+        borderRadius: GUIDE_ROUND,
+        flex: 1,
+        flexDirection: "row",
+        // design-ok: 4 between a store's name and its new-tab mark, the pill's 4 between a coin and its words.
+        gap: 4,
+        height: 44,
+        justifyContent: "center",
+      }}
+      testID={testID}
+    >
+      <GText bold color={GUIDE_ON_BAND.ink} size={14}>
+        {label}
+      </GText>
+      <ExternalLink color={GUIDE_ON_BAND.ink} size={16} />
     </MotionPressable>
   );
 }
