@@ -24,6 +24,7 @@ import { goBackOr } from "@mobile/navigation/goBackOr";
 
 import { InviteGuide } from "./InviteGuide";
 import { canSaveInviteQr, inviteAdminLine, shareInviteLink } from "./inviteGuideModel";
+import type { ReferralListViewState } from "./inviteListView";
 import { saveInviteQrOnWeb } from "./inviteQrSave";
 
 /*
@@ -52,6 +53,7 @@ export function InviteGuideScreen({
   inviteUrl,
   inviterQuestionOpen,
   onRefresh,
+  viewState,
 }: {
   code: string;
   friends: readonly ReferralInviteRow[] | null;
@@ -60,6 +62,8 @@ export function InviteGuideScreen({
   /** Signed in and still allowed to name an inviter (today's rule). */
   inviterQuestionOpen: boolean;
   onRefresh(): Promise<unknown> | unknown;
+  /** The page's place, kept by the screen across the desktop line; left out, the page keeps its own. */
+  viewState?: ReferralListViewState;
 }) {
   const tc = useCopy();
   const router = useRouter();
@@ -131,6 +135,7 @@ export function InviteGuideScreen({
               }
             : null
         }
+        viewState={viewState}
       />
     </AccountPageShell>
   );
