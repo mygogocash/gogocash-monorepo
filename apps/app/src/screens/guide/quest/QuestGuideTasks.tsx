@@ -516,13 +516,31 @@ function WatchAdsInAppCard() {
   );
 }
 
-/** A white pill on the dark card that opens one store's GoGoCash page in a new tab. */
+/**
+ * What react-native-web reads to render a view as a real anchor: `href`, plus
+ * `hrefAttrs` for its rel and target. React Native's own types list neither.
+ */
+type WebAnchorProps = { href: string; hrefAttrs: { rel: string; target: string } };
+
+/**
+ * A white pill on the dark card that opens one store's GoGoCash page in a new tab.
+ *
+ * It is a real anchor on the web, so Enter opens it: a browser sends a focused
+ * anchor a click on Enter, while react-native-web skips onPress on Enter for a
+ * view with role="link" and waits for that click (#9013 review). The anchor
+ * also keeps the browser's own link actions, such as copying the address. The
+ * click still opens the tab through openExternalUrl, so the anchor's own
+ * navigation is cancelled: one tab, not two.
+ */
 function StoreLinkButton({ label, testID, url }: { label: string; testID: string; url: string }) {
+  const anchor: WebAnchorProps = { href: url, hrefAttrs: { rel: "noopener noreferrer", target: "_blank" } };
   return (
     <MotionPressable
+      {...(anchor as object)}
       accessibilityLabel={label}
       accessibilityRole="link"
-      onPress={() => {
+      onPress={(event) => {
+        event.preventDefault();
         openExternalUrl(url);
       }}
       pressScale={motion.scale.tilePress}

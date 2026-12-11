@@ -82,7 +82,9 @@ true` turns the Quest tab's Watch ads slot into a card that links to both app
 stores, with the server's amount and daily cap (web option A, founder, 11 Dec
 2026). That card needs no build flag (the web build pins
 `EXPO_PUBLIC_ENABLE_REWARDED_ADS` to 0), hides for a guest, a 404 or a failed
-read, and plays or pays nothing. Android and iOS load
+read, and plays or pays nothing. Each store pill is a real anchor (`href`,
+new tab), because react-native-web ignores Enter on a view with role link and
+waits for a native click. Android and iOS load
 `react-native-google-mobile-ads` dynamically. iOS asks ATT once at first launch
 while rewarded ads are on (R120, #5116,
 `apps/app/src/ads/trackingPromptOnLaunch.ts`), and on Watch only while the

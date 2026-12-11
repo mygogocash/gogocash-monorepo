@@ -1,6 +1,6 @@
 import { createElement } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, createEvent, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { router } from "expo-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -695,6 +695,38 @@ describe("Quest tab > Watch ads on the web build points to the app stores (web o
     expect(ads.client.configure).not.toHaveBeenCalled();
     expect(ads.client.show).not.toHaveBeenCalled();
     expect(push).not.toHaveBeenCalled();
+  });
+
+  /*
+   * #9013 review: a browser opens a focused link on Enter by sending it a
+   * click, but only when the link is a real anchor. The pills were divs with
+   * role="link", and react-native-web skips onPress on Enter for that role,
+   * so Enter did nothing. Each pill is now an anchor to its store's page.
+   */
+  it("given a keyboard > then each store pill is a real link to its page in a new tab, so Enter opens it, and once", async () => {
+    renderQuestTasks();
+    const card = await screen.findByTestId(WEB_CARD);
+    for (const [name, url] of [
+      ["Apple Store", APP_STORE],
+      ["Play Store", PLAY_STORE],
+    ] as const) {
+      const link = within(card).getByRole("link", { name });
+      expect(link.tagName).toBe("A");
+      expect(link.getAttribute("href")).toBe(url);
+      expect(link.getAttribute("target")).toBe("_blank");
+      expect(link.getAttribute("rel")).toBe("noopener noreferrer");
+      open.mockClear();
+      fireEvent.keyDown(link, { key: "Enter" });
+      fireEvent.keyUp(link, { key: "Enter" });
+      // The key alone opens nothing: the browser's click for it is the one way in.
+      expect(open).not.toHaveBeenCalled();
+      const click = createEvent.click(link);
+      fireEvent(link, click);
+      // One tab: ours opens, and the anchor's own navigation is cancelled.
+      expect(click.defaultPrevented).toBe(true);
+      expect(open).toHaveBeenCalledTimes(1);
+      expect(open).toHaveBeenLastCalledWith(url, "_blank", "noopener,noreferrer");
+    }
   });
 
   it("given a signed-out guest > then there is no card and no status call", async () => {
