@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { View } from "react-native";
 
 import { MotionPressable } from "@mobile/components/MotionPressable";
@@ -19,7 +19,8 @@ import { CircleUserRound } from "@mobile/theme/icons";
 import { paginateWalletTransactions } from "@mobile/wallet/transactionPagination";
 import { useGuide } from "@mobile/design/guide/useGuide";
 
-import { INVITE_FRIEND_CHIPS, inviteFriendRows, type InviteFriendChip } from "./inviteGuideModel";
+import { INVITE_FRIEND_CHIPS, inviteFriendRows } from "./inviteGuideModel";
+import { useReferralListView, withReferralCategory, type ReferralListViewState } from "./inviteListView";
 
 /** A chip: 36 high inside a 44 touch; picked is Tint with Bold Green text, the rest white with a Line edge. */
 function Chip({ label, on, onPress }: { label: string; on: boolean; onPress(): void }) {
@@ -119,16 +120,20 @@ export function InviteFriendsTab({
   friendPurchaseLimit,
   friends,
   friendsState,
+  viewState,
 }: {
   /** The live purchase ceiling (#2598); absent keeps the shipped default. */
   friendPurchaseLimit?: number;
   friends: readonly ReferralInviteRow[] | null;
   friendsState: ReactNode | null;
+  /** The chip and the page, kept by the screen (useReferralListView); left out, the list keeps its own. */
+  viewState?: ReferralListViewState;
 }) {
   const g = useGuide();
   const tc = useCopy();
-  const [chip, setChip] = useState<InviteFriendChip>("all");
-  const [page, setPage] = useState(1);
+  const ownViewState = useReferralListView();
+  const { view, setView } = viewState ?? ownViewState;
+  const { category: chip, friendsPage: page } = view;
   if (friends === null) {
     return <View style={{ borderColor: g.line, borderRadius: 16, borderWidth: 1, marginTop: 36, overflow: "hidden" }}>{friendsState}</View>;
   }
@@ -142,10 +147,7 @@ export function InviteFriendsTab({
             key={item.id}
             label={tc(item.label)}
             on={chip === item.id}
-            onPress={() => {
-              setChip(item.id);
-              setPage(1);
-            }}
+            onPress={() => setView((current) => withReferralCategory(current, item.id))}
           />
         ))}
       </View>
@@ -168,7 +170,7 @@ export function InviteFriendsTab({
       {pageCount > 1 ? (
         <ListPagination
           accessibilityLabel={tc("Invite pages")}
-          onChangePage={(next) => setPage(Math.min(Math.max(next, 1), pageCount))}
+          onChangePage={(next) => setView((current) => ({ ...current, friendsPage: Math.min(Math.max(next, 1), pageCount) }))}
           page={safePage}
           pageCount={pageCount}
           placement="bottom"

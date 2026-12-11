@@ -68,6 +68,11 @@ import { isDesignMixOn } from "@mobile/design/designMix";
 import { referralFaqItems } from "@mobile/design/referralFaqVisibility";
 import { InviteGuideScreen } from "@mobile/screens/guide/invite/InviteGuideScreen";
 import {
+  useReferralListView,
+  withReferralCategory,
+  type ReferralListViewState,
+} from "@mobile/screens/guide/invite/inviteListView";
+import {
   resolveMarketLiveFeature,
   useSessionAppChrome,
 } from "@mobile/navigation/appChrome";
@@ -172,6 +177,11 @@ export function CustomerReferralScreen() {
   // code?" may still be asked. Same cached profile query as above.
   const guideInviteLink = useReferralInviteLink();
   const authGuard = useAuthGuardSession();
+  // Where the member is on the page: the invite lists' filter, search and pages, the
+  // guide's tab and the open reward row. The phone guide gives way to today's page at
+  // the desktop line, so the place is kept here, where a rotation, a resize or a fold
+  // across the line and back does not reset it.
+  const listView = useReferralListView();
   // Hidden while the profile loads (no flash of a row that then vanishes) and
   // when it already says the answer would be refused. A profile that failed
   // or says nothing keeps the row; the API decides on Confirm.
@@ -197,6 +207,7 @@ export function CustomerReferralScreen() {
         inviteUrl={guideInviteLink.inviteUrl}
         inviterQuestionOpen={authGuard.ready && authGuard.isAuthed && inviterQuestionOpen}
         onRefresh={referralResource.retry}
+        viewState={listView}
       />
     );
   }
@@ -234,12 +245,15 @@ export function CustomerReferralScreen() {
           void copyWithToast(inviteLink.referralCode);
         }}
         onCopyLink={copyReferralLink}
+        onOpenReward={(openReward) => listView.setView((current) => ({ ...current, openReward }))}
+        openReward={listView.view.openReward}
         referralCode={inviteLink.referralCode}
       />
       <ReferralInvitationPanel
         friendPurchaseLimit={programme?.maxConversions}
         liveRows={liveInviteRows}
         resource={referralResource}
+        viewState={listView}
       />
       <ReferralStepsSection cashBonus={cashBonus} />
       {/* Owner placement 2026-08-15: referral points are earned here and spent there, so
@@ -329,6 +343,8 @@ function ReferralEarnCard({
   isDesktop,
   onCopyCode,
   onCopyLink,
+  onOpenReward,
+  openReward,
   programme,
   referralCode,
 }: {
@@ -337,6 +353,13 @@ function ReferralEarnCard({
   isDesktop: boolean;
   onCopyCode: () => void;
   onCopyLink: (options?: { shareChannel?: string }) => void;
+  onOpenReward: (kind: "cash" | "points" | null) => void;
+  /**
+   * Which reward row is open, if any. One at a time: both open is two screens of
+   * copy again, which is the thing this replaced. The screen keeps it across the
+   * desktop line.
+   */
+  openReward: "cash" | "points" | null;
   programme: ReferralProgramme | undefined;
   referralCode: string;
 }) {
@@ -399,11 +422,6 @@ function ReferralEarnCard({
   // #2347 — each box owns its own confirmation. A shared `copied` flag made
   // tapping the code box flip the link row to "Copied!" while the pressed
   // row stayed unchanged.
-  /*
-   * Which reward row is open, if any. One at a time: both open is two screens of
-   * copy again, which is the thing this replaced.
-   */
-  const [openReward, setOpenReward] = useState<"cash" | "points" | null>(null);
   const [copiedTarget, setCopiedTarget] = useState<"link" | "code" | null>(
     null,
   );
@@ -489,7 +507,7 @@ function ReferralEarnCard({
                       aria-expanded={open}
                       hitSlop={TAP_TARGET_HIT_SLOP}
                       onPress={() =>
-                        setOpenReward(open ? null : card.kind)
+                        onOpenReward(open ? null : card.kind)
                       }
                       style={styles.rewardRowMore}
                     >
@@ -805,16 +823,29 @@ function ReferralInvitationPanel({
   friendPurchaseLimit,
   liveRows,
   resource,
+  viewState,
 }: {
   friendPurchaseLimit: number | undefined;
   liveRows: ReferralInviteRow[] | null;
   resource: CustomerAccountResourceResult<unknown>;
+  /**
+   * The list's place, kept by the screen (useReferralListView). The screen swaps this page
+   * for the phone guide at the desktop line, so a list that kept it itself would start over
+   * after a rotation, a resize or a fold across it. Left out, the list keeps its own.
+   */
+  viewState?: ReferralListViewState;
 }) {
   const styles = useThemedStyles(createReferralScreenStyles);
   const tc = useCopy();
-  const [activeTab, setActiveTab] = useState(0);
-  const [search, setSearch] = useState("");
-  const [page, setPage] = useState(1);
+  const ownViewState = useReferralListView();
+  const { view, setView } = viewState ?? ownViewState;
+  const { page, search } = view;
+  // One filter with the phone guide's chips: the tab is the category's place in REFERRAL_TAB_CATEGORIES.
+  const activeTab = Math.max(0, REFERRAL_TAB_CATEGORIES.indexOf(view.category === "all" ? null : view.category));
+  const setActiveTab = (index: number) =>
+    setView((current) => withReferralCategory(current, REFERRAL_TAB_CATEGORIES[index] ?? "all"));
+  const setSearch = (next: string) => setView((current) => ({ ...current, search: next }));
+  const setPage = (next: number) => setView((current) => ({ ...current, page: next }));
   const blocking = isReferralResourceBlocking(resource.status);
   /*
    * Every narrowing control sends the member back to page 1. `paginateWalletTransactions`
