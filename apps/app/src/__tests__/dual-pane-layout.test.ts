@@ -134,6 +134,9 @@ describe("folding-feature module", () => {
     expect(source).toContain("Platform.OS !== \"android\"");
     expect(source).toContain('require("../../modules/folding-feature")');
     expect(source).toContain("getWindowLayoutState");
+    // Jetpack reports fold bounds in window pixels; layout math runs in dp.
+    expect(source).toContain("foldSnapshotInDp(fold, PixelRatio.get())");
+    expect(source).toContain("getWindowLayoutState(width, height, foldInDp)");
     expect(source).not.toContain(
       'from "../../modules/folding-feature"',
     );
