@@ -1,4 +1,5 @@
 import {
+  createElement,
   type PropsWithChildren,
   useCallback,
   useContext,
@@ -17,6 +18,7 @@ import {
   type ShownToast,
   ToastContext,
   type ToastContextValue,
+  type ToastIcon,
   type ToastOptions,
   ToastSheetContext,
   type ToastSheetHost,
@@ -24,8 +26,16 @@ import {
 } from "@mobile/hooks/useToast";
 import { useCopy } from "@mobile/i18n/useCopy";
 import type { ThemeColors } from "@mobile/theme/colorPalettes";
+import {
+  AlertCircle,
+  CoinVertical,
+  Hourglass,
+  Info,
+  type IconComponent,
+} from "@mobile/theme/icons";
 import { motion } from "@mobile/theme/motion";
 import { Text } from "@mobile/theme/AppText";
+import { useThemeColors } from "@mobile/theme/ThemeProvider";
 import {
   minimumTapTargetStyle,
   TAP_TARGET_HIT_SLOP,
@@ -51,9 +61,21 @@ const TOAST_SURFACE_STYLE = {
 /** An open guide sheet's pop-up sits this far above the sheet's top edge (owner, 2026-10-16). */
 const TOAST_SHEET_GAP = 12;
 
+/** The glyph each ToastIcon draws, in the label colour so it shares the label's contrast. */
+const TOAST_ICONS = {
+  points: CoinVertical,
+  pending: Hourglass,
+  info: Info,
+  alert: AlertCircle,
+} as const satisfies Record<ToastIcon, IconComponent>;
+
+const TOAST_ICON_SIZE = 20;
+
 type ToastViewProps = {
   /** Drawn on an open guide sheet, just above its top edge, instead of at the bottom of the screen. */
   readonly aboveSheet?: boolean;
+  readonly detail?: string;
+  readonly icon?: ToastIcon;
   readonly message: string;
   readonly onDismiss: () => void;
   // Re-mount key changes per show() so the entrance animation replays.
@@ -63,9 +85,18 @@ type ToastViewProps = {
 
 // Presentational toast surface. Slides up + fades in on mount; when reduced
 // motion is on it appears instantly (no slide/fade), per A1.
-function ToastView({ aboveSheet = false, message, onDismiss, toastKey, variant }: ToastViewProps) {
+function ToastView({
+  aboveSheet = false,
+  detail,
+  icon,
+  message,
+  onDismiss,
+  toastKey,
+  variant,
+}: ToastViewProps) {
   const reducedMotion = useReducedMotion();
   const tc = useCopy();
+  const colors = useThemeColors();
   // The nav's occupied height is inset-dependent (#1456), so the space the
   // toast must clear is too. Read it live instead of baking in a constant.
   const insets = useSafeAreaInsets();
@@ -121,7 +152,26 @@ function ToastView({ aboveSheet = false, message, onDismiss, toastKey, variant }
           style={[styles.toast, styles[TOAST_SURFACE_STYLE[variant]]]}
           testID="toast-pill"
         >
-          <Text style={styles.text}>{message}</Text>
+          {detail || icon ? (
+            // Opt-in layout: a glyph, the message, and a lighter detail line,
+            // left-aligned. Every toast shown without them keeps the centred
+            // single line it was designed against.
+            <View style={styles.richRow}>
+              {icon
+                ? createElement(TOAST_ICONS[icon], {
+                    color: colors.background,
+                    size: TOAST_ICON_SIZE,
+                    weight: icon === "points" ? "fill" : "bold",
+                  })
+                : null}
+              <View style={styles.richWords}>
+                <Text style={styles.richTitle}>{message}</Text>
+                {detail ? <Text style={styles.richDetail}>{detail}</Text> : null}
+              </View>
+            </View>
+          ) : (
+            <Text style={styles.text}>{message}</Text>
+          )}
         </MotionPressable>
       </Animated.View>
     </View>
@@ -157,10 +207,18 @@ export function ToastProvider({ children }: PropsWithChildren) {
       counterRef.current += 1;
       const id = counterRef.current;
       const variant = opts?.variant ?? "neutral";
-      setToast({ message, id, variant });
+      setToast({
+        message,
+        id,
+        variant,
+        ...(opts?.detail ? { detail: opts.detail } : {}),
+        ...(opts?.icon ? { icon: opts.icon } : {}),
+      });
       const durationMs =
         opts?.durationMs ??
-        (variant === "error" ? TOAST_LONG_DURATION_MS : TOAST_DEFAULT_DURATION_MS);
+        (variant === "error" || opts?.detail
+          ? TOAST_LONG_DURATION_MS
+          : TOAST_DEFAULT_DURATION_MS);
       timerRef.current = setTimeout(() => {
         // Only dismiss if this timer still owns the visible toast (a newer show()
         // would have cleared this timer already, but guard against races).
@@ -192,6 +250,8 @@ export function ToastProvider({ children }: PropsWithChildren) {
         {children}
         {toast && holder === null ? (
           <ToastView
+            detail={toast.detail}
+            icon={toast.icon}
             message={toast.message}
             onDismiss={dismiss}
             toastKey={toast.id}
@@ -219,6 +279,8 @@ export function ToastSheetSlot() {
   return (
     <ToastView
       aboveSheet
+      detail={host.toast.detail}
+      icon={host.toast.icon}
       message={host.toast.message}
       onDismiss={host.dismiss}
       toastKey={host.toast.id}
@@ -333,6 +395,39 @@ function createToastStyles(colors: ThemeColors) {
       fontWeight: typography.actionWeight,
       lineHeight: typography.bodyLineHeight,
       textAlign: "center",
+    },
+    /*
+     * The opt-in layout (a detail line or a glyph). The title, detail and glyph
+     * all use the same label colour as `text`, so the pairs measured in
+     * toast-contrast.test.ts cover them; size and weight carry the hierarchy.
+     */
+    richRow: {
+      alignItems: "center",
+      flexDirection: "row",
+      gap: spacing.sm,
+    },
+    richWords: {
+      flexShrink: 1,
+      // design-ok: the smallest spacing token (xs, 6) splits a title and its
+      // detail into two separate-looking items inside the pill; 2 keeps them
+      // one message, like the title/caption stacks in SettingsGuideParts.
+      gap: 2,
+    },
+    richTitle: {
+      color: colors.background,
+      fontFamily: typography.family,
+      fontSize: typography.label,
+      fontWeight: typography.actionWeight,
+      lineHeight: typography.labelLineHeight,
+      textAlign: "left",
+    },
+    richDetail: {
+      color: colors.background,
+      fontFamily: typography.family,
+      fontSize: typography.caption,
+      fontWeight: typography.captionWeight,
+      lineHeight: typography.captionLineHeight,
+      textAlign: "left",
     },
   });
 }
