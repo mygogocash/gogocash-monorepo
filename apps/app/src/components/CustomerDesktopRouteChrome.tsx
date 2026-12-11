@@ -42,22 +42,39 @@ export function shouldHideDesktopHeaderSearch(_pathname: string): boolean {
   return false;
 }
 
+/**
+ * Wraps the whole root navigator, so it renders the same tree whether or not the
+ * desktop header shows: the header is an optional first child and `{children}`
+ * always sits in the second slot. Returning a different wrapper on each side of
+ * the desktop line remounted every routed screen, which lost scroll position and
+ * typed text when a window crossed 1024dp (a 4:3 foldable turned sideways, a
+ * split-screen or browser resize) and on desktop visits into or out of a
+ * self-chrome route. Pinned by desktop-route-chrome-stable-tree.render.test.tsx.
+ */
 export function CustomerDesktopRouteChrome({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const { width } = useWindowDimensions();
   const isDesktop = width >= mobileShellLayout.desktopBreakpoint;
   const styles = useThemedStyles(createRouteChromeStyles);
-
-  if (!isDesktop || isDesktopSelfChromePathname(pathname)) {
-    return <>{children}</>;
-  }
+  const showDesktopChrome = isDesktop && !isDesktopSelfChromePathname(pathname);
 
   return (
-    <View style={styles.desktopViewport} testID="desktop-route-chrome">
-      <CustomerDesktopHeader
-        hideSearch={shouldHideDesktopHeaderSearch(pathname)}
-        viewportWidth={width}
-      />
+    <View
+      // A real native view at every width. Without it, Fabric flattens this
+      // View away while the header is hidden (it then has only layout styles)
+      // and creates it when the header shows (a background colour and a test
+      // id), so the navigator's native views would move to a new parent at the
+      // desktop line. react-native-web drops the prop.
+      collapsable={false}
+      style={showDesktopChrome ? styles.desktopViewport : styles.routeContent}
+      testID={showDesktopChrome ? "desktop-route-chrome" : undefined}
+    >
+      {showDesktopChrome ? (
+        <CustomerDesktopHeader
+          hideSearch={shouldHideDesktopHeaderSearch(pathname)}
+          viewportWidth={width}
+        />
+      ) : null}
       <View style={styles.routeContent}>{children}</View>
     </View>
   );

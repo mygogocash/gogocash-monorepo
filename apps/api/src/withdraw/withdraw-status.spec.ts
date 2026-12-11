@@ -86,7 +86,7 @@ describe('isReservedWithdrawStatus', () => {
 });
 
 describe('isReleasedWithdrawStatus (#3113)', () => {
-  it.each(['rejected', WITHDRAW_RETURNED, '  RETURNED  '])(
+  it.each(['rejected', WITHDRAW_RETURNED, '  RETURNED  ', ' Returned '])(
     'isReleasedWithdrawStatus > given %p > then the reservation is released',
     (status) => {
       expect(isReleasedWithdrawStatus(status)).toBe(true);
@@ -101,6 +101,9 @@ describe('isReleasedWithdrawStatus (#3113)', () => {
     'completed',
     '',
     'nonsense',
+    ['returned'],
+    ['rejected'],
+    { toString: () => 'returned' },
   ])('isReleasedWithdrawStatus > given %p > then false', (status) => {
     expect(isReleasedWithdrawStatus(status)).toBe(false);
   });
@@ -149,9 +152,15 @@ describe('withdraw status vocabularies', () => {
     );
   });
 
-  it('isUnsentReservedWithdrawStatus > given pending or awaiting-details > then true, settled false', () => {
+  it('isUnsentReservedWithdrawStatus > given pending or awaiting-details strings > then true (also keeps non-string reserved rows fail-closed for shared merge/wallet consumers)', () => {
     expect(isUnsentReservedWithdrawStatus('pending')).toBe(true);
+    expect(isUnsentReservedWithdrawStatus(' Pending ')).toBe(true);
     expect(isUnsentReservedWithdrawStatus(AWAITING_PAYOUT_DETAILS)).toBe(true);
+    expect(isUnsentReservedWithdrawStatus(' AWAITING_PAYOUT_DETAILS ')).toBe(
+      true,
+    );
+    // Shared consumers (member-merge, wallet pending totals) stay fail-closed.
+    expect(isUnsentReservedWithdrawStatus(['pending'])).toBe(true);
     expect(isUnsentReservedWithdrawStatus('approved')).toBe(false);
     expect(isUnsentReservedWithdrawStatus('rejected')).toBe(false);
     // A returned transfer is back in Available, not "pending withdrawal".

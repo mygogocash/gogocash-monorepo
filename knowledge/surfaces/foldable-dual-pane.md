@@ -3,20 +3,26 @@ type: Surface
 title: Foldable dual-pane customer UI
 description: Customer-app plan for Galaxy Z Fold / Flip and future Apple foldables — hinge-aware dual-pane, not width-only tablet chrome.
 tags: [audience:internal, surfaces, delivery]
-timestamp: 2026-09-09T00:00:00Z
+timestamp: 2026-12-11T00:00:00Z
 ---
 
 # Foldable dual-pane customer UI
 
-**Status:** in progress — Phases 0–4 implemented (foundation, shops dual-pane,
-GoGoTrack dual-pane, FoldingFeature bridge, early profile rail).
+**Status:** in progress. On `main` as of 11 Dec 2026: the window layout state
+and `useWindowLayout()` (Phase 0), the GoGoTrack dual pane (Phase 2), the
+Android FoldingFeature module on `androidx.window` 1.2.0 (Phase 3) and the
+early profile rail on medium windows (Phase 4). The shops dual pane (Phase 1)
+is built but switched off in `CustomerShopDetailScreen.tsx`
+(`embeddedInDualPane = false && ...`) because its list showed a mock "All
+Shops" directory; slice 3.4 turns it back on. New work follows the December
+2026 plan at the end of this page.
 
 **Scope lock (founder):** customer app only (`apps/app`). Ambition is
 **dual-pane / hinge-aware** layouts, not single-window polish alone.
 
 **Non-goals this program:** admin web/native, enabling iOS `supportsTablet` /
 App Store iPad screenshots, inventing Apple dual-screen APIs that do not ship
-yet.
+yet. iPhone Duo support is in scope since decision D1 of 11 Dec 2026.
 
 ## Problem
 
@@ -124,10 +130,11 @@ even if width alone would stay tablet-single).
 
 ### 2. Android FoldingFeature bridge
 
-Expo 57 has no first-party fold API. Add a **thin native module + config
-plugin** (prefer in-repo Expo module under `apps/app/modules/` over a low-traffic
-npm wrapper) that subscribes to Jetpack WindowManager `WindowLayoutInfo` and
-emits:
+Expo SDK 58 bundles `expo-hinge`, but it reports only the hinge angle and a
+coarse status: no fold bounds and no `isSeparating`. The app therefore keeps
+its own **thin native module**, an in-repo Expo module at
+`apps/app/modules/folding-feature/`, that subscribes to Jetpack WindowManager
+`WindowLayoutInfo` and emits:
 
 - `state`: FLAT | HALF_OPENED
 - `orientation`: VERTICAL | HORIZONTAL → map to `book` / `tabletop`
@@ -158,7 +165,7 @@ New shared component (suggested path
 | compact | yes | no | no |
 | medium + dual-pane surface | optional hide when detail focused; default keep until expanded | no (unless profile hub) | no |
 | medium profile hubs | yes or compact top bar | **early rail** optional phase | no |
-| expanded | no | yes on profile paths | yes |
+| expanded | no | yes on profile paths | website only; the native app shows a navigation rail instead (D2) |
 
 Reconcile the home **1024 vs 1200** split in home layout helpers when touching
 chrome so medium foldables do not get desktop header with tablet home tokens.
@@ -267,3 +274,68 @@ a Play device-acceptance follow-up (agents cannot fold a physical hinge in CI).
 
 **Gate only for:** enabling iOS tablet / `supportsTablet: true`, or expanding
 scope to admin.
+
+## December 2026 plan
+
+The plan of 11 Dec 2026 targets Google Play's adaptive app quality standards
+(Tier 3 first: an app keeps its state when a fold, a rotation or a resize
+changes the window) and Apple's iPhone Duo. It is a list of small slices
+numbered 0.1 to 5.3. These numbers are not the phases above. Each slice is one
+concern, at most about 400 changed lines, and opens as a Draft PR.
+
+### Founder decisions (D1 to D8, all option A, 11 Dec 2026)
+
+| ID | Decision |
+| --- | --- |
+| D1 | iPhone Duo is in scope (slices 4.1 to 4.3 and 5.2). |
+| D2 | At 1024 dp and wider the native app shows a navigation rail, not the website's desktop header. The website keeps its header. |
+| D3 | The rail starts at 600 dp wide and 480 dp tall, the Android window size class lines. |
+| D4 | The shops dual pane is for tablet and foldable widths only, not the desktop website. |
+| D5 | New layouts sit behind a PostHog UI flag (`useUiFlag`) that defaults to off. UI flags stay out of money paths. `analytics-flag-money-path-ban.test.ts` checks the API's `withdraw`, `point`, `involve` and `involve-xtra` folders, the app's `withdraw` folder and the five money screens it names; a flag in a money module outside that list is not caught. |
+| D6 | `androidx.window` moves from 1.2.0 to 1.5.1 in the slice 2.2 native build. |
+| D7 | The half-open tabletop posture shows one pane. |
+| D8 | The iOS portrait lock is tested in Xcode's Device Hub simulator before anything changes. |
+
+### Slice 1.4 triage decisions (11 Dec 2026)
+
+The slice 1.4 triage numbers its own questions, separate from D1 to D8
+above. The founder answered three of them: "D1 c, D2 ok, D4 phone".
+
+| ID | Decision |
+| --- | --- |
+| Triage D1 | The withdraw page keeps one MyCashback value and one payout destination for the whole visit; a width change alters neither, and the page asks the member to confirm before it replaces a destination. Today the phone guide always adds linked MyCashback while the desktop form uses the opt-in toggle, and on a phone a crypto destination is swapped for a payable method without asking. |
+| Triage D2 | The desktop withdraw page takes the profile frame: one `ProfileSubPageFrame` at both widths, with the profile rail only on desktop, so the wallet step-up sheet keeps a typed password or code across 1024. The PR carries before and after screenshots. |
+| Triage D4 | Changing the password asks for the current password first at both widths (the phone's two-step flow). The desktop section that sets a new password in one step goes. |
+| Triage D3 | Open: where the profile detail sheets live (one host above the layout switch, or close the sheet and keep the draft). It blocks only the profile sheets PR. |
+
+### Slices
+
+| Slice | Change | Ships as |
+| --- | --- | --- |
+| 0.1 | Tier 3 run on foldable emulator sizes (802×802, 768×1024 and 1024×768, 480×768, split screen) with the emulator's fold, rotate and posture commands: is the activity restarted, and are the scroll position, typed text and screen stack kept? | no code |
+| 0.2 | This page brought up to date | docs |
+| 1.0 | Playwright checks at 600, 767, 802, 840, 1023, 1024 and 1024×768 | test only |
+| 1.1 | The root route chrome keeps one component tree on both sides of the 1024 line, so routed screens keep their state when the window crosses it (#9006) | OTA |
+| 1.2 | Folded into 3.4: the `DualPaneLayout` collapse path has no production caller yet, and the shops dual pane is off. The GoGoTrack merchant pane keeps no state, but its list keeps a scroll position: below 840 dp the screen shows only the merchant, so crossing that line and back remounts the list at the top (`CustomerGoGoTrackScreen.tsx`) | none |
+| 1.3 | `AccountPageShell` keeps the page body mounted when the profile rail appears or goes (#9012) | OTA |
+| 1.4 | The same fix for the screens that still swap layouts at 1024. The triage found 7 HIGH rows (money or account security), 19 MEDIUM rows and 5 LOW groups: one PR per concern, money and account security first. The MyCashback flag, the payout destination and the password flow follow the triage decisions above. The first PR keeps a Missing orders claim across the line (#9022). Money screens get a full review | OTA, about 26 PRs |
+| 1.5 | Hinge geometry, first part: one pane in the half-open tabletop posture (D7); no hinge gutter for a horizontal hinge, which runs across both panes rather than between them; the fold bounds converted from window pixels to dp in JS; and a failed first fold read handled (#9019). The list edge at the hinge in book posture moves to 3.5 and an honest minimum height to 3.1 | OTA |
+| 1.6 | Thai and Vietnamese for the dual pane's empty line and the GoGoTrack cashback line (#9014) | OTA |
+| 2.1 | Fold module: re-subscription after the activity restarts, and `occlusionType`. The module keeps sending `FoldingFeature.bounds` in window pixels; the JS converts them to dp (1.5) | native build |
+| 2.2 | `androidx.window` 1.2.0 to 1.5.1 (D6) | native build |
+| 2.3 | Only if 0.1 shows a restart on fold: `density` added to the handled configuration changes | native build |
+| 3.1 | Window size class helper on Android's lines (width 600, 840, 1200, 1600; height 480, 900), unused at first, and an honest dual-pane minimum height: the 600 dp compact line hides today's 500 dp token | OTA |
+| 3.2 | One shared rule for the bottom bar, the rail, the desktop header and the profile rail | OTA, two PRs |
+| 3.3 | Navigation rail on medium and wider windows, built from the bottom bar's items, behind the D5 flag | OTA, three PRs |
+| 3.4 | Shops dual pane back on with live data, behind the D5 flag; takes in slice 1.2, including the GoGoTrack list's scroll position across 840 dp | OTA |
+| 3.5 | No profile rail on dual-pane screens at 840 to 1023 dp, and the list edge at the hinge in book posture | OTA |
+| 3.6 | Width caps at 600 to 767 dp, dialog and sheet widths, 48 dp touch targets, keyboard and mouse basics | OTA, two or three PRs |
+| 4.1 | The iOS build image pinned to one with the iOS 27.1 SDK | native build |
+| 4.2 | An Xcode 27.1 build checked against Apple's current app setup rules (UIScene, launch screen) | native build |
+| 4.3 | iPhone Duo pass in the Device Hub simulator: side safe areas, bottom nav, rotation | OTA |
+| 5.1 | Foldable screenshots in Play Console | store, founder |
+| 5.2 | iPhone Duo screenshots | store, founder |
+| 5.3 | Target Android 17 (API 37) | native build |
+
+An OTA slice reaches phones only after the founder's go for a production
+update; a native build slice waits for a store build.

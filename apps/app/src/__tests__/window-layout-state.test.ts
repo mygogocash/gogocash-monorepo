@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  foldSnapshotInDp,
   getWindowLayoutState,
   mapFoldPosture,
   resolveHingeGutterWidth,
@@ -61,6 +62,63 @@ describe("getWindowLayoutState", () => {
     expect(state.canDualPane).toBe(false);
   });
 
+  it("given a Fold half-open in tabletop at 1100×700 > then one pane (D7), although the width alone allows two", () => {
+    const fold: FoldFeatureSnapshot = {
+      state: "HALF_OPENED",
+      orientation: "HORIZONTAL",
+      isSeparating: true,
+      bounds: { x: 0, y: 350, width: 1100, height: 0 },
+    };
+    expect(getWindowLayoutState(1100, 700).canDualPane).toBe(true);
+    const state = getWindowLayoutState(1100, 700, fold);
+    expect(state.posture).toBe("tabletop");
+    expect(state.canDualPane).toBe(false);
+  });
+
+  it("given tabletop at 800 wide > then the fold no longer relaxes the 840 width floor; book still does", () => {
+    const tabletop: FoldFeatureSnapshot = {
+      state: "HALF_OPENED",
+      orientation: "HORIZONTAL",
+      isSeparating: true,
+      bounds: { x: 0, y: 400, width: 800, height: 0 },
+    };
+    const book: FoldFeatureSnapshot = {
+      state: "HALF_OPENED",
+      orientation: "VERTICAL",
+      isSeparating: true,
+      bounds: { x: 400, y: 0, width: 0, height: 800 },
+    };
+    expect(getWindowLayoutState(800, 800, tabletop).canDualPane).toBe(false);
+    expect(getWindowLayoutState(800, 800, book).canDualPane).toBe(true);
+  });
+
+  it("given a flat dual-screen device with a separating horizontal hinge > then two panes as before and no gutter (D7 covers only half-open tabletop)", () => {
+    const fold: FoldFeatureSnapshot = {
+      state: "FLAT",
+      orientation: "HORIZONTAL",
+      isSeparating: true,
+      bounds: { x: 0, y: 700, width: 1100, height: 34 },
+    };
+    const state = getWindowLayoutState(1100, 1400, fold);
+    expect(state.posture).toBe("flat");
+    expect(state.canDualPane).toBe(true);
+    const gutter = resolveHingeGutterWidth(
+      state.isSeparating,
+      state.hingeBounds,
+    );
+    expect(gutter).toBe(0);
+  });
+
+  it("given a flat fold that does not separate > then two panes, whatever its orientation", () => {
+    const fold: FoldFeatureSnapshot = {
+      state: "FLAT",
+      orientation: "HORIZONTAL",
+      isSeparating: false,
+      bounds: { x: 0, y: 350, width: 1100, height: 0 },
+    };
+    expect(getWindowLayoutState(1100, 700, fold).canDualPane).toBe(true);
+  });
+
   it("desktop 1280×800 → expanded, dual-pane", () => {
     const state = getWindowLayoutState(1280, 800);
     expect(state.sizeClass).toBe("expanded");
@@ -73,6 +131,42 @@ describe("getWindowLayoutState", () => {
     const state = getWindowLayoutState(1100, 400);
     expect(state.sizeClass).toBe("compact");
     expect(state.canDualPane).toBe(false);
+  });
+});
+
+describe("foldSnapshotInDp", () => {
+  const book: FoldFeatureSnapshot = {
+    state: "HALF_OPENED",
+    orientation: "VERTICAL",
+    isSeparating: true,
+    bounds: { x: 1050, y: 0, width: 84, height: 2100 },
+  };
+
+  it("given bounds in window pixels > then they are divided by the pixel ratio", () => {
+    expect(foldSnapshotInDp(book, 2.625)).toEqual({
+      ...book,
+      bounds: { x: 400, y: 0, width: 32, height: 800 },
+    });
+  });
+
+  it("given no snapshot or no bounds > then they pass through", () => {
+    expect(foldSnapshotInDp(null, 2.625)).toBeNull();
+    expect(foldSnapshotInDp(undefined, 2.625)).toBeNull();
+    const noBounds = { ...book, bounds: null };
+    expect(foldSnapshotInDp(noBounds, 2.625)).toEqual(noBounds);
+  });
+
+  it("given bounds that are not finite numbers > then the bounds are dropped and the posture kept", () => {
+    const broken = {
+      ...book,
+      bounds: { x: Number.NaN, y: 0, width: 84, height: 2100 },
+    };
+    expect(foldSnapshotInDp(broken, 2.625)).toEqual({ ...book, bounds: null });
+  });
+
+  it("given a pixel ratio that is not a positive number > then the bounds are left as they are", () => {
+    expect(foldSnapshotInDp(book, 0)).toEqual(book);
+    expect(foldSnapshotInDp(book, Number.NaN)).toEqual(book);
   });
 });
 
@@ -108,10 +202,17 @@ describe("mapFoldPosture", () => {
 
 describe("resolveHingeGutterWidth", () => {
   it("uses max(bounds.width, 16) when separating", () => {
-    expect(resolveHingeGutterWidth(true, { width: 8 })).toBe(16);
-    expect(resolveHingeGutterWidth(true, { width: 24 })).toBe(24);
-    expect(resolveHingeGutterWidth(false, { width: 24 })).toBe(0);
-    expect(resolveHingeGutterWidth(true, { width: 8 }, 40)).toBe(40);
+    expect(resolveHingeGutterWidth(true, { width: 8, height: 800 })).toBe(16);
+    expect(resolveHingeGutterWidth(true, { width: 24, height: 800 })).toBe(24);
+    expect(resolveHingeGutterWidth(false, { width: 24, height: 800 })).toBe(0);
+    expect(resolveHingeGutterWidth(true, { width: 8, height: 800 }, 40)).toBe(
+      40,
+    );
+  });
+
+  it("given a horizontal hinge > then no gutter, because it runs across both panes", () => {
+    expect(resolveHingeGutterWidth(true, { width: 1100, height: 34 })).toBe(0);
+    expect(resolveHingeGutterWidth(true, { width: 841, height: 0 })).toBe(0);
   });
 });
 

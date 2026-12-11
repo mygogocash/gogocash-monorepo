@@ -151,6 +151,8 @@ export function isReservedWithdrawStatus(value: unknown): boolean {
 
 /** True when the reservation was released: rejected or returned (#3113). */
 export function isReleasedWithdrawStatus(value: unknown): boolean {
+  // Require a string so stored arrays/objects like `['returned']` fail closed.
+  if (typeof value !== 'string') return false;
   return (WITHDRAW_RELEASED_STATUSES as readonly string[]).includes(
     canonicalWithdrawStatus(value),
   );
