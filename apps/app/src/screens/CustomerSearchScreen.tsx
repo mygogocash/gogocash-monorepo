@@ -71,6 +71,11 @@ export function CustomerSearchScreen() {
   const [showAllSuggestions, setShowAllSuggestions] = useState(false);
   const { width } = useWindowDimensions();
   const homeLayout = getResponsiveHomeLayoutMetrics(width);
+  // UX-03: the desktop search surface is home, so a visit that opens at desktop
+  // width goes there. A window that crosses the desktop line later (a foldable
+  // opened, a tablet turned, a browser resized) keeps this page and the words
+  // typed in it (foldable plan, slice 1.4).
+  const [opensOnDesktop] = useState(() => homeLayout.isDesktop);
   const brandCatalogResource = useCustomerAccountResource({
     fixtureData: webHomePromoSections,
     resourceId: "brandCatalog",
@@ -105,7 +110,7 @@ export function CustomerSearchScreen() {
   const searchSubmitTrackedKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
-    if (!homeLayout.isDesktop) {
+    if (!opensOnDesktop) {
       return;
     }
     // UX-03: the desktop search surface is home — but the query must survive
@@ -116,7 +121,7 @@ export function CustomerSearchScreen() {
         ? { pathname: "/", params: { [SEARCH_QUERY_PARAM_KEY]: paramQuery } }
         : "/") as never,
     );
-  }, [homeLayout.isDesktop, paramQuery, router]);
+  }, [opensOnDesktop, paramQuery, router]);
 
   useEffect(() => {
     setQuery(paramQuery);
@@ -138,18 +143,19 @@ export function CustomerSearchScreen() {
   // mobile search surface is the "search opened" signal. Fire once, and only on
   // the mobile surface (desktop redirects to "/" above, so don't count it).
   useEffect(() => {
-    if (homeLayout.isDesktop || searchOpenTrackedRef.current) {
+    if (opensOnDesktop || searchOpenTrackedRef.current) {
       return;
     }
     searchOpenTrackedRef.current = true;
     trackSearchOpen(null, { source: "mobile_search" });
-  }, [homeLayout.isDesktop]);
+  }, [opensOnDesktop]);
 
   // Results-resolved signal (UX-06-AC01) — bounded metadata only (no raw
   // term). Explicit submissions emit trackSearchSubmitted in commitSearch, so
-  // dashboards must not read this as submission intent.
+  // dashboards must not read this as submission intent. It still counts after
+  // the page crosses the desktop line, because the page is still shown.
   useEffect(() => {
-    if (homeLayout.isDesktop || !hasQuery || status === "loading") {
+    if (opensOnDesktop || !hasQuery || status === "loading") {
       return;
     }
     const key = `${trimmedQuery}|${status}|${matches.length}`;
@@ -163,7 +169,7 @@ export function CustomerSearchScreen() {
       hasResults: matches.length > 0,
       queryLength: trimmedQuery.length,
     });
-  }, [hasQuery, homeLayout.isDesktop, matches.length, status, trimmedQuery]);
+  }, [hasQuery, opensOnDesktop, matches.length, status, trimmedQuery]);
 
   const handleBack = useCallback(() => {
     if (router.canGoBack()) {
@@ -246,7 +252,7 @@ export function CustomerSearchScreen() {
     return withoutTrending.slice(0, previewCount);
   }, [hasQuery, previewCount, showAllSuggestions, suggestionTerms, trendingTerms]);
 
-  if (homeLayout.isDesktop) {
+  if (opensOnDesktop) {
     return null;
   }
 
