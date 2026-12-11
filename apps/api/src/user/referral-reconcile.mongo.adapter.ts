@@ -121,6 +121,10 @@ export class MongoReferralReconcileAdapter extends ReferralReconcilePort {
               : row.referred_by === null
                 ? null
                 : undefined,
+          // As stored, so the repair leaves a merged friend (#9000).
+          ...(row.merged_into_user_id === undefined
+            ? {}
+            : { merged_into_user_id: row.merged_into_user_id }),
         },
       ];
     });

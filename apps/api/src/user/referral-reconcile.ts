@@ -2,6 +2,7 @@ import { Types } from 'mongoose';
 
 import { buildReferralAttributionRepairedOutboxDoc } from '../quest-task-engine/referral-phone-verified-recovery';
 import { MergedAccountUnresolvedError } from './merged-account';
+import { hasMergePointer } from './merged-account-lock';
 import {
   openedBeforeJoining,
   resolveReferralAttribution,
@@ -43,6 +44,12 @@ import { NO_INVITER_YET, recordInviterIfUnset } from './referral-claim-settle';
  * counted as `referralCycle` in both modes. A chain the walk cannot follow
  * because a merge link in it is broken is refused too, counted as
  * `mergeUnresolved`, and the pass goes on to the next friend (#9000).
+ *
+ * A FRIEND WHOSE OWN ACCOUNT WAS MERGED INTO ANOTHER ONE IS LEFT ALONE
+ * (#9000). The walk follows each inviter through merges, so it never meets a
+ * closed friend: a loop back through one reads as clear, and the write would
+ * land on the closed row. The friend is counted as examined and skipped,
+ * like a friend with no link opened before joining.
  */
 
 export interface ReferralReconcileDeps {
@@ -231,6 +238,10 @@ export async function reconcileReferralAttribution(
 
   for (const friend of friends ?? []) {
     summary.examined += 1;
+
+    // A closed account is no friend still missing an inviter (#9000). Any
+    // stored pointer counts, a malformed one included.
+    if (hasMergePointer(friend as { merged_into_user_id?: unknown })) continue;
 
     const friendId = objectId((friend as { _id?: unknown })._id);
     if (!friendId) continue;

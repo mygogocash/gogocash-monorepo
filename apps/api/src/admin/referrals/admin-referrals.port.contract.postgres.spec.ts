@@ -508,6 +508,73 @@ describePostgres(
       });
 
       /*
+       * #9000 (CodeRabbit on #9003, round 3): the friend's own account was
+       * merged into another one, and the inviter was invited by the closed
+       * friend. The walk follows that link to the kept account, which is not
+       * the friend, so the loop read as clear and the approval wrote onto the
+       * closed row. A closed friend is now refused with the merged-account
+       * 409, and nothing is stamped, written or queued.
+       */
+      const merged = {
+        status: 409,
+        response: { code: 'MEMBER_ACCOUNT_MERGED' },
+      };
+
+      it('refuses an approval whose friend was merged into another account', async () => {
+        const adapter = new PostgresAdminReferralsAdapter(getPool(), schema);
+        const kept = await seedUser({ username: 'MergedFriendKept' });
+        const friend = await seedUser({ username: 'MergedFriendClosed' });
+        const inviter = await seedUser({
+          username: 'MergedFriendInviter',
+          referredBy: friend,
+        });
+        await pool.query(
+          `UPDATE "${schema}".users SET merged_into_user_id = $2 WHERE id = $1`,
+          [friend, kept],
+        );
+        const claimId = await seedPendingClaim(friend, inviter);
+
+        await expect(
+          adapter.settleClaim(
+            {
+              adminId: 'admin-1',
+              approve: true,
+              claimId,
+              now: new Date('2026-11-07T00:00:00.000Z'),
+            },
+            () => undefined,
+          ),
+        ).rejects.toMatchObject(merged);
+        expect(await afterApproval(claimId, friend)).toEqual(untouched);
+      });
+
+      it('refuses an approval whose friend holds a merge pointer the import kept raw', async () => {
+        const adapter = new PostgresAdminReferralsAdapter(getPool(), schema);
+        const friend = await seedUser({ username: 'RawPointerFriend' });
+        const inviter = await seedUser({ username: 'RawPointerInviter' });
+        await pool.query(
+          `UPDATE "${schema}".users
+           SET merged_into_user_id_raw = '"closed by support"'::jsonb
+           WHERE id = $1`,
+          [friend],
+        );
+        const claimId = await seedPendingClaim(friend, inviter);
+
+        await expect(
+          adapter.settleClaim(
+            {
+              adminId: 'admin-1',
+              approve: true,
+              claimId,
+              now: new Date('2026-11-07T00:00:00.000Z'),
+            },
+            () => undefined,
+          ),
+        ).rejects.toMatchObject(merged);
+        expect(await afterApproval(claimId, friend)).toEqual(untouched);
+      });
+
+      /*
        * #9000: a chain that cannot be followed has not been shown loop-free,
        * so the approval is refused as a loop (fail closed) rather than ending
        * in a server error, and the log names members by short ref only.

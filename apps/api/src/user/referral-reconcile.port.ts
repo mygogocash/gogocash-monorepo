@@ -11,6 +11,12 @@ export interface ReconcileUserCandidate {
   _id: Types.ObjectId;
   createdAt?: Date;
   referred_by?: string | null;
+  /**
+   * The merge pointer as stored: an id, a value that is not one, or null.
+   * Absent when the account never held one. The repair leaves a friend that
+   * holds any pointer (#9000).
+   */
+  merged_into_user_id?: unknown;
 }
 
 export interface ReconcileFriendState {

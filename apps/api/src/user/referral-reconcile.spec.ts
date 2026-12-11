@@ -840,3 +840,115 @@ describe('referral reconciliation > a broken merge link refuses one friend, not 
     );
   });
 });
+
+/*
+ * #9000 (CodeRabbit on #9003, round 3): a friend whose own account was
+ * merged into another one. The walk follows each inviter it reads through
+ * merges before comparing it with the friend, so it never meets a closed
+ * friend: a loop back through one read as clear, and the pass wrote onto the
+ * closed row and queued join points. A closed account is no friend still
+ * missing an inviter, so the pass counts it as examined and leaves it, like
+ * a friend with no link opened before joining. It still takes one of the
+ * pass's places, which `examined` keeps visible.
+ */
+describe('referral reconciliation > a friend whose account was merged into another one', () => {
+  const KEPT = '6a78a0fa0b79a708a0801333';
+
+  /** The walk's rows by id: `_id`, `referred_by` and the merge pointer. */
+  function rowsById(rows: Record<string, Record<string, unknown>>) {
+    return jest.fn((id: unknown) => ({
+      select: () => ({
+        lean: () => ({
+          exec: () => Promise.resolve(rows[String(id)] ?? null),
+        }),
+      }),
+    }));
+  }
+
+  /** The friend the pass reads, with `pointer` as its stored merge pointer. */
+  function friendHolding(
+    pointer: unknown,
+    rows: Record<string, Record<string, unknown>> = {},
+  ) {
+    const d = deps();
+    Object.assign(d.userModel, {
+      findById: rowsById(rows),
+      find: jest.fn().mockReturnValue({
+        limit: () => ({
+          lean: () => ({
+            exec: () =>
+              Promise.resolve([
+                {
+                  _id: FRIEND,
+                  createdAt: JOINED,
+                  referred_by: '',
+                  merged_into_user_id: pointer,
+                },
+              ]),
+          }),
+        }),
+      }),
+    });
+    return d;
+  }
+
+  it.each([
+    ['an account id', new Types.ObjectId(KEPT)],
+    ['a pointer that is not an account id', 'not-an-account'],
+    ['an empty pointer', ''],
+  ])(
+    'given the friend holds a merge pointer (%s) > then nothing is credited or written',
+    async (_label, pointer) => {
+      const d = friendHolding(pointer);
+
+      const summary = await reconcileReferralAttribution(d, {
+        apply: true,
+        now: NOW,
+      });
+
+      expect(d.userModel.updateOne).not.toHaveBeenCalled();
+      expect(d.claimModel.create).not.toHaveBeenCalled();
+      expect(d.questOutboxModel.updateOne).not.toHaveBeenCalled();
+      expect(summary).toMatchObject({
+        examined: 1,
+        creditable: 0,
+        credited: 0,
+      });
+    },
+  );
+
+  /* CodeRabbit's case: the inviter's own inviter is the closed friend. */
+  it('given the inviter was invited by the closed friend > then nothing is written', async () => {
+    const friend = FRIEND.toHexString();
+    const inviter = INVITER.toHexString();
+    const d = friendHolding(new Types.ObjectId(KEPT), {
+      [inviter]: { _id: inviter, referred_by: friend },
+      [friend]: { _id: friend, merged_into_user_id: new Types.ObjectId(KEPT) },
+      [KEPT]: { _id: KEPT },
+    });
+
+    const summary = await reconcileReferralAttribution(d, {
+      apply: true,
+      now: NOW,
+    });
+
+    expect(d.userModel.updateOne).not.toHaveBeenCalled();
+    expect(d.questOutboxModel.updateOne).not.toHaveBeenCalled();
+    expect(summary).toMatchObject({ examined: 1, creditable: 0, credited: 0 });
+  });
+
+  it('given a stored null pointer > then the friend is still credited', async () => {
+    const d = friendHolding(null);
+
+    const summary = await reconcileReferralAttribution(d, {
+      apply: true,
+      now: NOW,
+    });
+
+    expect(d.userModel.updateOne).toHaveBeenCalledWith(
+      expect.objectContaining({ _id: FRIEND }),
+      { $set: { referred_by: INVITER.toHexString() } },
+    );
+    expect(summary).toMatchObject({ examined: 1, credited: 1 });
+  });
+});

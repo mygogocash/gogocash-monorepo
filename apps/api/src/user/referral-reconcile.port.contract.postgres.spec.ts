@@ -369,5 +369,61 @@ describePostgres('PostgresReferralReconcileAdapter on PostgreSQL', () => {
         error.mockRestore();
       }
     });
+
+    /*
+     * #9000 (CodeRabbit on #9003, round 3): a friend whose own account was
+     * merged into another one. The walk follows the inviter's inviter through
+     * merges, so it never met the closed friend: here the inviter was invited
+     * by that friend, the walk read clear, and the pass wrote onto the closed
+     * row. Now the pass counts the friend as examined and leaves it.
+     */
+    it('leaves a friend whose account was merged into another one', async () => {
+      const { friend, inviter } = await seedUncreditedFriend();
+      const kept = new Types.ObjectId().toHexString();
+      await pool.query(
+        `INSERT INTO "${schema}".users (id, id_firebase) VALUES ($1, $2)`,
+        [kept, `fb-${kept}`],
+      );
+      await pool.query(
+        `UPDATE "${schema}".users SET merged_into_user_id = $2 WHERE id = $1`,
+        [friend, kept],
+      );
+      await pool.query(
+        `UPDATE "${schema}".users SET referred_by = $2 WHERE id = $1`,
+        [inviter, friend],
+      );
+
+      const { credited } = await executeReferralReconcile(adapter, {
+        apply: true,
+      });
+
+      expect(credited).toMatchObject({
+        examined: 1,
+        creditable: 0,
+        credited: 0,
+      });
+      expect(await referredBy(friend)).toBeNull();
+      expect(await referredBy(inviter)).toBe(friend);
+    });
+
+    it('leaves a friend whose merge pointer the import kept raw', async () => {
+      const { friend } = await seedUncreditedFriend();
+      await pool.query(
+        `UPDATE "${schema}".users SET merged_into_user_id_raw = $2::jsonb
+         WHERE id = $1`,
+        [friend, JSON.stringify('closed by support')],
+      );
+
+      const { credited } = await executeReferralReconcile(adapter, {
+        apply: true,
+      });
+
+      expect(credited).toMatchObject({
+        examined: 1,
+        creditable: 0,
+        credited: 0,
+      });
+      expect(await referredBy(friend)).toBeNull();
+    });
   });
 });

@@ -79,4 +79,39 @@ describe('MongoReferralReconcileAdapter loop guard calls', () => {
       { $unset: { referred_by: '' } },
     );
   });
+
+  /*
+   * The repair leaves a friend whose account was merged into another one
+   * (#9000, CodeRabbit on #9003 round 3), so each candidate carries its
+   * merge pointer as stored: an id, a value that is not one, or a stored
+   * null. A row that never held one carries none.
+   */
+  it('passes each candidate merge pointer through as stored', async () => {
+    const kept = new Types.ObjectId();
+    const ids = [1, 2, 3, 4].map(() => new Types.ObjectId());
+    const rows = [
+      { _id: ids[0], referred_by: '', merged_into_user_id: kept },
+      {
+        _id: ids[1],
+        referred_by: '',
+        merged_into_user_id: 'closed by support',
+      },
+      { _id: ids[2], referred_by: '', merged_into_user_id: null },
+      { _id: ids[3], referred_by: '' },
+    ];
+    const adapter = adapterWith({
+      find: () => ({
+        limit: () => ({ lean: () => ({ exec: async () => rows }) }),
+      }),
+    });
+
+    const found = await adapter.findUsersWithoutInviter(ids, 10);
+
+    expect(found.map((row) => row.merged_into_user_id)).toEqual([
+      kept,
+      'closed by support',
+      null,
+      undefined,
+    ]);
+  });
 });

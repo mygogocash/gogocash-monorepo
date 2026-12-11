@@ -6,6 +6,7 @@ import {
   parseReferredBy,
 } from '../quest-task-engine/referral-phone-verified-recovery';
 import { MergedAccountUnresolvedError } from './merged-account';
+import { hasMergePointer, mergedAccountRefusal } from './merged-account-lock';
 import {
   type ReferredByLookup,
   inviterChainReaches,
@@ -59,6 +60,16 @@ import {
  * keeps waiting, like `already_referred`, for the operator to reject. So is
  * one whose chain is too long to walk, or runs through a merge link the walk
  * cannot follow (#9000): neither has been shown loop-free.
+ *
+ * A FRIEND WHOSE ACCOUNT WAS MERGED INTO ANOTHER ONE IS REFUSED (#9000). The
+ * walk follows each inviter it reads through merges before comparing it with
+ * the friend, so it never meets a closed friend: a loop back through one
+ * reads as clear, and the write would land on the closed row. An approval
+ * naming one answers 409 `MEMBER_ACCOUNT_MERGED` before the stamp, so the
+ * claim keeps waiting and nothing is written; a rejection still settles.
+ * Following the pointer to the kept account (#4336 AC 10) is a separate
+ * change. The check is a read, not a lock: it narrows the window, and a merge
+ * landing between it and the write is not caught here.
  *
  * A REPORT THAT MATCHED NOBODY (#3672) waits as `unmatched`, with no friend on
  * it. The operator approves it only by naming the account they found by hand
@@ -394,7 +405,7 @@ export async function settleReferralClaim(
 
     const claimant = await deps.userModel
       .findById(claimantId)
-      .select('referred_by')
+      .select('referred_by merged_into_user_id')
       .lean()
       .exec();
     // A pending claim's friend was found when it was sent; an id typed by
@@ -402,6 +413,10 @@ export async function settleReferralClaim(
     if (waitingAs === 'unmatched' && !claimant) {
       return { settled: false, status: 'no_account' };
     }
+    // A friend whose account was merged into another one (#9000): the walk
+    // below never meets a closed friend, and the write would land on it. Any
+    // stored pointer counts, a malformed one included.
+    if (hasMergePointer(claimant)) throw mergedAccountRefusal();
 
     const existing =
       typeof claimant?.referred_by === 'string'

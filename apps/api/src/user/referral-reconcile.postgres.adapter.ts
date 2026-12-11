@@ -10,6 +10,7 @@ import {
   pgInviterLink,
   type PgInviterLinkRow,
   pgSql,
+  pgStoredMergePointer,
   pgTable,
   raw,
   toObjectIdHex,
@@ -48,6 +49,9 @@ interface UserRow {
   id: string;
   created_at: Date | null;
   referred_by: string | null;
+  merged_into_user_id: string | null;
+  merged_into_user_id_raw: unknown;
+  stored_null_keys: string[] | null;
   verified_phone_e164?: string | null;
 }
 
@@ -120,7 +124,9 @@ export class PostgresReferralReconcileAdapter extends ReferralReconcilePort {
         ? pgSql`LIMIT ${Math.trunc(limit)}`
         : empty;
     const rows = await this.prisma.$queryRaw<UserRow[]>(
-      pgSql`SELECT id, ${raw(utcCol('created_at'))}, referred_by
+      pgSql`SELECT id, ${raw(utcCol('created_at'))}, referred_by,
+                   merged_into_user_id, merged_into_user_id_raw,
+                   stored_null_keys
             FROM ${this.usersTable}
             WHERE id IN (${join(hexIds)})
               AND (referred_by IS NULL OR referred_by = '')
@@ -130,6 +136,8 @@ export class PostgresReferralReconcileAdapter extends ReferralReconcilePort {
       _id: new Types.ObjectId(row.id),
       createdAt: row.created_at ?? undefined,
       referred_by: row.referred_by,
+      // As stored, so the repair leaves a merged friend (#9000).
+      ...pgStoredMergePointer(row),
     }));
   }
 

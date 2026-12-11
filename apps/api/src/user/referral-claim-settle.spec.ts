@@ -345,6 +345,33 @@ describe('settleReferralClaim', () => {
       expect(d.userModel.updateOne).not.toHaveBeenCalled();
     });
 
+    /*
+     * #9000 (CodeRabbit on #9003, round 3): an account found by hand that was
+     * merged into another one is refused like any write to a closed account.
+     * The claim keeps waiting, with no friend stamped on it.
+     */
+    it('given a User ID for an account merged into another one > then 409 merged, and nothing is stamped or written', async () => {
+      const d = deps(unmatched(), {
+        referred_by: '',
+        merged_into_user_id: new Types.ObjectId(OTHER),
+      });
+
+      await expect(
+        settleReferralClaim(d, {
+          adminId: 'ops@gogocash.co',
+          approve: true,
+          claimId: CLAIM_ID,
+          friendId: CLAIMANT,
+          now: NOW,
+        }),
+      ).rejects.toMatchObject({
+        status: 409,
+        response: { code: 'MEMBER_ACCOUNT_MERGED' },
+      });
+      expect(d.userModel.updateOne).not.toHaveBeenCalled();
+      expect(d.claimModel.updateOne).not.toHaveBeenCalled();
+    });
+
     it('given the inviter own User ID > then self_referral, and nothing is read or written', async () => {
       const d = deps(unmatched());
 
@@ -1183,13 +1210,20 @@ describe('referral loops (#2608)', () => {
       row.referred_by === null ||
       row.referred_by === '';
 
+    // A projection like Mongo's: `_id` and the fields the read names, so a
+    // read that leaves out the merge pointer does not see it (#9003).
     const findById = jest.fn((id: unknown) => ({
-      select: () => ({
+      select: (fields: string) => ({
         lean: () => ({
           exec: async () => {
             reads.push(String(id));
             const row = users.get(String(id));
-            return row ? { _id: String(id), ...row } : null;
+            if (!row) return null;
+            const doc: Record<string, unknown> = { _id: String(id) };
+            for (const field of fields.split(/\s+/)) {
+              if (field in row) doc[field] = row[field as keyof Row];
+            }
+            return doc;
           },
         }),
       }),
@@ -1548,6 +1582,109 @@ describe('referral loops (#2608)', () => {
         status: 'approved',
       });
       expect(store.users.get(B)?.referred_by).toBe(A);
+    });
+
+    /*
+     * #9000 (CodeRabbit on #9003, round 3): the friend's own account was
+     * merged into another one while the claim waited. The walk follows each
+     * inviter it reads through merges before comparing it with the friend, so
+     * it never meets a closed friend: a loop back through one read as clear,
+     * and the approval wrote onto the closed row and queued join points. A
+     * closed friend is refused with the merged-account 409, like every other
+     * write to a closed account, before anything is stamped or written.
+     */
+    describe('a friend whose account was merged into another one', () => {
+      const K = '6a78a0fa0b79a708a0800d04';
+      const merged = {
+        status: 409,
+        response: { code: 'MEMBER_ACCOUNT_MERGED' },
+      };
+
+      it.each([
+        ['an account id', new Types.ObjectId(K)],
+        ['a pointer that is not an account id', 'not-an-account'],
+        ['an empty pointer', ''],
+      ])(
+        'given the friend holds a merge pointer (%s) > then 409 merged, and nothing is stamped, written or queued',
+        async (_label, pointer) => {
+          const store = memberStore({
+            [A]: {},
+            [B]: { merged_into_user_id: pointer },
+            [K]: {},
+          });
+          const { deps: d, claimUpdate, outbox } = settleDeps(store);
+
+          await expect(settleReferralClaim(d, approve)).rejects.toMatchObject(
+            merged,
+          );
+          expect(store.updateOne).not.toHaveBeenCalled();
+          expect(claimUpdate).not.toHaveBeenCalled();
+          expect(outbox).not.toHaveBeenCalled();
+        },
+      );
+
+      /* CodeRabbit's case: the inviter's own inviter is the closed friend. */
+      it('given the inviter was invited by the closed friend > then it is refused, not approved through the kept account', async () => {
+        const store = memberStore({
+          [A]: { referred_by: B },
+          [B]: { merged_into_user_id: new Types.ObjectId(K) },
+          [K]: {},
+        });
+        const { deps: d, claimUpdate, outbox } = settleDeps(store);
+
+        await expect(settleReferralClaim(d, approve)).rejects.toMatchObject(
+          merged,
+        );
+        expect(store.users.get(B)?.referred_by).toBeUndefined();
+        expect(claimUpdate).not.toHaveBeenCalled();
+        expect(outbox).not.toHaveBeenCalled();
+      });
+
+      /* Merged is answered first, as on every other member write. */
+      it('given the closed friend already has an inviter > then 409 merged, not already_referred', async () => {
+        const store = memberStore({
+          [A]: {},
+          [B]: { referred_by: C, merged_into_user_id: new Types.ObjectId(K) },
+          [C]: {},
+          [K]: {},
+        });
+        const { deps: d, claimUpdate } = settleDeps(store);
+
+        await expect(settleReferralClaim(d, approve)).rejects.toMatchObject(
+          merged,
+        );
+        expect(store.users.get(B)?.referred_by).toBe(C);
+        expect(claimUpdate).not.toHaveBeenCalled();
+      });
+
+      it('given a stored null pointer > then the approval still settles', async () => {
+        const store = memberStore({
+          [A]: {},
+          [B]: { merged_into_user_id: null },
+        });
+        const { deps: d } = settleDeps(store);
+
+        await expect(settleReferralClaim(d, approve)).resolves.toEqual({
+          settled: true,
+          status: 'approved',
+        });
+        expect(store.users.get(B)?.referred_by).toBe(A);
+      });
+
+      /* A rejection writes to no member, so it is not refused. */
+      it('given a rejection > then the claim is still rejected', async () => {
+        const store = memberStore({
+          [A]: {},
+          [B]: { merged_into_user_id: new Types.ObjectId(K) },
+        });
+        const { deps: d, claimUpdate } = settleDeps(store);
+
+        await expect(
+          settleReferralClaim(d, { ...approve, approve: false }),
+        ).resolves.toEqual({ settled: true, status: 'rejected' });
+        expect(claimUpdate.mock.calls[0][1].$set.status).toBe('rejected');
+        expect(store.updateOne).not.toHaveBeenCalled();
+      });
     });
 
     /*

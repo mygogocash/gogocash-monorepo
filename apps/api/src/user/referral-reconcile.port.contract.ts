@@ -97,6 +97,34 @@ export function describeReferralReconcilePortContract(
       expect(found[0].createdAt?.toISOString()).toBe(joinedAt.toISOString());
     });
 
+    /*
+     * The repair leaves a friend whose account was merged into another one
+     * (#9000, CodeRabbit on #9003 round 3), so each candidate carries the
+     * merge pointer as stored, and none when the account was never merged.
+     */
+    it('findUsersWithoutInviter returns the merge pointer as stored', async () => {
+      const kept = new Types.ObjectId();
+      const closed = new Types.ObjectId();
+      await harness.seedUser({ _id: kept, referred_by: null });
+      await harness.seedUser({
+        _id: closed,
+        referred_by: null,
+        merged_into_user_id: kept.toHexString(),
+      });
+
+      const found = await harness
+        .port()
+        .findUsersWithoutInviter([kept, closed], 10);
+
+      const byId = new Map(found.map((row) => [row._id.toHexString(), row]));
+      expect(String(byId.get(closed.toHexString())?.merged_into_user_id)).toBe(
+        kept.toHexString(),
+      );
+      expect(
+        byId.get(kept.toHexString())?.merged_into_user_id ?? null,
+      ).toBeNull();
+    });
+
     it('resolveCode resolves both 24-hex ObjectId and 6-char referral_code', async () => {
       const inviter = new Types.ObjectId();
       await harness.seedUser({ _id: inviter, referral_code: 'K7M2QX' });
