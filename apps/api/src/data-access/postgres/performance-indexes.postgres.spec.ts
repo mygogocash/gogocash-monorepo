@@ -31,6 +31,10 @@ const EXPECTED_INDEXES = [
   'idx_offers_brand_disabled',
   'idx_offers_country_disabled',
   'idx_brands_active',
+  'idx_user_mycashbacks_created_at_kind',
+  'idx_users_created_at_kind',
+  'idx_conversions_datetime_conversion',
+  'idx_deeplinks_created_at',
 ] as const;
 
 describeLive('0061_performance_indexes.sql (PG19)', () => {
@@ -50,7 +54,7 @@ describeLive('0061_performance_indexes.sql (PG19)', () => {
     await pg?.stop();
   });
 
-  it('creates all 12 hot-path indexes and is idempotent on re-run', async () => {
+  it('creates all 16 hot-path indexes and is idempotent on re-run', async () => {
     const before = await pool.query<{ indexname: string }>(
       `SELECT indexname FROM pg_indexes WHERE schemaname = $1 AND indexname = ANY($2::text[]) ORDER BY indexname`,
       [schema, [...EXPECTED_INDEXES]],
@@ -59,13 +63,15 @@ describeLive('0061_performance_indexes.sql (PG19)', () => {
       [...EXPECTED_INDEXES].sort(),
     );
 
-    const sql = readFileSync(
-      path.join(MIGRATIONS_DIR, '0061_performance_indexes.sql'),
-      'utf8',
-    );
     const client = await pool.connect();
     try {
-      await runMigrationSql(client, sql, schema);
+      for (const file of [
+        '0061_performance_indexes.sql',
+        '0066_dashboard_performance_indexes.sql',
+      ]) {
+        const sql = readFileSync(path.join(MIGRATIONS_DIR, file), 'utf8');
+        await runMigrationSql(client, sql, schema);
+      }
     } finally {
       client.release();
     }
@@ -108,6 +114,22 @@ describeLive('0061_performance_indexes.sql (PG19)', () => {
         {
           sql: `EXPLAIN (FORMAT JSON) SELECT id FROM offers WHERE brand_id = '65a000000000000000000002' AND disabled = false`,
           expectedIndex: 'idx_offers_brand_disabled',
+        },
+        {
+          sql: `EXPLAIN (FORMAT JSON) SELECT COUNT(*)::int FROM user_mycashbacks WHERE created_at IS NOT NULL AND created_at_kind IS DISTINCT FROM 'text' AND created_at >= '2026-11-01T00:00:00Z'::timestamptz AND created_at <= '2026-12-01T00:00:00Z'::timestamptz`,
+          expectedIndex: 'idx_user_mycashbacks_created_at_kind',
+        },
+        {
+          sql: `EXPLAIN (FORMAT JSON) SELECT COUNT(*)::int FROM users WHERE created_at IS NOT NULL AND created_at_kind IS DISTINCT FROM 'text' AND created_at >= '2026-11-01T00:00:00Z'::timestamptz`,
+          expectedIndex: 'idx_users_created_at_kind',
+        },
+        {
+          sql: `EXPLAIN (FORMAT JSON) SELECT id FROM conversions WHERE datetime_conversion IS NOT NULL AND datetime_conversion >= '2026-11-01T00:00:00Z'::timestamptz`,
+          expectedIndex: 'idx_conversions_datetime_conversion',
+        },
+        {
+          sql: `EXPLAIN (FORMAT JSON) SELECT id FROM deeplinks WHERE created_at IS NOT NULL AND created_at >= '2026-11-01T00:00:00Z'::timestamptz`,
+          expectedIndex: 'idx_deeplinks_created_at',
         },
       ];
 

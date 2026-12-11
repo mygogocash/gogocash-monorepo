@@ -24,6 +24,9 @@ vi.mock("next/script", () => ({
 vi.mock("@/components/providers/ClientProviders", () => ({
   default: ({ children }: { children?: React.ReactNode }) => <>{children}</>,
 }));
+vi.mock("@/lib/getServerAdminSession", () => ({
+  getServerAdminSession: vi.fn().mockResolvedValue(null),
+}));
 
 const MOCK_BANNER_LABEL = "Internal use only, mock data";
 
@@ -35,11 +38,8 @@ async function renderRootLayout(apiUrl: string | undefined) {
   }
   vi.resetModules();
   const { default: RootLayout } = await import("./layout");
-  return renderToStaticMarkup(
-    <RootLayout>
-      <p>content</p>
-    </RootLayout>,
-  );
+  const element = await RootLayout({ children: <p>content</p> });
+  return renderToStaticMarkup(element);
 }
 
 describe("RootLayout metadata", () => {

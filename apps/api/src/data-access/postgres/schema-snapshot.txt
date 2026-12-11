@@ -1455,6 +1455,7 @@ table conversions
   index conversion_id_1 CREATE UNIQUE INDEX conversion_id_1 ON <schema>.conversions USING btree (conversion_id) NULLS NOT DISTINCT
   index conversions_pkey CREATE UNIQUE INDEX conversions_pkey ON <schema>.conversions USING btree (id)
   index idx_conversions_aff_sub1_created CREATE INDEX idx_conversions_aff_sub1_created ON <schema>.conversions USING btree (aff_sub1, created_at DESC) WHERE (aff_sub1 IS NOT NULL)
+  index idx_conversions_datetime_conversion CREATE INDEX idx_conversions_datetime_conversion ON <schema>.conversions USING btree (datetime_conversion DESC) WHERE (datetime_conversion IS NOT NULL)
   index idx_conversions_offer_source CREATE INDEX idx_conversions_offer_source ON <schema>.conversions USING btree (offer_id, source)
   index idx_conversions_status_created CREATE INDEX idx_conversions_status_created ON <schema>.conversions USING btree (conversion_status, created_at DESC)
   index idx_conversions_user_created CREATE INDEX idx_conversions_user_created ON <schema>.conversions USING btree (user_id, created_at DESC) WHERE (user_id IS NOT NULL)
@@ -1764,6 +1765,7 @@ END)
   index affiliate_destination_identity_unique_v1 CREATE UNIQUE INDEX affiliate_destination_identity_unique_v1 ON <schema>.deeplinks USING btree (source, user_id, offer_id, merchant_id, destination_hash) NULLS NOT DISTINCT WHERE ((destination_hash IS NOT NULL) AND (source IS NOT NULL))
   index deeplink_owner_offer_merchant_v1 CREATE INDEX deeplink_owner_offer_merchant_v1 ON <schema>.deeplinks USING btree (user_id, offer_id, merchant_id)
   index deeplinks_pkey CREATE UNIQUE INDEX deeplinks_pkey ON <schema>.deeplinks USING btree (id)
+  index idx_deeplinks_created_at CREATE INDEX idx_deeplinks_created_at ON <schema>.deeplinks USING btree (created_at DESC) WHERE (created_at IS NOT NULL)
 table discover_sections
   column seq bigint NOT NULL GENERATED ALWAYS AS IDENTITY
   column id text COLLATE "C" NOT NULL
@@ -7031,6 +7033,7 @@ table user_mycashbacks
   constraint user_mycashbacks_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'::text)
   constraint user_mycashbacks_pkey PRIMARY KEY (id)
   constraint user_mycashbacks_publisher_id_objectid CHECK (publisher_id ~ '^[0-9a-f]{24}$'::text)
+  index idx_user_mycashbacks_created_at_kind CREATE INDEX idx_user_mycashbacks_created_at_kind ON <schema>.user_mycashbacks USING btree (created_at, created_at_kind) WHERE (created_at IS NOT NULL)
   index user_mycashbacks_buyer_id_idx CREATE INDEX user_mycashbacks_buyer_id_idx ON <schema>.user_mycashbacks USING btree (buyer_id)
   index user_mycashbacks_email_idx CREATE INDEX user_mycashbacks_email_idx ON <schema>.user_mycashbacks USING hash (email)
   index user_mycashbacks_id_balance_stored_key CREATE UNIQUE INDEX user_mycashbacks_id_balance_stored_key ON <schema>.user_mycashbacks USING btree (id, balance_stored)
@@ -7149,6 +7152,7 @@ table users
   constraint users_pkey PRIMARY KEY (id)
   index email_1 CREATE UNIQUE INDEX email_1 ON <schema>.users USING btree (email) NULLS NOT DISTINCT WHERE (email IS NOT NULL)
   index id_firebase_1 CREATE UNIQUE INDEX id_firebase_1 ON <schema>.users USING btree (id_firebase) NULLS NOT DISTINCT WHERE (id_firebase IS NOT NULL)
+  index idx_users_created_at_kind CREATE INDEX idx_users_created_at_kind ON <schema>.users USING btree (created_at, created_at_kind) WHERE (created_at IS NOT NULL)
   index mobile_1 CREATE UNIQUE INDEX mobile_1 ON <schema>.users USING btree (mobile) NULLS NOT DISTINCT WHERE (mobile IS NOT NULL)
   index phone_1 CREATE UNIQUE INDEX phone_1 ON <schema>.users USING btree (phone) NULLS NOT DISTINCT WHERE (phone IS NOT NULL)
   index uniq_user_id_facebook CREATE UNIQUE INDEX uniq_user_id_facebook ON <schema>.users USING btree (id_facebook) NULLS NOT DISTINCT WHERE (id_facebook > ''::text)

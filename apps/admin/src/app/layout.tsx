@@ -5,6 +5,7 @@ import "./globals.css";
 import ClientProviders from "@/components/providers/ClientProviders";
 import InternalMockBanner from "@/components/InternalMockBanner";
 import { isAdminApiConfigured } from "@/lib/adminApiMode";
+import { getServerAdminSession } from "@/lib/getServerAdminSession";
 import { THEME_INIT_SCRIPT } from "@/lib/themeInitScript";
 
 const outfit = Outfit({
@@ -49,7 +50,7 @@ export const viewport: Viewport = {
   viewportFit: "cover",
 };
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
@@ -63,6 +64,7 @@ export default function RootLayout({
     process.env.NEXT_PUBLIC_API_URL,
   );
   const topInset = reservesMockBannerSpace ? "2rem" : "0px";
+  const initialSession = await getServerAdminSession();
   return (
     <html lang="en" className="min-h-full" suppressHydrationWarning>
       <head>
@@ -79,7 +81,7 @@ export default function RootLayout({
           {THEME_INIT_SCRIPT}
         </Script>
         <InternalMockBanner />
-        <ClientProviders>{children}</ClientProviders>
+        <ClientProviders session={initialSession}>{children}</ClientProviders>
       </body>
     </html>
   );
