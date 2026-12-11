@@ -1,4 +1,4 @@
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Logger, NotFoundException } from '@nestjs/common';
 
 import { RewardedAdsController } from './rewarded-ads.controller';
 import { RewardedAdsService } from './rewarded-ads.service';
@@ -54,6 +54,31 @@ describe('RewardedAdsController', () => {
         originalUrl: '/ads/rewarded/ssv?signature=bad&key_id=1',
       }),
     ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('logs why an SSV callback was refused, by code only', async () => {
+    process.env.REWARDED_ADS_ENABLED = '1';
+    const warn = jest
+      .spyOn(Logger.prototype, 'warn')
+      .mockImplementation(() => undefined);
+    try {
+      handleSsv.mockRejectedValue(
+        new RewardedAdsSsvError(
+          'foreign_ad_unit',
+          'SSV callback ad unit is not one of ours.',
+        ),
+      );
+      await expect(
+        controller.ssvGet({
+          originalUrl: '/ads/rewarded/ssv?ad_unit=1&signature=s&key_id=1',
+        }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(warn).toHaveBeenCalledWith(
+        'rewarded_ads_ssv_refused code=foreign_ad_unit',
+      );
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   it('issues a permit when the fail-closed brake is on', async () => {
