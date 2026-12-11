@@ -93,3 +93,179 @@ describe("AdminListCard", () => {
     expect(onClick).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("AdminListCard > facts on a phone (#9005)", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  function stubClipboard() {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
+    return writeText;
+  }
+
+  it("given a fact with copy text > then its copy button puts exactly that text on the clipboard and the card does not open", async () => {
+    const writeText = stubClipboard();
+    const onClick = vi.fn();
+    render(
+      <AdminListCard
+        title="Ada User"
+        onClick={onClick}
+        facts={[
+          {
+            label: "Account no.",
+            value: "660-984045-8",
+            copy: "1234567890",
+            copyTitle: "Copy account number",
+          },
+        ]}
+      />,
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Copy account number" }),
+    );
+
+    await vi.waitFor(() => {
+      expect(writeText).toHaveBeenCalledWith("1234567890");
+    });
+    expect(onClick).not.toHaveBeenCalled();
+  });
+
+  // The keyboard twin of the tap above: the card's own onKeyDown sees Enter
+  // and Space from anywhere inside it, as the Actions case in the first block.
+  it("given onClick > when a fact's copy button gets Enter or Space > then the card does not open", () => {
+    stubClipboard();
+    const onClick = vi.fn();
+    render(
+      <AdminListCard
+        title="Ada User"
+        onClick={onClick}
+        facts={[
+          {
+            label: "Account no.",
+            value: "1234567890",
+            copy: "1234567890",
+            copyTitle: "Copy account number",
+          },
+        ]}
+      />,
+    );
+    const copy = screen.getByRole("button", { name: "Copy account number" });
+
+    fireEvent.keyDown(copy, { key: "Enter" });
+    fireEvent.keyDown(copy, { key: " " });
+    expect(onClick).not.toHaveBeenCalled();
+  });
+
+  // The chip is opt-in on the copy button (a table row would overflow), so
+  // the card must ask for it: a thumb cannot hit the 18px desktop icon.
+  it("given a fact with copy text > then its copy button is a 44px chip below 768px", () => {
+    render(
+      <AdminListCard
+        title="Ada User"
+        facts={[
+          {
+            label: "Account no.",
+            value: "1234567890",
+            copy: "1234567890",
+            copyTitle: "Copy account number",
+          },
+        ]}
+      />,
+    );
+
+    expect(
+      screen.getByRole("button", { name: "Copy account number" }),
+    ).toHaveClass("max-md:min-h-11", "max-md:min-w-11", "max-md:bg-gray-100");
+  });
+
+  it("given copy text with spaces around it > then the clipboard gets the text without them", async () => {
+    const writeText = stubClipboard();
+    render(
+      <AdminListCard
+        title="Ada User"
+        facts={[
+          {
+            label: "Email",
+            value: "ada@example.com",
+            copy: "  ada@example.com \n",
+          },
+        ]}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Copy email" }));
+
+    await vi.waitFor(() => {
+      expect(writeText).toHaveBeenCalledTimes(1);
+    });
+    expect(writeText).toHaveBeenCalledWith("ada@example.com");
+  });
+
+  it("given copy text and no copyTitle > then the button is named after the label", () => {
+    render(
+      <AdminListCard
+        title="Ada User"
+        facts={[
+          { label: "Email", value: "ada@example.com", copy: "ada@example.com" },
+        ]}
+      />,
+    );
+
+    expect(
+      screen.getByRole("button", { name: "Copy email" }),
+    ).toBeInTheDocument();
+  });
+
+  it("given blank or missing copy text > then the fact has no copy button", () => {
+    render(
+      <AdminListCard
+        title="Ada User"
+        facts={[
+          { label: "Account name", value: "N/A", copy: "   " },
+          { label: "Bank", value: "SCB", copy: null },
+          { label: "Market", value: "TH" },
+        ]}
+      />,
+    );
+
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+  });
+
+  it("given an emphasised fact > then its value is drawn larger than the others", () => {
+    render(
+      <AdminListCard
+        title="Ada User"
+        facts={[
+          { label: "Transfer", value: "200.78 THB", emphasis: true },
+          { label: "Bank", value: "SCB" },
+        ]}
+      />,
+    );
+
+    const transfer = screen.getByText("200.78 THB").closest("dd");
+    const bank = screen.getByText("SCB").closest("dd");
+    expect(transfer).toHaveClass("text-head-md", "font-semibold");
+    expect(bank).toHaveClass("text-sm");
+    expect(bank).not.toHaveClass("text-head-md");
+  });
+
+  it("given facts > then each one sits on one line: the label column, then the value", () => {
+    render(
+      <AdminListCard
+        title="Ada User"
+        facts={[{ label: "Market", value: "TH" }]}
+      />,
+    );
+
+    const row = screen.getByText("Market").parentElement;
+    expect(row).toHaveClass("grid", "grid-cols-[5.5rem_minmax(0,1fr)]");
+    expect(row?.querySelector("dt")).toHaveTextContent("Market");
+    expect(row?.querySelector("dd")).toHaveTextContent("TH");
+  });
+});

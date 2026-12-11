@@ -262,36 +262,6 @@ export function AccountPageShell({
   // so a re-tap reaches this page and never a tab behind it.
   useHostedActiveTabPress(handleActiveTabPress, useScreenFocused());
 
-  const profileSurfaceBlock = (
-    <View
-      style={[
-        styles.profileSurface,
-        useRailRowLayout
-          ? styles.profileSurfaceDesktop
-          : styles.profileSurfaceMobile,
-      ]}
-    >
-      {showDesktopRail ? (
-        <DesktopProfileRail onLogoutPress={() => setRailLogoutOpen(true)} />
-      ) : null}
-      <View
-        style={[
-          styles.profileContent,
-          useRailRowLayout
-            ? styles.profileContentDesktop
-            : [styles.profileContentMobile, styles.profileContentMobileInner],
-        ]}
-      >
-        {showTitle ? (
-          <Text style={[styles.mobileTitle, useRailRowLayout ? styles.desktopSrTitle : null]}>
-            {title}
-          </Text>
-        ) : null}
-        {children}
-      </View>
-    </View>
-  );
-
   return (
     <View style={styles.viewport}>
       <View style={[styles.frame, useDesktopFullBleedChrome ? null : { maxWidth: frameMetrics.maxWidth }]}>
@@ -329,8 +299,14 @@ export function AccountPageShell({
           ]}
           ref={effectiveScrollRef}
           refreshControl={
-            !isDesktop && onRefresh ? (
+            // Mounted at every width once the page can refresh. Adding or removing
+            // it changes the scroller's tree on every platform, which would remount
+            // the page at the desktop line, so desktop widths switch the pull off
+            // instead (Android honours `enabled`; the web has no pull; iOS ignores
+            // `enabled`, and no iOS window is that wide today).
+            onRefresh ? (
               <RefreshControl
+                enabled={!isDesktop}
                 onRefresh={handleRefresh}
                 // The scroller starts under the status bar on a phone: the spinner sits below it, not by the clock.
                 progressViewOffset={insets.top}
@@ -342,46 +318,79 @@ export function AccountPageShell({
           }
           showsVerticalScrollIndicator={false}
         >
-          {useProfileSurface ? (
-            showDesktopRail ? (
-              <View
-                style={[
-                  styles.desktopContentCap,
-                  {
-                    maxWidth: frameMetrics.maxWidth,
-                    paddingHorizontal: frameMetrics.paddingHorizontal,
-                  },
-                ]}
-              >
-                {profileSurfaceBlock}
-              </View>
-            ) : (
-              profileSurfaceBlock
-            )
-          ) : (
+          {/*
+            One tree at every width: the desktop cap, the surface card and the rail
+            come and go as styles on these three Views, never as different
+            elements, so a fold, a rotation or a resized window keeps the page
+            mounted with its state. A wrapper the layout does not use takes
+            `display: contents`, so it adds no box and its child lays out as before.
+          */}
+          <View
+            style={
+              showDesktopRail
+                ? [
+                    styles.desktopContentCap,
+                    {
+                      maxWidth: frameMetrics.maxWidth,
+                      paddingHorizontal: frameMetrics.paddingHorizontal,
+                    },
+                  ]
+                : styles.layoutPassThrough
+            }
+          >
             <View
-              style={[
-                styles.questContent,
-                // Let an edge-to-edge child grow into the `pageMinFill` height, so a
-                // page with little content still paints its surface to the bottom
-                // instead of stopping mid-screen over the page background.
-                contentEdgeToEdge ? styles.questContentFill : null,
-                useDesktopHomepageFooter
+              style={
+                useProfileSurface
                   ? [
-                      styles.questContentDesktopCap,
-                      // Match homepage vertical rhythm (64 top) + horizontal shell gutters.
-                      {
-                        maxWidth: frameMetrics.maxWidth,
-                        paddingHorizontal: frameMetrics.paddingHorizontal,
-                        paddingTop: mobileShellLayout.desktopHomeTopGap,
-                      },
+                      styles.profileSurface,
+                      useRailRowLayout
+                        ? styles.profileSurfaceDesktop
+                        : styles.profileSurfaceMobile,
                     ]
-                  : null,
-              ]}
+                  : styles.layoutPassThrough
+              }
             >
-              {children}
+              {showDesktopRail ? (
+                <DesktopProfileRail onLogoutPress={() => setRailLogoutOpen(true)} />
+              ) : null}
+              <View
+                style={
+                  useProfileSurface
+                    ? [
+                        styles.profileContent,
+                        useRailRowLayout
+                          ? styles.profileContentDesktop
+                          : [styles.profileContentMobile, styles.profileContentMobileInner],
+                      ]
+                    : [
+                        styles.questContent,
+                        // Let an edge-to-edge child grow into the `pageMinFill` height, so a
+                        // page with little content still paints its surface to the bottom
+                        // instead of stopping mid-screen over the page background.
+                        contentEdgeToEdge ? styles.questContentFill : null,
+                        useDesktopHomepageFooter
+                          ? [
+                              styles.questContentDesktopCap,
+                              // Match homepage vertical rhythm (64 top) + horizontal shell gutters.
+                              {
+                                maxWidth: frameMetrics.maxWidth,
+                                paddingHorizontal: frameMetrics.paddingHorizontal,
+                                paddingTop: mobileShellLayout.desktopHomeTopGap,
+                              },
+                            ]
+                          : null,
+                      ]
+                }
+              >
+                {useProfileSurface && showTitle ? (
+                  <Text style={[styles.mobileTitle, useRailRowLayout ? styles.desktopSrTitle : null]}>
+                    {title}
+                  </Text>
+                ) : null}
+                {children}
+              </View>
             </View>
-          )}
+          </View>
           {isDesktop ? (
             <View
               style={[
@@ -452,7 +461,7 @@ function DesktopProfileRail({ onLogoutPress }: { onLogoutPress: () => void }) {
   });
 
   return (
-    <View style={styles.desktopRail}>
+    <View style={styles.desktopRail} testID="account-profile-rail">
       {filterHiddenProfileMenuItems(profileMenuItems, chrome.features, access).map((item) => {
         const isExternal = "external" in item && item.external === true;
         const active = isProfileMenuItemActive(item, pathname);
@@ -937,6 +946,14 @@ export function createAccountPageShellStyles(colors: ThemeColors, surfaces: Them
   },
   pageDesktopFullBleed: {
     paddingHorizontal: 0,
+  },
+  /**
+   * A shell wrapper this layout does not use: no box of its own, so its child
+   * lays out in the wrapper's parent (RN 0.77+ and the web both support it).
+   * Keeping the wrapper in the tree is what keeps the page mounted.
+   */
+  layoutPassThrough: {
+    display: "contents",
   },
   desktopContentCap: {
     alignSelf: "center",

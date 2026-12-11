@@ -1,5 +1,12 @@
 // @vitest-environment happy-dom
-import { cleanup, render, screen, within } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
@@ -25,10 +32,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  */
 
 // getUsers is referenced inside the vi.mock factory, so it must be hoisted.
-const { getUsers } = vi.hoisted(() => ({ getUsers: vi.fn() }));
+const { getUsers, push } = vi.hoisted(() => ({
+  getUsers: vi.fn(),
+  push: vi.fn(),
+}));
 
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push: vi.fn() }),
+  useRouter: () => ({ push }),
   useSearchParams: () => ({ get: () => null }),
 }));
 
@@ -245,5 +255,29 @@ describe("UsersTable list layout", () => {
       screen.getByRole("columnheader", { name: "User" }),
     ).toBeInTheDocument();
     expect(screen.queryByRole("article")).not.toBeInTheDocument();
+  });
+
+  // #9005: on a phone the email is what an admin pastes into a support or
+  // payment tool, so it copies in one tap, like the user ID beside it.
+  it("given a phone-width container > then the email copies in one tap and the member does not open", async () => {
+    Object.defineProperty(window, "innerWidth", {
+      configurable: true,
+      writable: true,
+      value: 390,
+    });
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
+    render(<UsersTable />);
+    const card = await screen.findByRole("article");
+
+    await act(async () => {
+      fireEvent.click(within(card).getByRole("button", { name: "Copy email" }));
+    });
+
+    expect(writeText).toHaveBeenCalledWith("test@example.com");
+    expect(push).not.toHaveBeenCalled();
   });
 });

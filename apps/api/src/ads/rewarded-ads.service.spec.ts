@@ -423,6 +423,129 @@ describe('RewardedAdsService', () => {
     }
   });
 
+  describe('the ad-unit allowlist against what AdMob really sends', () => {
+    // AdMob's SSV callback names the unit by its bare numeric id
+    // (`ad_unit=2747237135` in developers.google.com/admob/ios/ssv), while the
+    // console, the app and this allowlist's own docs use the full
+    // `ca-app-pub-<publisher>/<unit>` form. These are the public store units
+    // from knowledge/rewards/rewarded-ads.md.
+    const IOS_UNIT = 'ca-app-pub-5764948750549562/9016380623';
+    const ANDROID_UNIT = 'ca-app-pub-5764948750549562/6198877100';
+
+    function mintableCallback(adUnit: string) {
+      const permit = {
+        permit_id: 'permit-1',
+        user_id: new Types.ObjectId(USER_ID),
+        placement_id: AD_REWARD_PLACEMENT_DAILY_BONUS,
+        status: 'issued',
+        day_key: DAY_KEY,
+        expires_at: new Date(NOW.getTime() + 60_000),
+      };
+      return buildService({
+        permit: {
+          findOne: jest.fn().mockReturnValue(makeQuery(permit)),
+          findOneAndUpdate: jest
+            .fn()
+            .mockReturnValue(makeQuery({ ...permit, status: 'consumed' })),
+        },
+        verify: jest.fn().mockReturnValue({
+          custom_data: 'permit-1',
+          transaction_id: 'tx-real-shape',
+          user_id: USER_ID,
+          ad_unit: adUnit,
+        }),
+      });
+    }
+
+    it('mints a callback whose ad_unit is the bare unit id when the allowlist lists the full ca-app-pub ids', async () => {
+      process.env.ADMOB_REWARDED_AD_UNIT_IDS = `${IOS_UNIT}, ${ANDROID_UNIT}`;
+      const { service, pointService } = mintableCallback('9016380623');
+
+      await expect(
+        service.handleSsv({ queryString: 'signed', now: NOW }),
+      ).resolves.toEqual({ ok: true, minted: true });
+      expect(pointService.addPointsToUser).toHaveBeenCalledWith(
+        USER_ID,
+        1,
+        0,
+        AD_REWARD_ACTION,
+        'ssv:tx-real-shape',
+      );
+    });
+
+    it('mints when the allowlist lists the bare unit ids', async () => {
+      process.env.ADMOB_REWARDED_AD_UNIT_IDS = '9016380623,6198877100';
+      const { service, pointService } = mintableCallback('6198877100');
+
+      await expect(
+        service.handleSsv({ queryString: 'signed', now: NOW }),
+      ).resolves.toEqual({ ok: true, minted: true });
+      expect(pointService.addPointsToUser).toHaveBeenCalledTimes(1);
+    });
+
+    it('still refuses a bare unit id that is not ours, under its own code', async () => {
+      process.env.ADMOB_REWARDED_AD_UNIT_IDS = `${IOS_UNIT}, ${ANDROID_UNIT}`;
+      const { service, pointService } = mintableCallback('2747237135');
+
+      await expect(
+        service.handleSsv({ queryString: 'signed', now: NOW }),
+      ).rejects.toMatchObject({
+        name: 'RewardedAdsSsvError',
+        code: 'foreign_ad_unit',
+      });
+      expect(pointService.addPointsToUser).not.toHaveBeenCalled();
+    });
+
+    it('refuses a callback with no ad_unit once the allowlist is set', async () => {
+      process.env.ADMOB_REWARDED_AD_UNIT_IDS = IOS_UNIT;
+      const { service, pointService } = mintableCallback('');
+
+      await expect(
+        service.handleSsv({ queryString: 'signed', now: NOW }),
+      ).rejects.toBeInstanceOf(RewardedAdsSsvError);
+      expect(pointService.addPointsToUser).not.toHaveBeenCalled();
+    });
+  });
+
+  it('answers a signed callback with no permit with 200 and no mint (the console Verify URL check)', async () => {
+    // Google expects 200 and retries anything else; a callback without a
+    // permit can never mint, so a retry cannot help.
+    process.env.ADMOB_REWARDED_AD_UNIT_IDS = 'ca-app-pub-1111/2222';
+    const findOne = jest.fn();
+    const { service, pointService } = buildService({
+      permit: { findOne },
+      verify: jest
+        .fn()
+        .mockRejectedValue(
+          new RewardedAdsSsvError(
+            'no_permit',
+            'SSV callback carries no permit.',
+          ),
+        ),
+    });
+
+    await expect(
+      service.handleSsv({ queryString: 'signed', now: NOW }),
+    ).resolves.toEqual({ ok: true, minted: false, reason: 'no_permit' });
+    expect(findOne).not.toHaveBeenCalled();
+    expect(pointService.addPointsToUser).not.toHaveBeenCalled();
+  });
+
+  it('still throws any other verification failure', async () => {
+    const { service, pointService } = buildService({
+      verify: jest
+        .fn()
+        .mockRejectedValue(
+          new RewardedAdsSsvError('invalid_signature', 'invalid signature'),
+        ),
+    });
+
+    await expect(
+      service.handleSsv({ queryString: 'signed', now: NOW }),
+    ).rejects.toMatchObject({ code: 'invalid_signature' });
+    expect(pointService.addPointsToUser).not.toHaveBeenCalled();
+  });
+
   it('replays mint when a concurrent SSV of the same transaction lost the consume CAS', async () => {
     const permit = {
       permit_id: 'permit-1',

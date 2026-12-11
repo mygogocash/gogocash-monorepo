@@ -144,6 +144,7 @@ import {
 import { User } from './schemas/user.schema';
 import {
   MERGED_LIST_PROJECTION,
+  MergedAccountUnresolvedError,
   closedAccountsOf,
   readMergedPointer,
   storedObjectId,
@@ -1123,16 +1124,13 @@ export class UserService {
      * rule above when B has no inviter, and the two would each become the
      * other's inviter. It reads the inviter's chain, so it runs only once the
      * cheap checks have passed (and is last in the priority for that reason).
-     * A reader failure throws: the report is refused, never credited on a
+     * A merge link it cannot follow is refused as a loop; any other reader
+     * failure throws. Either way the report is refused, never credited on a
      * guess.
      */
     if (
       decision.ok === true &&
-      (await inviterChainReaches(
-        this.auxPort().referredByReader(),
-        inviterId,
-        (friend as { id: string }).id,
-      ))
+      (await this.referralChainBlocks(inviterId, (friend as { id: string }).id))
     ) {
       decision = decideReferralClaimEligibility({
         ...facts,
@@ -1298,8 +1296,7 @@ export class UserService {
      */
     if (
       decision.ok === true &&
-      (await inviterChainReaches(
-        this.auxPort().referredByReader(),
+      (await this.referralChainBlocks(
         resolvedInviterId!.toHexString(),
         friendId.toHexString(),
       ))
@@ -1318,25 +1315,78 @@ export class UserService {
     }
 
     // The friend's own answer, inside its window, earns the join points (D1).
-    const credit = await this.auxPort().creditReferralClaimNow(
-      {
-        evidence: 'friend_named',
-        friendId,
-        inviterId: resolvedInviterId!.toHexString(),
-        // No detail of anybody is masked here: the friend named a CODE, which
-        // is the inviter's own public identifier, so there is nothing to hide.
-        masked: '',
-        namedBy: '',
-        now: new Date(),
-      },
-      (message: string) => this.logger.warn(message),
-    );
+    const credit = await this.auxPort()
+      .creditReferralClaimNow(
+        {
+          evidence: 'friend_named',
+          friendId,
+          inviterId: resolvedInviterId!.toHexString(),
+          // No detail of anybody is masked here: the friend named a CODE,
+          // which is the inviter's own public identifier, so there is nothing
+          // to hide.
+          masked: '',
+          namedBy: '',
+          now: new Date(),
+        },
+        (message: string) => this.logger.warn(message),
+      )
+      .catch((error: unknown) => {
+        // A merge link that broke after the walk above. The credit has
+        // already taken its write back (#9000), so this is the refusal
+        // `referralChainBlocks` gives.
+        if (!(error instanceof MergedAccountUnresolvedError)) throw error;
+        this.warnUnfollowableMergeLink(error, {
+          friendId: friendId.toHexString(),
+          inviterId: resolvedInviterId!.toHexString(),
+        });
+        return { credited: false as const, reason: 'referral_cycle' as const };
+      });
     // As on the report path: a loop that appeared beside the write is refused.
     if (credit.credited !== true) {
       return { named: false, reason: credit.reason };
     }
 
     return { named: true };
+  }
+
+  /**
+   * The loop guard's walk (#2608) for a member's own request: does the
+   * inviter's chain reach the friend?
+   *
+   * A merge link the walk cannot follow (#9000) answers yes. That chain has
+   * not been shown loop-free, like a chain too long to walk, so the request
+   * gets the same fail-closed refusal instead of a server error. Any other
+   * reader failure still throws.
+   */
+  private async referralChainBlocks(
+    inviterId: string,
+    friendId: string,
+  ): Promise<boolean> {
+    try {
+      return await inviterChainReaches(
+        this.auxPort().referredByReader(),
+        inviterId,
+        friendId,
+      );
+    } catch (error) {
+      if (!(error instanceof MergedAccountUnresolvedError)) throw error;
+      this.warnUnfollowableMergeLink(error, { friendId, inviterId });
+      return true;
+    }
+  }
+
+  /**
+   * One line per refusal for a link somebody has to repair. Members are named
+   * by `memberLogRef` only: the error's own message carries a whole member id,
+   * which never reaches the logs (P-L3, #5862).
+   */
+  private warnUnfollowableMergeLink(
+    error: MergedAccountUnresolvedError,
+    ids: { friendId: string; inviterId: string },
+  ): void {
+    this.logger.warn(
+      `Referral refused as a loop: the inviter chain runs through a merge link that cannot be followed (${error.reason} at userRef=${memberLogRef(error.at)}; friendRef=${memberLogRef(ids.friendId)}, inviterRef=${memberLogRef(ids.inviterId)})`,
+    );
   }
 
   /**

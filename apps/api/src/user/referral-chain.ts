@@ -110,7 +110,12 @@ export interface ReferredByLookup {
   };
 }
 
-type InviterRow = MergeLinkRow & { referred_by?: unknown };
+/**
+ * What one hop reads: `findById(id).select('_id referred_by
+ * merged_into_user_id').lean()` on MongoDB. A store that is not MongoDB
+ * returns the same shape, raw, or the walk cannot follow a merge.
+ */
+export type InviterRow = MergeLinkRow & { referred_by?: unknown };
 
 /**
  * One hop of the walk against the member collection: `_id`, `referred_by`

@@ -2224,5 +2224,6 @@
   "stepUpOpeningLine": "Đang mở LINE",
   "stepUpLineOpenExternalBrowser": "Mở GoGoCash bằng Safari hoặc Chrome để xác nhận bằng LINE.",
   "stepUpLineGateExpired": "Xác nhận này đã hết hạn. Hãy bắt đầu lại.",
-  "stepUpLineGateConfirmed": "Đã xác nhận bằng LINE. Hãy thêm số điện thoại của bạn ngay."
+  "stepUpLineGateConfirmed": "Đã xác nhận bằng LINE. Hãy thêm số điện thoại của bạn ngay.",
+  "dualPaneSelectItemEmpty": "Chọn một mục để xem chi tiết"
 }
