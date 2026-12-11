@@ -83,6 +83,38 @@ describe('DashboardInsightsCache', () => {
     expect(compute).toHaveBeenCalledTimes(4);
   });
 
+  it('does not clobber a newer flight or cache stale data when clear() runs mid-flight', async () => {
+    let resolveFirst!: (value: string) => void;
+    let resolveSecond!: (value: string) => void;
+    const cache = new DashboardInsightsCache<string>({ ttlMs: 30_000 });
+
+    const first = cache.getOrCompute(
+      'k',
+      () =>
+        new Promise<string>((resolve) => {
+          resolveFirst = resolve;
+        }),
+    );
+    cache.clear();
+    const second = cache.getOrCompute(
+      'k',
+      () =>
+        new Promise<string>((resolve) => {
+          resolveSecond = resolve;
+        }),
+    );
+
+    resolveFirst('stale');
+    await expect(first).resolves.toBe('stale');
+
+    resolveSecond('fresh');
+    await expect(second).resolves.toBe('fresh');
+
+    const thirdCompute = jest.fn(async () => 'recomputed');
+    await expect(cache.getOrCompute('k', thirdCompute)).resolves.toBe('fresh');
+    expect(thirdCompute).not.toHaveBeenCalled();
+  });
+
   it('disables caching when NODE_ENV is test', () => {
     expect(
       resolveDashboardCacheTtlMs(DASHBOARD_INSIGHTS_CACHE_TTL_MS, {

@@ -50,14 +50,6 @@ export default function AuthGuard({ children }: { children: React.ReactNode }) {
     router.replace(`/signin?callbackUrl=${encodeURIComponent(path)}`);
   }, [mounted, status, router, pathname]);
 
-  // When SSR hydrated an authenticated session into `<SessionProvider>`,
-  // server and first client paint already agree on `status === "authenticated"`,
-  // so render children immediately without a `"Loading…"` flash or waiting on
-  // a client `/api/auth/session` round-trip.
-  if (status === "authenticated") {
-    return <>{children}</>;
-  }
-
   if (!mounted || status === "loading") {
     return <AuthPlaceholder message="Loading…" />;
   }

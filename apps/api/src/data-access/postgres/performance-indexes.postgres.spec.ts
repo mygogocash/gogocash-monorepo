@@ -34,7 +34,6 @@ const EXPECTED_INDEXES = [
   'idx_user_mycashbacks_created_at_kind',
   'idx_users_created_at_kind',
   'idx_conversions_datetime_conversion',
-  'idx_deeplinks_created_at',
 ] as const;
 
 describeLive('0061_performance_indexes.sql (PG19)', () => {
@@ -54,7 +53,7 @@ describeLive('0061_performance_indexes.sql (PG19)', () => {
     await pg?.stop();
   });
 
-  it('creates all 16 hot-path indexes and is idempotent on re-run', async () => {
+  it('creates all 15 hot-path indexes and is idempotent on re-run', async () => {
     const before = await pool.query<{ indexname: string }>(
       `SELECT indexname FROM pg_indexes WHERE schemaname = $1 AND indexname = ANY($2::text[]) ORDER BY indexname`,
       [schema, [...EXPECTED_INDEXES]],
@@ -126,10 +125,6 @@ describeLive('0061_performance_indexes.sql (PG19)', () => {
         {
           sql: `EXPLAIN (FORMAT JSON) SELECT id FROM conversions WHERE datetime_conversion IS NOT NULL AND datetime_conversion >= '2026-11-01T00:00:00Z'::timestamptz`,
           expectedIndex: 'idx_conversions_datetime_conversion',
-        },
-        {
-          sql: `EXPLAIN (FORMAT JSON) SELECT id FROM deeplinks WHERE created_at IS NOT NULL AND created_at >= '2026-11-01T00:00:00Z'::timestamptz`,
-          expectedIndex: 'idx_deeplinks_created_at',
         },
       ];
 

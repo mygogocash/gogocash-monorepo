@@ -50,6 +50,14 @@ export const viewport: Viewport = {
   viewportFit: "cover",
 };
 
+/**
+ * Every admin route renders dynamically per request so `getServerAdminSession()`
+ * can read request headers/cookies cleanly without Next.js classifying empty
+ * `generateStaticParams()` detail routes as static and throwing HTTP 500
+ * ("Page changed from static to dynamic at runtime").
+ */
+export const dynamic = "force-dynamic";
+
 export default async function RootLayout({
   children,
 }: Readonly<{

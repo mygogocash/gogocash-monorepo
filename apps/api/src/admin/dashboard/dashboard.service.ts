@@ -4,6 +4,7 @@ import {
   Injectable,
   Logger,
   type OnApplicationBootstrap,
+  type OnModuleDestroy,
 } from '@nestjs/common';
 import { CACHE_MANAGER } from '@nestjs/cache-manager';
 import type { Cache } from 'cache-manager';
@@ -781,12 +782,14 @@ function statisticsFromTimeSeries(
 }
 
 function countrySetCacheKey(countrySet: AdminCountrySet): string {
-  if (countrySet === 'all') return 'all';
-  return [...countrySet].sort().join(',');
+  if (countrySet === 'all') return 'hq';
+  return `set:${[...new Set(countrySet)].sort().join(',')}`;
 }
 
 @Injectable()
-export class DashboardService implements OnApplicationBootstrap {
+export class DashboardService
+  implements OnApplicationBootstrap, OnModuleDestroy
+{
   constructor(
     // #6402 Part 10: the member counts, the member mix and the growth block's
     // reads (User, UserMyCashback, and the activity of four other models).
@@ -849,6 +852,8 @@ export class DashboardService implements OnApplicationBootstrap {
     });
   }
 
+  private warmupTimer: ReturnType<typeof setTimeout> | null = null;
+
   onApplicationBootstrap(): void {
     // Warm the default HQ 30d insights snapshot on API processes (skip test
     // runs and dedicated cron workers) so the first operator after a cold
@@ -859,12 +864,20 @@ export class DashboardService implements OnApplicationBootstrap {
     ) {
       return;
     }
-    const timer = setTimeout(() => {
+    this.warmupTimer = setTimeout(() => {
+      this.warmupTimer = null;
       void this.getInsights('30d', HQ_ACCESS).catch((error) => {
         this.logger.warn(`Dashboard warmup skipped (${readFailure(error)})`);
       });
     }, 2_000);
-    timer.unref?.();
+    this.warmupTimer.unref?.();
+  }
+
+  onModuleDestroy(): void {
+    if (this.warmupTimer !== null) {
+      clearTimeout(this.warmupTimer);
+      this.warmupTimer = null;
+    }
   }
 
   /**

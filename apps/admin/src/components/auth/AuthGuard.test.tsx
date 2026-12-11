@@ -82,13 +82,13 @@ describe("AuthGuard sign-in redirect", () => {
     expect(target.searchParams.get("callbackUrl")).toBe("/brands");
   });
 
-  it("given an authenticated session > then it renders children immediately on initial pass and never redirects", () => {
+  it("given an SSR-hydrated authenticated session > then it renders children after mount and never redirects", async () => {
     mocks.status = "authenticated";
     window.history.replaceState({}, "", "/brands?status=pending_review");
 
     const { getByText, queryByText } = render(<AuthGuard>protected</AuthGuard>);
 
-    expect(getByText("protected")).toBeTruthy();
+    await waitFor(() => expect(getByText("protected")).toBeTruthy());
     expect(queryByText("Loading…")).toBeNull();
     expect(mocks.replace).not.toHaveBeenCalled();
   });

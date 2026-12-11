@@ -60,12 +60,16 @@ export class DashboardInsightsCache<T> {
 
     const flight = compute().then(
       (value) => {
-        this.inFlight.delete(key);
-        this.set(key, value);
+        if (this.inFlight.get(key) === flight) {
+          this.inFlight.delete(key);
+          this.set(key, value);
+        }
         return value;
       },
       (error) => {
-        this.inFlight.delete(key);
+        if (this.inFlight.get(key) === flight) {
+          this.inFlight.delete(key);
+        }
         throw error;
       },
     );

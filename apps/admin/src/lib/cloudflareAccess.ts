@@ -194,7 +194,7 @@ export type AccessGateVerification =
  * verified identity is a human interactive login (vs a CI service token).
  */
 export async function verifyAccessGate(
-  req: NextRequest,
+  req: Pick<NextRequest, "headers"> | { headers: Pick<Headers, "get"> },
   config: AccessGateConfig = resolveAccessGateConfig(),
 ): Promise<AccessGateVerification> {
   if (config.mode === "off") return { denial: null, mode: "off" };

@@ -1765,7 +1765,6 @@ END)
   index affiliate_destination_identity_unique_v1 CREATE UNIQUE INDEX affiliate_destination_identity_unique_v1 ON <schema>.deeplinks USING btree (source, user_id, offer_id, merchant_id, destination_hash) NULLS NOT DISTINCT WHERE ((destination_hash IS NOT NULL) AND (source IS NOT NULL))
   index deeplink_owner_offer_merchant_v1 CREATE INDEX deeplink_owner_offer_merchant_v1 ON <schema>.deeplinks USING btree (user_id, offer_id, merchant_id)
   index deeplinks_pkey CREATE UNIQUE INDEX deeplinks_pkey ON <schema>.deeplinks USING btree (id)
-  index idx_deeplinks_created_at CREATE INDEX idx_deeplinks_created_at ON <schema>.deeplinks USING btree (created_at DESC) WHERE (created_at IS NOT NULL)
 table discover_sections
   column seq bigint NOT NULL GENERATED ALWAYS AS IDENTITY
   column id text COLLATE "C" NOT NULL
