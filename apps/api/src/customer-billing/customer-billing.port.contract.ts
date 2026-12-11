@@ -1077,5 +1077,252 @@ export function describeCustomerBillingPortContracts(
         ).rejects.toBeDefined();
       });
     });
+
+    describe('memberActivityRows and countMemberActivityRows (#4069 S1d)', () => {
+      it('filters by member read rules, eventTypes, valid observed_at date range, and limit', async () => {
+        const renewal = ledgerRow(70, {
+          user_id: oid(3, 1),
+          app_user_id: rc(31),
+          event_type: 'renewal',
+          observed_at: at('2026-10-10T00:00:00.000Z'),
+          product_id: 'gogopass_monthly',
+          store: 'app_store',
+        });
+        const cancelGrace = ledgerRow(71, {
+          user_id: undefined,
+          app_user_id: rc(31),
+          event_type: 'cancel',
+          reason: 'billing_error',
+          observed_at: at('2026-10-12T00:00:00.000Z'),
+          store: 'play_store',
+        });
+        const otherMemberSameRc = ledgerRow(72, {
+          user_id: oid(3, 2),
+          app_user_id: rc(31),
+          event_type: 'renewal',
+          observed_at: at('2026-10-11T00:00:00.000Z'),
+        });
+        const timeless = ledgerRow(73, {
+          user_id: oid(3, 1),
+          event_type: 'renewal',
+        });
+        delete timeless.observed_at;
+        await seed(renewal, cancelGrace, otherMemberSameRc, timeless);
+
+        const filter = {
+          eventTypes: ['renewal', 'cancel'] as const,
+          start: at('2026-10-10T00:00:00.000Z'),
+          endExclusive: at('2026-10-13T00:00:00.000Z'),
+        };
+        const rows = await h
+          .memberDataPort()
+          .memberActivityRows(X_KEY, filter, 1);
+        expect(ids(rows)).toStrictEqual([idOf(cancelGrace)]);
+        expectExactPortRow(rows[0], Object.keys(view(cancelGrace)));
+        await expect(
+          h.memberDataPort().countMemberActivityRows(X_KEY, filter),
+        ).resolves.toBe(2);
+      });
+
+      it('matches search across store labels, reason with spaces, sandbox, id, and titleMatchedEventTypes', async () => {
+        const renewal = ledgerRow(80, {
+          user_id: oid(3, 1),
+          event_type: 'renewal',
+          store: 'rc_billing',
+          product_id: 'gogopass_web',
+          observed_at: at('2026-10-10T00:00:00.000Z'),
+        });
+        const cancelSandbox = ledgerRow(81, {
+          user_id: oid(3, 1),
+          event_type: 'cancel',
+          store: 'app_store',
+          reason: 'billing_error',
+          environment: 'sandbox',
+          observed_at: at('2026-10-11T00:00:00.000Z'),
+        });
+        await seed(renewal, cancelSandbox);
+
+        const byStoreToken = await h.memberDataPort().memberActivityRows(
+          X_KEY,
+          {
+            eventTypes: ['renewal', 'cancel'],
+            search: 'Web',
+            storeTokensMatchingSearch: ['rc_billing'],
+          },
+          10,
+        );
+        expect(ids(byStoreToken)).toStrictEqual([idOf(renewal)]);
+
+        const bySpacedReason = await h.memberDataPort().memberActivityRows(
+          X_KEY,
+          {
+            eventTypes: ['renewal', 'cancel'],
+            search: 'billing error',
+          },
+          10,
+        );
+        expect(ids(bySpacedReason)).toStrictEqual([idOf(cancelSandbox)]);
+
+        const bySandbox = await h.memberDataPort().memberActivityRows(
+          X_KEY,
+          {
+            eventTypes: ['renewal', 'cancel'],
+            search: 'sandbox',
+          },
+          10,
+        );
+        expect(ids(bySandbox)).toStrictEqual([idOf(cancelSandbox)]);
+
+        const byId = await h.memberDataPort().memberActivityRows(
+          X_KEY,
+          {
+            eventTypes: ['renewal', 'cancel'],
+            search: idOf(renewal).toUpperCase(),
+          },
+          10,
+        );
+        expect(ids(byId)).toStrictEqual([idOf(renewal)]);
+
+        const byTitle = await h.memberDataPort().memberActivityRows(
+          X_KEY,
+          {
+            eventTypes: ['renewal', 'cancel'],
+            search: 'cancelled',
+            titleMatchedEventTypes: ['cancel'],
+          },
+          10,
+        );
+        expect(ids(byTitle)).toStrictEqual([idOf(cancelSandbox)]);
+      });
+
+      it('matches GoGoPass trial started without over-matching hidden normal period, rc_billing, or unknown store', async () => {
+        const trialStart = ledgerRow(82, {
+          user_id: oid(3, 1),
+          event_type: 'initial',
+          period_type: 'trial',
+          store: 'app_store',
+          product_id: 'gp_m',
+          observed_at: at('2026-10-12T00:00:00.000Z'),
+        });
+        const paidStart = ledgerRow(83, {
+          user_id: oid(3, 1),
+          event_type: 'initial',
+          period_type: 'normal',
+          store: 'rc_billing',
+          product_id: 'gp_m',
+          observed_at: at('2026-10-13T00:00:00.000Z'),
+        });
+        const unknownTransfer = ledgerRow(84, {
+          user_id: oid(3, 1),
+          event_type: 'transfer',
+          period_type: 'normal',
+          store: 'unknown',
+          product_id: 'gp_m',
+          observed_at: at('2026-10-14T00:00:00.000Z'),
+        });
+        const customStore = ledgerRow(85, {
+          user_id: oid(3, 1),
+          event_type: 'renewal',
+          period_type: 'normal',
+          store: 'custom_partner_store',
+          product_id: 'gp_m',
+          observed_at: at('2026-10-15T00:00:00.000Z'),
+        });
+        await seed(trialStart, paidStart, unknownTransfer, customStore);
+
+        const mapped = [
+          'app_store',
+          'mac_app_store',
+          'play_store',
+          'stripe',
+          'promotional',
+          'amazon',
+          'rc_billing',
+        ];
+        const allTypes = ['initial', 'renewal', 'transfer'] as const;
+
+        // "trial started" matches only the trial initial row.
+        const trialSearch = await h.memberDataPort().memberActivityRows(
+          X_KEY,
+          {
+            eventTypes: allTypes,
+            search: 'trial started',
+            mappedStoreTokens: mapped,
+            matchTrialStart: true,
+          },
+          10,
+        );
+        expect(ids(trialSearch)).toStrictEqual([idOf(trialStart)]);
+
+        // "GoGoPass started" matches non-trial initial only (not "GoGoPass trial started").
+        const startedSearch = await h.memberDataPort().memberActivityRows(
+          X_KEY,
+          {
+            eventTypes: allTypes,
+            search: 'GoGoPass started',
+            mappedStoreTokens: mapped,
+            titleMatchedEventTypes: ['initial'],
+          },
+          10,
+        );
+        expect(ids(startedSearch)).toStrictEqual([idOf(paidStart)]);
+
+        // Searching "billing" must NOT false-match rc_billing (which displays as "Web").
+        const billingSearch = await h.memberDataPort().memberActivityRows(
+          X_KEY,
+          {
+            eventTypes: allTypes,
+            search: 'billing',
+            mappedStoreTokens: mapped,
+          },
+          10,
+        );
+        expect(ids(billingSearch)).toStrictEqual([]);
+
+        // Searching "normal" or "unknown" must NOT false-match hidden normal period or unknown store.
+        const normalSearch = await h.memberDataPort().memberActivityRows(
+          X_KEY,
+          {
+            eventTypes: allTypes,
+            search: 'normal',
+            mappedStoreTokens: mapped,
+          },
+          10,
+        );
+        expect(ids(normalSearch)).toStrictEqual([]);
+        const unknownSearch = await h.memberDataPort().memberActivityRows(
+          X_KEY,
+          {
+            eventTypes: allTypes,
+            search: 'unknown',
+            mappedStoreTokens: mapped,
+          },
+          10,
+        );
+        expect(ids(unknownSearch)).toStrictEqual([]);
+
+        // Unmapped store renders underscores as spaces and matches spaced search.
+        const customSearch = await h.memberDataPort().memberActivityRows(
+          X_KEY,
+          {
+            eventTypes: allTypes,
+            search: 'custom partner',
+            mappedStoreTokens: mapped,
+          },
+          10,
+        );
+        expect(ids(customSearch)).toStrictEqual([idOf(customStore)]);
+      });
+
+      it('rejects when the store is down', async () => {
+        const filter = { eventTypes: ['renewal'] as const };
+        await expect(
+          h.brokenMemberDataPort().memberActivityRows(X_KEY, filter, 10),
+        ).rejects.toBeDefined();
+        await expect(
+          h.brokenMemberDataPort().countMemberActivityRows(X_KEY, filter),
+        ).rejects.toBeDefined();
+      });
+    });
   });
 }

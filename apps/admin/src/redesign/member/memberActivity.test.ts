@@ -50,4 +50,19 @@ describe("activity filters (board 6A, owner, 25 Oct 2026)", () => {
     const grouped = ACTIVITY_TYPES.flatMap((group) => group.types);
     expect([...grouped].sort()).toEqual([...MEMBER_ACTIVITY_TYPES].sort());
   });
+
+  it("type > GoGoPass sends all 10 GoGoPass billing event types (#4069 S1d)", () => {
+    expect(activityQuery({ ...none, type: "GoGoPass" }, noon).types).toEqual([
+      "gogopass_initial",
+      "gogopass_renewal",
+      "gogopass_product_change",
+      "gogopass_cancel",
+      "gogopass_uncancel",
+      "gogopass_billing_issue",
+      "gogopass_expiration",
+      "gogopass_refund",
+      "gogopass_refund_reversed",
+      "gogopass_transfer",
+    ]);
+  });
 });

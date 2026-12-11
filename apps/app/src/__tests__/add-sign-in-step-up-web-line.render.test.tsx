@@ -93,7 +93,10 @@ import { LineLoginRedirectStartedError } from "@mobile/auth/lineLogin";
 import { LineProofStartError } from "@mobile/auth/lineProofFlow";
 import {
   dropHeldLineProof,
+  getHeldLineProof,
   holdLineProof,
+  LINE_PROOF_SMS_WINDOW_MS,
+  setLineWebProofClocksForTests,
 } from "@mobile/auth/lineWebProof";
 import {
   resolveMobileSessionAccountScope,
@@ -516,5 +519,44 @@ describe("useAddSignInStepUp web LINE (#3670 s3c-1b Part 2)", () => {
     ];
     expect(targetUrl).not.toContain("evil.example");
     expect(targetUrl.endsWith("/profile/info")).toBe(true);
+  });
+
+  it("phone_add held proof aged >= 3m is dropped and re-opens the sheet instead of auto-returning a stale SMS proof", async () => {
+    const clocks = { date: 1_760_000_000_000, mono: 10_000 };
+    setLineWebProofClocksForTests({
+      date: () => clocks.date,
+      mono: () => clocks.mono,
+    });
+    try {
+      const { requestProof } = renderHost();
+      const member1Scope = resolveMobileSessionAccountScope(
+        resolveMobileSessionIdentity(mocks.session),
+      )!;
+      const key = {
+        addId: "phone-add",
+        ownerScope: member1Scope,
+        purpose: "phone_add" as const,
+      };
+      holdLineProof(key, "aged-proof");
+      clocks.mono += LINE_PROOF_SMS_WINDOW_MS;
+
+      let settled: string | null | undefined;
+      act(() => {
+        void requestProof({
+          again: false,
+          purpose: "phone_add",
+          support: false,
+          webLine: DEFAULT_WEB_LINE,
+        }).then((value) => {
+          settled = value;
+        });
+      });
+
+      expect(await screen.findByTestId("step-up-method-line")).toBeTruthy();
+      expect(settled).toBeUndefined();
+      expect(getHeldLineProof(key)).toBeNull();
+    } finally {
+      setLineWebProofClocksForTests(null);
+    }
   });
 });

@@ -1,4 +1,5 @@
 import {
+  pgJoin,
   pgRaw,
   pgSql,
   pgTable,
@@ -11,6 +12,7 @@ import {
 
 import {
   GoGoPassBillingMemberDataPort,
+  type GoGoPassBillingActivityFilter,
   type GoGoPassBillingMemberAccount,
   type GoGoPassBillingMemberLedgerRow,
   type GoGoPassBillingMemberRowsKey,
@@ -62,6 +64,8 @@ const MEMBER_READ_COLUMNS = pgRaw(
    ${utcCol('expires_at')}`,
 );
 
+const OBJECT_ID_HEX = /^[0-9a-f]{24}$/i;
+
 function memberFilter(key: GoGoPassBillingMemberRowsKey): PgSqlFragment {
   const userId = normalizeObjectIdHex(key.userId);
   const appUserId =
@@ -72,6 +76,93 @@ function memberFilter(key: GoGoPassBillingMemberRowsKey): PgSqlFragment {
     return pgSql`(user_id = ${userId} OR (app_user_id = ${appUserId} AND user_id IS NULL))`;
   }
   return pgSql`user_id = ${userId}`;
+}
+
+function memberActivityWhere(
+  key: GoGoPassBillingMemberRowsKey,
+  filter: GoGoPassBillingActivityFilter,
+): PgSqlFragment | null {
+  if (!filter.eventTypes.length) return null;
+  const clauses: PgSqlFragment[] = [
+    memberFilter(key),
+    pgSql`event_type = ANY(${[...filter.eventTypes]}::text[])`,
+    pgSql`observed_at IS NOT NULL`,
+  ];
+  if (filter.start) {
+    clauses.push(
+      pgSql`observed_at >= ${filter.start.toISOString()}::timestamptz`,
+    );
+  }
+  if (filter.endExclusive) {
+    clauses.push(
+      pgSql`observed_at < ${filter.endExclusive.toISOString()}::timestamptz`,
+    );
+  }
+  const search = filter.search?.trim() ?? '';
+  if (search) {
+    const titleMatched = new Set(filter.titleMatchedEventTypes ?? []);
+    const allMatchedByTitle = filter.eventTypes.every((type) =>
+      type === 'initial'
+        ? titleMatched.has('initial') && filter.matchTrialStart === true
+        : titleMatched.has(type),
+    );
+    if (!allMatchedByTitle) {
+      const needle = search.toLowerCase();
+      const underscoreNeedle = needle.replace(/\s+/g, '_');
+      const hiddenStoreTokens = [
+        'unknown',
+        ...(filter.mappedStoreTokens ?? []),
+      ];
+      const unmappedStoreClause =
+        underscoreNeedle !== needle
+          ? pgSql`(store IS NOT NULL AND NOT (store = ANY(${hiddenStoreTokens}::text[])) AND (strpos(lower(store), ${needle}) > 0 OR strpos(lower(store), ${underscoreNeedle}) > 0))`
+          : pgSql`(store IS NOT NULL AND NOT (store = ANY(${hiddenStoreTokens}::text[])) AND strpos(lower(store), ${needle}) > 0)`;
+      const anyOf: PgSqlFragment[] = [
+        pgSql`strpos(lower(COALESCE(product_id, '')), ${needle}) > 0`,
+        pgSql`strpos(lower(COALESCE(new_product_id, '')), ${needle}) > 0`,
+        unmappedStoreClause,
+        pgSql`strpos(lower(COALESCE(reason, '')), ${needle}) > 0`,
+        ...(underscoreNeedle !== needle
+          ? [
+              pgSql`strpos(lower(COALESCE(reason, '')), ${underscoreNeedle}) > 0`,
+            ]
+          : []),
+      ];
+      if (filter.periodTokensMatchingSearch?.length) {
+        anyOf.push(
+          pgSql`period_type = ANY(${[...filter.periodTokensMatchingSearch]}::text[])`,
+        );
+      }
+      if ('sandbox'.includes(needle)) {
+        anyOf.push(pgSql`environment = 'sandbox'`);
+      }
+      if (OBJECT_ID_HEX.test(search)) {
+        anyOf.push(pgSql`id = ${search.toLowerCase()}`);
+      }
+      if (filter.storeTokensMatchingSearch?.length) {
+        anyOf.push(
+          pgSql`store = ANY(${[...filter.storeTokensMatchingSearch]}::text[])`,
+        );
+      }
+      const nonInitialTitleMatched = [...titleMatched].filter(
+        (type) => type !== 'initial',
+      );
+      if (nonInitialTitleMatched.length > 0) {
+        anyOf.push(pgSql`event_type = ANY(${nonInitialTitleMatched}::text[])`);
+      }
+      if (titleMatched.has('initial') && filter.matchTrialStart === true) {
+        anyOf.push(pgSql`event_type = 'initial'`);
+      } else if (titleMatched.has('initial')) {
+        anyOf.push(
+          pgSql`(event_type = 'initial' AND period_type IS DISTINCT FROM 'trial')`,
+        );
+      } else if (filter.matchTrialStart === true) {
+        anyOf.push(pgSql`(event_type = 'initial' AND period_type = 'trial')`);
+      }
+      clauses.push(pgSql`(${pgJoin(anyOf, ' OR ')})`);
+    }
+  }
+  return pgJoin(clauses, ' AND ');
 }
 
 function toMemberLedgerRow(row: RawLedgerRow): GoGoPassBillingMemberLedgerRow {
@@ -203,5 +294,36 @@ export class PostgresGoGoPassBillingMemberDataAdapter extends GoGoPassBillingMem
             ORDER BY observed_at ASC NULLS FIRST, id ASC`,
     );
     return rows.map(toMemberLedgerRow);
+  }
+
+  async memberActivityRows(
+    key: GoGoPassBillingMemberRowsKey,
+    filter: GoGoPassBillingActivityFilter,
+    limit: number,
+  ): Promise<GoGoPassBillingMemberLedgerRow[]> {
+    const where = memberActivityWhere(key, filter);
+    if (!where || limit < 1) return [];
+    const rows = await this.db.query<RawLedgerRow>(
+      pgSql`SELECT ${MEMBER_READ_COLUMNS}
+            FROM ${this.ledgerTable}
+            WHERE ${where}
+            ORDER BY observed_at DESC, id COLLATE "C" DESC
+            LIMIT ${limit}`,
+    );
+    return rows.map(toMemberLedgerRow);
+  }
+
+  async countMemberActivityRows(
+    key: GoGoPassBillingMemberRowsKey,
+    filter: GoGoPassBillingActivityFilter,
+  ): Promise<number> {
+    const where = memberActivityWhere(key, filter);
+    if (!where) return 0;
+    const row = await this.db.queryOne<CountRow>(
+      pgSql`SELECT count(*)::int AS count
+            FROM ${this.ledgerTable}
+            WHERE ${where}`,
+    );
+    return row ? Number(row.count) : 0;
   }
 }

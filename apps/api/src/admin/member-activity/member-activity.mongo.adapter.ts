@@ -35,7 +35,7 @@ import {
   type MyCashbackAccountRow,
 } from './member-activity.port';
 import { PostgresMemberActivityAdapter } from './member-activity.postgres.adapter';
-import type { MemberActivityType } from './member-activity.types';
+import type { MemberActivityCoreType } from './member-activity.types';
 
 /**
  * Friends are listed for Thailand only, the same pin as the Referrals tab
@@ -53,7 +53,7 @@ const PURCHASE: Record<string, unknown> = { ...notASyntheticPayoutFilter };
  */
 const EVENT_WHERE: Readonly<
   Record<
-    MemberActivityType,
+    MemberActivityCoreType,
     { where: Record<string, unknown>; searchFields: readonly string[] }
   >
 > = {
