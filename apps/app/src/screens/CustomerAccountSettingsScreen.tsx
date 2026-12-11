@@ -1168,9 +1168,16 @@ function PdpaDataRightsSection({ rights }: { rights: AccountDataRights }) {
               accessibilityState={{ disabled: deletionPending }}
               disabled={deletionPending}
               onPress={closeDeletion}
-              style={styles.pdpaCancelButton}
+              style={[styles.pdpaDangerButton, styles.pdpaCancelButton]}
             >
-              <Text style={styles.pdpaCancelButtonText}>{tc("Cancel")}</Text>
+              <Text
+                style={[
+                  styles.pdpaDangerButtonText,
+                  styles.pdpaCancelButtonText,
+                ]}
+              >
+                {tc("Cancel")}
+              </Text>
             </Pressable>
           ) : null}
           <Text style={styles.pdpaFootnote}>
@@ -1501,25 +1508,10 @@ function createAccountSettingsScreenStyles(colors: ThemeColors) {
       fontSize: 15,
       fontWeight: "600",
     },
-    // The confirm step's way out: the delete button's shape, in quiet ink.
-    pdpaCancelButton: {
-      alignItems: "center",
-      backgroundColor: "transparent",
-      borderColor: colors.controlLine,
-      borderRadius: radii.chip,
-      borderWidth: 1,
-      justifyContent: "center",
-      minHeight: 44,
-      paddingHorizontal: spacing.lg,
-      paddingVertical: 10,
-      width: "100%",
-    },
-    pdpaCancelButtonText: {
-      color: colors.ink,
-      fontFamily: typography.family,
-      fontSize: 15,
-      fontWeight: "600",
-    },
+    // The confirm step's way out: drawn over the delete button's own styles
+    // (its shape and size), in quiet ink.
+    pdpaCancelButton: { borderColor: colors.controlLine },
+    pdpaCancelButtonText: { color: colors.ink },
     pdpaFootnote: {
       color: colors.muted,
       fontFamily: typography.family,
