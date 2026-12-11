@@ -3,7 +3,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { createElement } from "react";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { Linking } from "react-native";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -156,7 +156,11 @@ import { ApiError } from "@mobile/api/client";
 import { CustomerAccountSettingsScreen } from "@mobile/screens/CustomerAccountSettingsScreen";
 import { ToastProvider } from "@mobile/components/Toast";
 import { LocaleProvider } from "@mobile/i18n/LocaleProvider";
-import { toastErrorMessages } from "@mobile/i18n/toastMessages";
+import {
+  authEmailNoticeMessages,
+  authSendErrorMessages,
+  toastErrorMessages,
+} from "@mobile/i18n/toastMessages";
 import { ThemeProvider } from "@mobile/theme/ThemeProvider";
 import {
   REMEMBERED_SIGN_IN_STORAGE_KEY,
@@ -1418,6 +1422,18 @@ describe("CustomerAccountSettingsScreen change-password (render)", () => {
     fireEvent.click(screen.getByTestId("profile-info-password-confirm"));
   };
 
+  /** Types the same new password into both step 2 boxes. */
+  const fillNewPassword = async (password: string) => {
+    fireEvent.change(await screen.findByTestId("profile-info-password-new"), {
+      target: { value: password },
+    });
+    fireEvent.change(screen.getByTestId("profile-info-password-again"), {
+      target: { value: password },
+    });
+  };
+
+  const passwordSheet = () => screen.getByTestId("profile-info-password-sheet");
+
   it("given a phone/social-only account > then the password section is hidden", async () => {
     vi.stubEnv("EXPO_PUBLIC_ACCOUNT_DATA_SOURCE", "backend");
     hasEmailPasswordCredential.mockReturnValue(false);
@@ -1512,6 +1528,96 @@ describe("CustomerAccountSettingsScreen change-password (render)", () => {
 
     expect(await screen.findByText(/Passwords don.t match/)).toBeTruthy();
     expect(changeEmailPassword).not.toHaveBeenCalled();
+  });
+
+  // CodeRabbit on #9028: both steps put a password box first in the same place,
+  // so the new password box kept the eye of the current one and arrived unmasked.
+  it("given the current password shown > then step 2 still starts with the new password hidden", async () => {
+    vi.stubEnv("EXPO_PUBLIC_ACCOUNT_DATA_SOURCE", "backend");
+    renderScreen();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Change password" }));
+    fireEvent.change(screen.getByTestId("profile-info-password-current"), {
+      target: { value: "old-secret" },
+    });
+    fireEvent.click(within(passwordSheet()).getByRole("button", { name: "Show password" }));
+    expect(screen.getByTestId("profile-info-password-current").getAttribute("type")).not.toBe(
+      "password",
+    );
+    fireEvent.click(screen.getByTestId("profile-info-password-confirm"));
+
+    const next = await screen.findByTestId("profile-info-password-new");
+    expect(next.getAttribute("type")).toBe("password");
+    expect(screen.getByTestId("profile-info-password-again").getAttribute("type")).toBe("password");
+    expect(within(passwordSheet()).queryByRole("button", { name: "Hide password" })).toBeNull();
+  });
+
+  // CodeRabbit on #9028: closed while a save was still out and opened again,
+  // the pop-up was closed by the first save's late answer, losing the new attempt.
+  it("given the pop-up reopened while an earlier save was out > then that save's answer leaves the new one open", async () => {
+    vi.stubEnv("EXPO_PUBLIC_ACCOUNT_DATA_SOURCE", "backend");
+    let finishSave = () => {};
+    changeEmailPassword.mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          finishSave = resolve;
+        }),
+    );
+    renderScreen();
+
+    await passStepOne("old-secret");
+    await fillNewPassword("brand-new-pw");
+    fireEvent.click(screen.getByTestId("profile-info-password-save"));
+    await waitFor(() => expect(changeEmailPassword).toHaveBeenCalledTimes(1));
+
+    fireEvent.click(within(passwordSheet()).getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByTestId("profile-info-password-sheet")).toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: "Change password" }));
+    fireEvent.change(await screen.findByTestId("profile-info-password-current"), {
+      target: { value: "typing-again" },
+    });
+
+    await act(async () => {
+      finishSave();
+    });
+    // The first save did land, so its notice still shows.
+    expect(await screen.findByText(/Password updated/)).toBeTruthy();
+    await act(async () => {});
+
+    expect(screen.getByTestId("profile-info-password-sheet")).toBeTruthy();
+    expect(
+      (screen.getByTestId("profile-info-password-current") as HTMLInputElement).value,
+    ).toBe("typing-again");
+  });
+
+  // CodeRabbit on #9028: the pop-up's notices went to the page, under the
+  // pop-up's native modal, where they could expire unseen. They show above it.
+  it("given the save fails > then the error shows on the pop-up, which stays open", async () => {
+    vi.stubEnv("EXPO_PUBLIC_ACCOUNT_DATA_SOURCE", "backend");
+    changeEmailPassword.mockRejectedValue(
+      Object.assign(new Error("offline"), { code: "auth/network-request-failed" }),
+    );
+    renderScreen();
+
+    await passStepOne("old-secret");
+    await fillNewPassword("brand-new-pw");
+    fireEvent.click(screen.getByTestId("profile-info-password-save"));
+
+    const notice = await within(passwordSheet()).findByTestId("toast-above-sheet");
+    expect(within(notice).getByText(authSendErrorMessages.generic)).toBeTruthy();
+    expect(screen.getByTestId("profile-info-password-new")).toBeTruthy();
+  });
+
+  it("given Forgot password on the pop-up > then the reset notice shows on the pop-up", async () => {
+    vi.stubEnv("EXPO_PUBLIC_ACCOUNT_DATA_SOURCE", "backend");
+    renderScreen();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Change password" }));
+    fireEvent.click(screen.getByTestId("profile-info-password-forgot"));
+
+    await waitFor(() => expect(sendEmailPasswordReset).toHaveBeenCalledWith("seeker@example.com"));
+    const notice = await within(passwordSheet()).findByTestId("toast-above-sheet");
+    expect(within(notice).getByText(authEmailNoticeMessages.resetEmailSent)).toBeTruthy();
   });
 
   it("source > the page never calls Firebase's password change itself, only through the two-step hook", () => {
