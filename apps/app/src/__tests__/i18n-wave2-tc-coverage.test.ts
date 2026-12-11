@@ -32,6 +32,8 @@ const WAVE2_SOURCES = [
   "screens/CustomerDiscoveryScreen.tsx",
   // components
   "components/ShopRedirectOverlay.tsx",
+  "components/layout/GoGoTrackDualPaneList.tsx",
+  "components/layout/ShopDualPaneList.tsx",
 ];
 
 // Literals intentionally left in English: brand/product proper-nouns, tier names, and embedded-data

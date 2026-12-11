@@ -15,7 +15,7 @@
       "collections": [],
       "sessionPassedTo": [
         "AccountClosurePayoutPort.assertWriteFence",
-        "AccountClosurePayoutPort.closurePayoutInTransaction",
+        "AccountClosurePayoutPort.closurePayoutsInTransaction",
         "AccountClosurePayoutPort.liveHalvesOf",
         "AccountClosurePayoutPort.lockMemberWithNoDeletion",
         "AccountClosurePayoutPort.rejectClosurePayoutInStatus",

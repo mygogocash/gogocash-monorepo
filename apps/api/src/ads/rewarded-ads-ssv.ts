@@ -7,7 +7,12 @@ const SIGNATURE_PARAM_NAME = 'signature=';
 const KEY_ID_PARAM_NAME = 'key_id=';
 
 export type RewardedAdsSsvErrorCode =
-  'invalid_signature' | 'unknown_key' | 'missing_field' | 'mismatch';
+  | 'invalid_signature'
+  | 'unknown_key'
+  | 'missing_field'
+  | 'mismatch'
+  | 'foreign_ad_unit'
+  | 'no_permit';
 
 export class RewardedAdsSsvError extends Error {
   readonly code: RewardedAdsSsvErrorCode;
@@ -153,6 +158,15 @@ export function verifyRewardedSsvCallback(input: {
   }
 
   const params = new URLSearchParams(content);
+  if (!params.get('custom_data') || !params.get('user_id')) {
+    // Signed by Google but carrying no permit: the AdMob console's Verify URL
+    // check (its User ID and Custom data fields are optional) or an app that
+    // sets no SSV options. Nothing can mint from it, and a retry cannot help.
+    throw new RewardedAdsSsvError(
+      'no_permit',
+      'SSV callback carries no permit.',
+    );
+  }
   return {
     ad_network: params.get('ad_network') ?? undefined,
     ad_unit: params.get('ad_unit') ?? undefined,

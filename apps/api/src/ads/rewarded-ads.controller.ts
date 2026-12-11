@@ -4,6 +4,7 @@ import {
   Controller,
   Get,
   HttpCode,
+  Logger,
   NotFoundException,
   Post,
   Req,
@@ -32,6 +33,8 @@ import { RewardedAdsService } from './rewarded-ads.service';
 @Controller('ads/rewarded')
 @TermsAccess('essential')
 export class RewardedAdsController {
+  private readonly logger = new Logger(RewardedAdsController.name);
+
   constructor(private readonly rewardedAds: RewardedAdsService) {}
 
   @Post('permit')
@@ -127,6 +130,8 @@ export class RewardedAdsController {
       });
     } catch (error) {
       if (error instanceof RewardedAdsSsvError) {
+        // The code only: the message can carry callback text (a key_id).
+        this.logger.warn(`rewarded_ads_ssv_refused code=${error.code}`);
         throw new BadRequestException({
           code: 'REWARDED_ADS_SSV_INVALID',
           message: 'Invalid rewarded-ad callback.',

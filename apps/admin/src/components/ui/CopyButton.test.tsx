@@ -52,14 +52,15 @@ describe("CopyButton > the classic skin (classic-skin piece)", () => {
   });
 
   // #9005: the production admin shows classic pages on phones, where the 14px
-  // icon with 2px padding was an 18px target. Below 768px it is a 44px box
-  // (the #5707 standard); the desktop classes above are unchanged.
-  it("given the production mix > then below 768px the copy button is a 44px target on a visible chip", () => {
+  // icon with 2px padding was an 18px target. With phoneTarget, below 768px it
+  // is a 44px box (the #5707 standard); the desktop classes above are
+  // unchanged.
+  it("given the production mix and phoneTarget > then below 768px the copy button is a 44px target on a visible chip", () => {
     vi.stubEnv(
       "NEXT_PUBLIC_ADMIN_DESIGN_MIX",
       "frame,auth,errors,account,admin-users",
     );
-    render(<CopyButton value="u1" title="Copy user ID" />);
+    render(<CopyButton value="u1" title="Copy user ID" phoneTarget />);
 
     const button = screen.getByRole("button", { name: "Copy user ID" });
     expect(button).toHaveClass(
@@ -69,6 +70,23 @@ describe("CopyButton > the classic skin (classic-skin piece)", () => {
       "max-md:bg-gray-100",
       "dark:max-md:bg-white/[0.06]",
     );
+  });
+
+  // A table row keeps its height: the Withdraw detail Details column stacks
+  // up to four copy buttons in an 80px row, and 44px boxes there spilled over
+  // the rows below on a phone. Without phoneTarget the button stays compact.
+  it("given the production mix and no phoneTarget > then the copy button stays compact below 768px", () => {
+    vi.stubEnv(
+      "NEXT_PUBLIC_ADMIN_DESIGN_MIX",
+      "frame,auth,errors,account,admin-users",
+    );
+    render(<CopyButton value="u1" title="Copy user ID" />);
+
+    const button = screen.getByRole("button", { name: "Copy user ID" });
+    expect(button).toHaveClass("ml-1.5", "p-0.5");
+    expect(button).not.toHaveClass("max-md:min-h-11");
+    expect(button).not.toHaveClass("max-md:min-w-11");
+    expect(button).not.toHaveClass("max-md:bg-gray-100");
   });
 
   it("given the skin on > then the icon is a 24px target, 44px below 768px, in the kit's look", () => {
@@ -151,6 +169,64 @@ describe("CopyButton > copying (#9005)", () => {
       vi.advanceTimersByTime(1);
     });
     expect(button).toHaveAttribute("data-copied", "false");
+  });
+
+  it("given a second copy before the tick goes > then the tick stays 1.5s from the second copy", async () => {
+    vi.useFakeTimers();
+    stubClipboard({ writeText: vi.fn().mockResolvedValue(undefined) });
+    render(<CopyButton value="244.95" title="Copy transfer amount" />);
+    const button = screen.getByRole("button", { name: "Copy transfer amount" });
+
+    await act(async () => {
+      fireEvent.click(button);
+    });
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+    await act(async () => {
+      fireEvent.click(button);
+    });
+
+    // 2000ms after the first copy: its timer would have cleared the tick.
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+    expect(button).toHaveAttribute("data-copied", "true");
+    act(() => {
+      vi.advanceTimersByTime(COPIED_MS - 1000);
+    });
+    expect(button).toHaveAttribute("data-copied", "false");
+  });
+
+  it("given the button goes away before the copy lands > then the toast still says so and no tick timer is left running", async () => {
+    vi.useFakeTimers();
+    let land: () => void = () => {};
+    stubClipboard({
+      writeText: vi.fn(
+        () =>
+          new Promise<void>((resolve) => {
+            land = resolve;
+          }),
+      ),
+    });
+    const { unmount } = render(
+      <CopyButton value="244.95" title="Copy transfer amount" />,
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Copy transfer amount" }),
+    );
+    unmount();
+    const timersBefore = vi.getTimerCount();
+
+    await act(async () => {
+      land();
+    });
+
+    expect(toastMock.success).toHaveBeenCalledWith(
+      "Copied: 244.95",
+      expect.anything(),
+    );
+    expect(vi.getTimerCount()).toBe(timersBefore);
   });
 
   it("given a browser with no clipboard > then an error toast, no tick, and nothing throws", async () => {

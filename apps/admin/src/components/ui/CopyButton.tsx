@@ -10,8 +10,11 @@ export const COPIED_MS = 1500;
 
 /**
  * #9005: production phones show the classic pages, where this icon with 2px
- * padding was an 18px target. Below 768px it is a 44px box on a visible chip
- * (the #5707 standard). The desktop look is unchanged.
+ * padding was an 18px target. With `phoneTarget`, below 768px it is a 44px box
+ * on a visible chip (the #5707 standard). It is opt-in because a table row
+ * keeps its height: the Withdraw detail Details column stacks up to four copy
+ * buttons in an 80px row, and 44px boxes there spill over the rows below. The
+ * desktop look is unchanged.
  */
 const CLASSIC_PHONE =
   "max-md:min-h-11 max-md:min-w-11 max-md:justify-center max-md:rounded-lg max-md:bg-gray-100 max-md:text-gray-600 dark:max-md:bg-white/[0.06] dark:max-md:text-gray-300";
@@ -23,6 +26,7 @@ export default function CopyButton({
   label,
   title,
   iconClassName = "h-3.5 w-3.5",
+  phoneTarget = false,
 }: {
   value: string | null | undefined;
   /** Optional visible text shown next to the icon (e.g. "Copy full name"). */
@@ -31,6 +35,12 @@ export default function CopyButton({
   title?: string;
   /** Tailwind size classes for the icon; defaults to a compact 14px glyph. */
   iconClassName?: string;
+  /**
+   * #9005: below 768px, draw the classic button as a 44px chip. Only where
+   * the row grows with it, as AdminListCard; never in a fixed-height table
+   * row.
+   */
+  phoneTarget?: boolean;
 }) {
   const text = value == null ? "" : String(value);
   const [copied, setCopied] = useState(false);
@@ -95,7 +105,7 @@ export default function CopyButton({
     ? `${SKIN_COPY.base} ${label ? SKIN_COPY.text : SKIN_COPY.icon}`
     : `ml-1.5 inline-flex items-center rounded text-gray-400 hover:bg-gray-100 hover:text-gray-600 dark:hover:bg-gray-700 dark:hover:text-gray-300 ${
         label ? "gap-1 px-1.5 py-0.5 text-xs font-medium" : "p-0.5"
-      } ${CLASSIC_PHONE}`;
+      }${phoneTarget ? ` ${CLASSIC_PHONE}` : ""}`;
   return (
     <button
       type="button"
