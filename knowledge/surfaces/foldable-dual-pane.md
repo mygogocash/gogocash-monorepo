@@ -304,9 +304,9 @@ concern, at most about 400 changed lines, and opens as a Draft PR.
 | 0.2 | This page brought up to date | docs |
 | 1.0 | Playwright checks at 600, 767, 802, 840, 1023, 1024 and 1024×768 | test only |
 | 1.1 | The root route chrome keeps one component tree on both sides of the 1024 line, so routed screens keep their state when the window crosses it (#9006) | OTA |
-| 1.2 | Folded into 3.4: the `DualPaneLayout` collapse path has no production caller yet, the GoGoTrack merchant pane keeps no state, and the shops dual pane is off | none |
+| 1.2 | Folded into 3.4: the `DualPaneLayout` collapse path has no production caller yet, and the shops dual pane is off. The GoGoTrack merchant pane keeps no state, but its list keeps a scroll position: below 840 dp the screen shows only the merchant, so crossing that line and back remounts the list at the top (`CustomerGoGoTrackScreen.tsx`) | none |
 | 1.3 | `AccountPageShell` keeps the page body mounted when the profile rail appears or goes (#9012) | OTA |
-| 1.4 | The same fix for the screens that still swap layouts at 1024, after a triage of which ones lose state. Money screens get a full review | OTA, two PRs |
+| 1.4 | The same fix for the screens that still swap layouts at 1024. The triage found 7 HIGH rows (money or account security), 19 MEDIUM rows and 5 LOW groups: one PR per concern, money and account security first. The MyCashback flag and payout destination that change with width wait for a founder decision. Money screens get a full review | OTA, about 26 PRs |
 | 1.5 | Hinge geometry, first part: one pane in the half-open tabletop posture (D7); no hinge gutter for a horizontal hinge, which runs across both panes rather than between them; the fold bounds converted from window pixels to dp in JS; and a failed first fold read handled (#9019). The list edge at the hinge in book posture moves to 3.5 and an honest minimum height to 3.1 | OTA |
 | 1.6 | Thai and Vietnamese for the dual pane's empty line and the GoGoTrack cashback line (#9014) | OTA |
 | 2.1 | Fold module: re-subscription after the activity restarts, and `occlusionType`. The module keeps sending `FoldingFeature.bounds` in window pixels; the JS converts them to dp (1.5) | native build |
@@ -315,7 +315,7 @@ concern, at most about 400 changed lines, and opens as a Draft PR.
 | 3.1 | Window size class helper on Android's lines (width 600, 840, 1200, 1600; height 480, 900), unused at first, and an honest dual-pane minimum height: the 600 dp compact line hides today's 500 dp token | OTA |
 | 3.2 | One shared rule for the bottom bar, the rail, the desktop header and the profile rail | OTA, two PRs |
 | 3.3 | Navigation rail on medium and wider windows, built from the bottom bar's items, behind the D5 flag | OTA, three PRs |
-| 3.4 | Shops dual pane back on with live data, behind the D5 flag; takes in slice 1.2 | OTA |
+| 3.4 | Shops dual pane back on with live data, behind the D5 flag; takes in slice 1.2, including the GoGoTrack list's scroll position across 840 dp | OTA |
 | 3.5 | No profile rail on dual-pane screens at 840 to 1023 dp, and the list edge at the hinge in book posture | OTA |
 | 3.6 | Width caps at 600 to 767 dp, dialog and sheet widths, 48 dp touch targets, keyboard and mouse basics | OTA, two or three PRs |
 | 4.1 | The iOS build image pinned to one with the iOS 27.1 SDK | native build |
