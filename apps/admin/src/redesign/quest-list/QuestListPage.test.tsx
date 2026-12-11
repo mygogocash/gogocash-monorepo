@@ -425,4 +425,96 @@ describe("Quest list keeps its view in the address (#5707 S13)", () => {
     await waitFor(() => expect(address()).toBe("/quest?size=10"));
     expect(await screen.findByText("GGC October 2026")).toBeInTheDocument();
   });
+
+  it("keeps a deep-linked page when the list cannot be read", async () => {
+    api.fetchAdminQuests.mockRejectedValue(new Error("boom"));
+    startAt("/quest?page=3");
+    renderPage();
+    expect(
+      await screen.findByText(/Could not load quest list/i),
+    ).toBeInTheDocument();
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+    expect(address()).toBe("/quest?page=3");
+  });
+
+  it("a failed revisit shows the error and keeps a page the cached rows cannot fill", async () => {
+    const client = makeTestQueryClient();
+    client.setQueryData(questListQueryKey, sixtyRunning().slice(0, 30), {
+      updatedAt: FIXTURE_NOW_MS - 1000,
+    });
+    api.fetchAdminQuests.mockRejectedValue(new Error("boom"));
+    startAt("/quest?page=3");
+    renderPage(client);
+    expect(
+      await screen.findByText(/Could not load quest list/i),
+    ).toBeInTheDocument();
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+    expect(address()).toBe("/quest?page=3");
+  });
+
+  it("Next after a search that kept page 1 turns to page 2 of the search", async () => {
+    api.fetchAdminQuests.mockResolvedValue(
+      sixtyRunning().map((quest, index) =>
+        index < 35 ? quest : { ...quest, name: `Other quest ${index}` },
+      ),
+    );
+    startAt("/quest?size=10");
+    renderPage();
+    const table = await screen.findByRole("table", { name: "Quests" });
+    await within(table).findByText("Quest number 00");
+
+    fireEvent.change(search(), { target: { value: "Quest number" } });
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+    expect(address()).toBe("/quest?size=10");
+    expect(pagerRange(pagerNav())).toBe("Showing 1 to 10 of 35 results");
+
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+    expect(address()).toBe("/quest?size=10&page=2");
+    expect(pagerRange(pagerNav())).toBe("Showing 11 to 20 of 35 results");
+    expect(within(table).getByText("Quest number 10")).toBeInTheDocument();
+  });
+
+  it("Kind goes back to page 1", async () => {
+    api.fetchAdminQuests.mockResolvedValue(sixtyRunning());
+    startAt("/quest?page=2");
+    renderPage();
+    const table = await screen.findByRole("table", { name: "Quests" });
+    await within(table).findByText("Quest number 25");
+    fireEvent.change(kindSelect(), { target: { value: "monthly" } });
+    await waitFor(() => expect(address()).toBe("/quest?kind=monthly"));
+    expect(pagerRange(pagerNav())).toBe("Showing 1 to 25 of 60 results");
+  });
+
+  it("Show goes back to page 1", async () => {
+    api.fetchAdminQuests.mockResolvedValue(sixtyRunning());
+    startAt("/quest?page=2");
+    renderPage();
+    const table = await screen.findByRole("table", { name: "Quests" });
+    await within(table).findByText("Quest number 25");
+    chooseShow(pagerNav(), 10);
+    await waitFor(() => expect(address()).toBe("/quest?size=10"));
+    expect(pagerRange(pagerNav())).toBe("Showing 1 to 10 of 60 results");
+  });
+
+  it("a revisit shows cached rows that fill the page at once while the list is read again", async () => {
+    const client = makeTestQueryClient();
+    client.setQueryData(questListQueryKey, sixtyRunning(), {
+      updatedAt: FIXTURE_NOW_MS - 1000,
+    });
+    api.fetchAdminQuests.mockReturnValue(new Promise(() => {}));
+    startAt("/quest?page=2");
+    renderPage(client);
+
+    const table = screen.getByRole("table", { name: "Quests" });
+    expect(within(table).getByText("Quest number 25")).toBeInTheDocument();
+    expect(screen.queryByText(/Loading quest list/i)).not.toBeInTheDocument();
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+    expect(address()).toBe("/quest?page=2");
+    expect(
+      within(screen.getByRole("table", { name: "Quests" })).getByText(
+        "Quest number 25",
+      ),
+    ).toBeInTheDocument();
+  });
 });
