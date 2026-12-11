@@ -793,5 +793,164 @@ describe("Account Settings · export and deletion with one owner for both widths
       });
       expect(clientPost).toHaveBeenCalledTimes(1);
     });
+
+    /*
+     * #9050 review (CodeRabbit, Minor): two calls from one render read that
+     * render's state, so the guards read refs that change at once; and after
+     * Keep ends the step during a deletion's sign-out, a new step waits for it.
+     */
+    async function openConfirmStep() {
+      const { result } = renderHook(() => useAccountDataRights(), { wrapper: pagesAround });
+      await act(async () => {
+        await result.current.requestAccountDeletion();
+      });
+      act(() => {
+        result.current.setDeletionConfirmText("DELETE");
+      });
+      return result;
+    }
+
+    /** The paths posted, once a call that slipped past its guard has had time to post. */
+    async function postedPaths() {
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+      return clientPost.mock.calls.map(([path]) => path);
+    }
+
+    /** A sign-out that finishes only when the test says so. */
+    function holdSignOut() {
+      let finish: () => void = () => {};
+      mockLogout.mockImplementation(
+        () =>
+          new Promise<undefined>((resolve) => {
+            finish = () => resolve(undefined);
+          }),
+      );
+      return { finish: () => finish() };
+    }
+
+    it("hook > given a deletion and Keep from one render > only the deletion is sent", async () => {
+      clientPost.mockImplementation((path: string) =>
+        path === "/user/account-deletion" ? new Promise(() => {}) : Promise.resolve({}),
+      );
+      const result = await openConfirmStep();
+      const rights = result.current;
+      act(() => {
+        void rights.requestAccountDeletion();
+        void rights.cancelScheduledDeletion();
+      });
+      expect(await postedPaths()).toEqual(["/user/account-deletion"]);
+    });
+
+    it("hook > given Keep and a deletion from one render > only Keep is sent", async () => {
+      clientPost.mockImplementation((path: string) =>
+        path === "/user/account-deletion/cancel" ? new Promise(() => {}) : Promise.resolve({}),
+      );
+      const result = await openConfirmStep();
+      const rights = result.current;
+      act(() => {
+        void rights.cancelScheduledDeletion();
+        void rights.requestAccountDeletion();
+      });
+      expect(await postedPaths()).toEqual(["/user/account-deletion/cancel"]);
+    });
+
+    it("hook > given a deletion called twice from one render > one deletion is sent", async () => {
+      clientPost.mockImplementation((path: string) =>
+        path === "/user/account-deletion" ? new Promise(() => {}) : Promise.resolve({}),
+      );
+      const result = await openConfirmStep();
+      const rights = result.current;
+      act(() => {
+        void rights.requestAccountDeletion();
+        void rights.requestAccountDeletion();
+      });
+      expect(await postedPaths()).toEqual(["/user/account-deletion"]);
+    });
+
+    it("hook > given Keep answered > the next deletion is sent", async () => {
+      mockLogout.mockImplementation(async () => undefined);
+      const result = await openConfirmStep();
+      await act(async () => {
+        await result.current.cancelScheduledDeletion();
+      });
+      await act(async () => {
+        await result.current.requestAccountDeletion();
+      });
+      act(() => {
+        result.current.setDeletionConfirmText("DELETE");
+      });
+      act(() => {
+        void result.current.requestAccountDeletion();
+      });
+      expect(await postedPaths()).toEqual(["/user/account-deletion/cancel", "/user/account-deletion"]);
+    });
+
+    it("hook > given a deletion and a close from one render > the step stays while the deletion is on its way", async () => {
+      clientPost.mockImplementation((path: string) =>
+        path === "/user/account-deletion" ? new Promise(() => {}) : Promise.resolve({}),
+      );
+      const result = await openConfirmStep();
+      const rights = result.current;
+      act(() => {
+        void rights.requestAccountDeletion();
+        rights.closeDeletion();
+      });
+      expect(result.current.confirmingDeletion).toBe(true);
+      expect(result.current.deletionConfirmText).toBe("DELETE");
+    });
+
+    it("hook > given Keep ended the step while a deletion's sign-out runs > a new step waits for that sign-out", async () => {
+      clientPost.mockImplementation(async (path: string) =>
+        path === "/user/account-deletion" ? { deletionScheduledFor: scheduledFor } : {},
+      );
+      const signOut = holdSignOut();
+      const result = await openConfirmStep();
+      act(() => {
+        void result.current.requestAccountDeletion();
+      });
+      await waitFor(() => expect(mockLogout).toHaveBeenCalledTimes(1));
+      await act(async () => {
+        await result.current.cancelScheduledDeletion();
+      });
+      expect(result.current.confirmingDeletion).toBe(false);
+
+      await act(async () => {
+        await result.current.requestAccountDeletion();
+      });
+      expect(result.current.confirmingDeletion).toBe(false);
+
+      await act(async () => {
+        signOut.finish();
+      });
+      await act(async () => {
+        await result.current.requestAccountDeletion();
+      });
+      expect(result.current.confirmingDeletion).toBe(true);
+    });
+
+    it("delete > given Keep account pressed while sign-out is on its way > the phone's Delete account row waits for that sign-out", async () => {
+      clientPost.mockImplementation(async (path: string) =>
+        path === "/user/account-deletion" ? { deletionScheduledFor: "2027-01-10T10:00:00.000Z" } : {},
+      );
+      const signOut = holdSignOut();
+      await renderSettings();
+      await deleteOnPhone();
+      fireEvent.click(await screen.findByRole("button", { name: "Keep account" }));
+      expect(await screen.findByText("Your account will not be deleted.")).toBeTruthy();
+
+      const deleteRow = screen.getByRole("button", { name: "Delete account" });
+      expect(deleteRow.getAttribute("aria-disabled")).toBe("true");
+      fireEvent.click(deleteRow);
+      await act(async () => {});
+      expect(screen.queryByTestId("delete-guide-screen")).toBeNull();
+
+      await act(async () => {
+        signOut.finish();
+      });
+      expect(screen.getByRole("button", { name: "Delete account" }).getAttribute("aria-disabled")).not.toBe("true");
+      await openDeletePage();
+    });
   });
 });

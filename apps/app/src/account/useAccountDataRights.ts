@@ -124,6 +124,12 @@ export function useAccountDataRights(words?: DataRightsWords) {
   const [cancelPending, setCancelPending] = useState(false);
   const [exportPending, setExportPending] = useState(false);
   const exportPendingRef = useRef(false);
+  // The deletion guards read refs, as export does. A second call from the same
+  // render reads the state as it was before the first call, so both would pass
+  // (#9050 review). Each ref is set before the first await and cleared with its state.
+  const deletionPendingRef = useRef(false);
+  const deletionSendingRef = useRef(false);
+  const cancelPendingRef = useRef(false);
   const sessionSnapshot = useMobileSessionSnapshot();
   const snapshotIdentity = resolveMobileSessionIdentity(sessionSnapshot);
   const sectionOwnerRef = useRef(snapshotIdentity);
@@ -270,7 +276,9 @@ export function useAccountDataRights(words?: DataRightsWords) {
 
   const requestAccountDeletion = async () => {
     if (!confirmingDeletion) {
-      if (deletionCheckPending) {
+      // Shut too while a deletion's sign-out runs: Keep can end the step under it,
+      // and a new step would belong to that sign-out (#9050 review).
+      if (deletionCheckPending || deletionPendingRef.current) {
         return;
       }
       setDeletionCheckPending(true);
@@ -323,9 +331,11 @@ export function useAccountDataRights(words?: DataRightsWords) {
     if (deletionConfirmText !== ACCOUNT_DELETION_CONFIRM_WORD) {
       return;
     }
-    if (deletionPending || cancelPending) {
+    if (deletionPendingRef.current || cancelPendingRef.current) {
       return;
     }
+    deletionPendingRef.current = true;
+    deletionSendingRef.current = true;
     setDeletionPending(true);
     setDeletionSending(true);
     try {
@@ -354,6 +364,7 @@ export function useAccountDataRights(words?: DataRightsWords) {
       if (committed) {
         commitDeletionSchedule({ date: committed, owner: requestIdentity });
       }
+      deletionSendingRef.current = false;
       setDeletionSending(false);
       // Sign-in B1: Welcome back must not greet a deleted account by name.
       // Forgotten whoever is signed in by now: the phone holds one memory.
@@ -370,6 +381,8 @@ export function useAccountDataRights(words?: DataRightsWords) {
     } catch {
       toast.show(tc("Could not complete your request. Please try again."));
     } finally {
+      deletionPendingRef.current = false;
+      deletionSendingRef.current = false;
       setDeletionPending(false);
       setDeletionSending(false);
       setConfirmingDeletion(false);
@@ -392,16 +405,17 @@ export function useAccountDataRights(words?: DataRightsWords) {
 
   /** Leaves the confirm step without deleting (the design-mix page's ยกเลิก and back arrow). */
   const closeDeletion = () => {
-    if (deletionPending) {
+    if (deletionPendingRef.current) {
       return;
     }
     endDeletionStep();
   };
 
   const cancelScheduledDeletion = async () => {
-    if (cancelPending || deletionSending) {
+    if (cancelPendingRef.current || deletionSendingRef.current) {
       return;
     }
+    cancelPendingRef.current = true;
     setCancelPending(true);
     try {
       const requestIdentity = deletionOwnerRef.current ?? sectionOwnerRef.current;
@@ -431,6 +445,7 @@ export function useAccountDataRights(words?: DataRightsWords) {
       // the deletion is cancelled when it is still scheduled.
       toast.show(tc("Could not complete your request. Please try again."));
     } finally {
+      cancelPendingRef.current = false;
       setCancelPending(false);
     }
   };

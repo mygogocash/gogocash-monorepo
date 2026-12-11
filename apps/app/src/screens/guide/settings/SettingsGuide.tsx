@@ -62,7 +62,8 @@ export type SettingsGuideProps = {
   community: readonly CommunityItem[];
   /** Locked when the account sets the shopping country: shown, not changeable. */
   country: { flag: string; locked: boolean; onPick(code: string): void; options: readonly PickOption[]; picked: string; value: string };
-  deletion: { checking: boolean; onDelete(): void };
+  /** The Delete account row: a spinner while `checking`; shut without one while `disabled` (a deletion's sign-out runs). */
+  deletion: { checking: boolean; disabled?: boolean; onDelete(): void };
   /** An export request is on its way: Download waits, so a second sheet cannot open. */
   downloadPending?: boolean;
   email: { disabled: boolean; on: boolean; onToggle(next: boolean): void; sub: string | null };
@@ -323,7 +324,7 @@ export function SettingsGuide(props: SettingsGuideProps) {
           <View style={styles.deleteRow}>
             <SettingsList>
               <SettingsRow
-                disabled={deletion.checking}
+                disabled={deletion.checking || deletion.disabled}
                 end={deletion.checking ? <RowSpinner /> : <ValueCaret />}
                 icon={Trash}
                 label={tc(COPY.deleteAccount)}
