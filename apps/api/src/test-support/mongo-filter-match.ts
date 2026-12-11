@@ -94,8 +94,10 @@ function equals(value: unknown, operand: unknown): boolean {
 }
 
 /**
- * A range operator over two dates or two numbers. Any other pair, a missing
- * field included, does not match: Mongo compares within one type.
+ * A range operator over two dates, two numbers, or two strings (UTF-16 /
+ * ASCII code-unit order, matching MongoDB's binary comparison on ASCII keys).
+ * Any other pair, a missing field included, does not match: Mongo compares
+ * within one type.
  */
 function inRange(
   value: unknown,
@@ -104,9 +106,14 @@ function inRange(
 ): boolean {
   const bothDates = value instanceof Date && operand instanceof Date;
   const bothNumbers = typeof value === 'number' && typeof operand === 'number';
-  if (!bothDates && !bothNumbers) return false;
-  const left = bothDates ? (value as Date).getTime() : (value as number);
-  const right = bothDates ? (operand as Date).getTime() : (operand as number);
+  const bothStrings = typeof value === 'string' && typeof operand === 'string';
+  if (!bothDates && !bothNumbers && !bothStrings) return false;
+  const left = bothDates
+    ? (value as Date).getTime()
+    : (value as number | string);
+  const right = bothDates
+    ? (operand as Date).getTime()
+    : (operand as number | string);
   switch (operator) {
     case '$gt':
       return left > right;

@@ -117,6 +117,7 @@
         "this.storePort().findUnfixedReturnedTransfers",
         "this.storePort().findWithdrawByIdempotencyKey",
         "this.storePort().findWithdrawFeeCouponByCode",
+        "this.storePort().hasBlockingAccountClosurePayout",
         "this.storePort().recordAdminActivityInTx"
       ],
       "unresolved": true
