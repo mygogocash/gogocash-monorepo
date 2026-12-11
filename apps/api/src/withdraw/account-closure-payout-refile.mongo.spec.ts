@@ -677,6 +677,8 @@ describeLocalMongo(
           const answer = await realCheckDropped(id, access, fx);
           if (!injectedDebit) {
             injectedDebit = true;
+            // Stored as the model stores a withdrawal: the balance read counts
+            // only rows whose mycashback_id is an empty array.
             await withdrawModel.collection.insertOne({
               _id: new Types.ObjectId(),
               user_id: droppedMemberId,
@@ -686,6 +688,7 @@ describeLocalMongo(
               currency: 'THB',
               amount_net: 300,
               amount_total: 300,
+              mycashback_id: [],
             });
           }
           return answer;

@@ -930,20 +930,21 @@ function describeWithdrawStoreContract(
       const unrelatedParentId = oidHex(10102);
 
       // Seed a rejected closure parent plus unrelated/voided/released companions.
+      // A NULL status_kind is a plain string status, as the app's own writes store it.
       await pool.query(
         `INSERT INTO "${schema}".withdraws
-          (id, user_id, user_id_kind, market, status, status_kind, method, currency, amount_total, amount_net, percent_fee, idempotency_key)
+          (id, user_id, user_id_kind, market, status, status_kind, method, currency, amount_total, amount_net, percent_fee, idempotency_key, conversion_id)
          VALUES
-          ($1, $2, 'objectid', 'TH', 'rejected', 'string', 'bank_transfer', 'THB', 100, 100, 0, 'account-closure:v1')`,
+          ($1, $2, 'objectid', 'TH', 'rejected', NULL, 'bank_transfer', 'THB', 100, 100, 0, 'account-closure:v1', '{}'::bigint[])`,
         [releasedParentId, userId],
       );
       await pool.query(
         `INSERT INTO "${schema}".withdraws
-          (id, user_id, user_id_kind, parent_withdraw_id, parent_withdraw_id_kind, mycashback_voided_at, market, status, status_kind, method, currency, amount_total, amount_net, percent_fee)
+          (id, user_id, user_id_kind, parent_withdraw_id, parent_withdraw_id_kind, mycashback_voided_at, market, status, status_kind, method, currency, amount_total, amount_net, percent_fee, conversion_id)
          VALUES
-          ($1, $2, 'objectid', $3, 'objectid', NULL, 'TH', 'paid', 'string', 'bank_transfer', 'THB', 50, 50, 0),
-          ($4, $2, 'objectid', $5, 'objectid', NOW(), 'TH', 'pending', 'string', 'bank_transfer', 'THB', 50, 50, 0),
-          ($6, $2, 'objectid', $5, 'objectid', NULL, 'TH', 'rejected', 'string', 'bank_transfer', 'THB', 50, 50, 0)`,
+          ($1, $2, 'objectid', $3, 'objectid', NULL, 'TH', 'paid', NULL, 'bank_transfer', 'THB', 50, 50, 0, '{}'::bigint[]),
+          ($4, $2, 'objectid', $5, 'objectid', NOW(), 'TH', 'pending', NULL, 'bank_transfer', 'THB', 50, 50, 0, '{}'::bigint[]),
+          ($6, $2, 'objectid', $5, 'objectid', NULL, 'TH', 'rejected', NULL, 'bank_transfer', 'THB', 50, 50, 0, '{}'::bigint[])`,
         [
           oidHex(10103),
           userId,
@@ -965,9 +966,9 @@ function describeWithdrawStoreContract(
       // Adding a matching live paid companion on the closure parent blocks re-filing.
       await pool.query(
         `INSERT INTO "${schema}".withdraws
-          (id, user_id, user_id_kind, parent_withdraw_id, parent_withdraw_id_kind, mycashback_voided_at, market, status, status_kind, method, currency, amount_total, amount_net, percent_fee)
+          (id, user_id, user_id_kind, parent_withdraw_id, parent_withdraw_id_kind, mycashback_voided_at, market, status, status_kind, method, currency, amount_total, amount_net, percent_fee, conversion_id)
          VALUES
-          ($1, $2, 'objectid', $3, 'objectid', NULL, 'TH', 'paid', 'string', 'bank_transfer', 'THB', 50, 50, 0)`,
+          ($1, $2, 'objectid', $3, 'objectid', NULL, 'TH', 'paid', NULL, 'bank_transfer', 'THB', 50, 50, 0, '{}'::bigint[])`,
         [oidHex(10106), userId, releasedParentId],
       );
       await expect(
@@ -982,9 +983,9 @@ function describeWithdrawStoreContract(
       const userId2 = await insertUser(102, { market: 'TH' });
       await pool.query(
         `INSERT INTO "${schema}".withdraws
-          (id, user_id, user_id_kind, market, status, status_kind, status_raw, method, currency, amount_total, amount_net, percent_fee, idempotency_key)
+          (id, user_id, user_id_kind, market, status, status_kind, status_raw, method, currency, amount_total, amount_net, percent_fee, idempotency_key, conversion_id)
          VALUES
-          ($1, $2, 'objectid', 'TH', '', 'raw', '["returned"]'::jsonb, 'bank_transfer', 'THB', 100, 100, 0, 'account-closure:v1')`,
+          ($1, $2, 'objectid', 'TH', '', 'raw', '["returned"]'::jsonb, 'bank_transfer', 'THB', 100, 100, 0, 'account-closure:v1', '{}'::bigint[])`,
         [oidHex(10201), userId2],
       );
       await expect(
