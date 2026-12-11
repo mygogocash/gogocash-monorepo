@@ -993,6 +993,85 @@ describe("CouponsPage keeps its list view in the address (#5707 S13)", () => {
     }
   });
 
+  it("keeps the confirmed coupon for Edit while a stale cached search still lists it", async () => {
+    const client = makeTestQueryClient();
+    let storedCoupon = FIXTURE_LIVE;
+    api.listCoupons.mockImplementation(async () =>
+      couponListResponse([storedCoupon]),
+    );
+    api.saveCoupon.mockImplementation(
+      async ({ code, discount }: CouponSubmitPayload) => {
+        storedCoupon = { ...storedCoupon, code, discount };
+        return { ok: true };
+      },
+    );
+
+    renderPage(client);
+    const searchBox = screen.getByRole("searchbox", { name: "Search coupons" });
+    await screen.findByText("Code SAVE10");
+    // Cache the "Save" search while it still holds the coupon before the save.
+    fireEvent.change(searchBox, { target: { value: "Save" } });
+    await waitFor(() => {
+      expect(client.getQueryData(["coupons", "list", "Save"])).toEqual(
+        couponListResponse([FIXTURE_LIVE]),
+      );
+    });
+    fireEvent.change(searchBox, { target: { value: "" } });
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Edit Save ten" }),
+    );
+    const tableEditor = within(
+      screen.getByRole("dialog", { name: "Save ten" }),
+    );
+    fireEvent.change(tableEditor.getByLabelText("Code"), {
+      target: { value: "SAVE20" },
+    });
+    fireEvent.change(tableEditor.getByLabelText("Percent"), {
+      target: { value: "20" },
+    });
+    fireEvent.click(tableEditor.getByRole("button", { name: "Save" }));
+    await screen.findByText("Code SAVE20");
+    const savedFields = { code: "SAVE20", discount: 20 };
+    expect(storedCoupon).toMatchObject(savedFields);
+
+    fireEvent.click(screen.getByRole("button", { name: "View Save ten" }));
+    const openPanel = () =>
+      within(screen.getByRole("dialog", { name: "Save ten" }));
+    expect(openPanel().getByText("SAVE20")).toBeVisible();
+
+    // Hold the re-read of the search cached before the save, and stay on it.
+    const pendingSearch =
+      Promise.withResolvers<ReturnType<typeof couponListResponse>>();
+    api.listCoupons.mockReturnValueOnce(pendingSearch.promise);
+    try {
+      fireEvent.change(searchBox, { target: { value: "Save" } });
+      expect(api.listCoupons).toHaveBeenLastCalledWith(
+        expect.objectContaining({ search: "Save" }),
+      );
+      // The table still draws the cached row; the open coupon keeps the
+      // values this visit confirmed.
+      expect(screen.getByText("Code SAVE10")).toBeVisible();
+      expect(openPanel().getByText("SAVE20")).toBeVisible();
+      expect(openPanel().queryByText("SAVE10")).toBeNull();
+
+      fireEvent.click(openPanel().getByRole("button", { name: "Edit" }));
+      const panelEditor = within(
+        screen.getByRole("dialog", { name: "Save ten" }),
+      );
+      expect(panelEditor.getByLabelText("Code")).toHaveValue("SAVE20");
+      fireEvent.click(panelEditor.getByRole("button", { name: "Save" }));
+      await waitFor(() => expect(api.saveCoupon).toHaveBeenCalledTimes(2));
+      expect(api.saveCoupon.mock.calls[1]?.[0]).toMatchObject({
+        id: "c-live",
+        ...savedFields,
+      });
+      expect(storedCoupon).toMatchObject(savedFields);
+    } finally {
+      pendingSearch.resolve(couponListResponse([storedCoupon]));
+    }
+  });
+
   it("drops an open id that is not in the rows, and a malformed one", async () => {
     startAt("/coupon?open=c-gone&kept=1");
     renderPage();

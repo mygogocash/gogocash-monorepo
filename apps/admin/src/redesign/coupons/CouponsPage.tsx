@@ -184,13 +184,16 @@ export default function CouponsPage() {
   ) {
     setHeld({ coupon: listed, search, confirmed: listLanded });
   }
-  const viewCoupon =
-    listed ??
-    (held !== null &&
-    held.coupon._id === openId &&
-    !(listLanded && held.search === search)
-      ? held.coupon
-      : null);
+  // While this visit's confirmed copy is held, a cached row from a pending
+  // read is older than it, so the panel and its Edit use the held copy.
+  const viewCoupon = keepConfirmed
+    ? held.coupon
+    : (listed ??
+      (held !== null &&
+      held.coupon._id === openId &&
+      !(listLanded && held.search === search)
+        ? held.coupon
+        : null));
   const missingOpen =
     listLanded && openId !== null && viewCoupon === null ? openId : null;
   useEffect(() => {
