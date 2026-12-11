@@ -5,20 +5,231 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 
+import { DuplicateKeyError } from 'src/data-access/duplicate-key.error';
 import {
+  ACCOUNT_CLOSURE_ALREADY_FILED,
+  ACCOUNT_CLOSURE_BALANCE_CHANGED,
   ACCOUNT_CLOSURE_PAYOUT_IDEMPOTENCY_KEY,
   closurePayoutAmountThb,
+  closurePayoutKeyMongoMatch,
+  closurePayoutKeyPrefixBounds,
   closurePayoutSkipReasonOf,
   isAccountClosurePayoutEnabled,
+  isAccountClosurePayoutKey,
   pickClosurePayoutMethod,
+  resolveClosurePayoutFilingSlot,
 } from './account-closure-payout';
 import { WithdrawBlockedError } from './withdraw-analytics';
 
 const at = (iso: string) => new Date(iso);
 
 describe('account closure payout rules (#3113 decision 17)', () => {
-  it('uses one fixed key, so an account can hold only one closure payout', () => {
+  it('uses account-closure:v1 as the base key for the first closure payout attempt', () => {
     expect(ACCOUNT_CLOSURE_PAYOUT_IDEMPOTENCY_KEY).toBe('account-closure:v1');
+  });
+
+  describe('closure payout key family & re-filing slot (#3113 Call 4)', () => {
+    it('closurePayoutKeyPrefixBounds frames every re-file key under baseKey:', () => {
+      expect(closurePayoutKeyPrefixBounds()).toEqual({
+        lower: 'account-closure:v1:',
+        upper: 'account-closure:v1;',
+      });
+      expect(closurePayoutKeyPrefixBounds('account-closure:v2')).toEqual({
+        lower: 'account-closure:v2:',
+        upper: 'account-closure:v2;',
+      });
+    });
+
+    it('closurePayoutKeyMongoMatch returns a fresh $or filter per call', () => {
+      const first = closurePayoutKeyMongoMatch();
+      const second = closurePayoutKeyMongoMatch();
+      expect(first).not.toBe(second);
+      expect(first).toEqual({
+        $or: [
+          { idempotency_key: 'account-closure:v1' },
+          {
+            idempotency_key: {
+              $gte: 'account-closure:v1:',
+              $lt: 'account-closure:v1;',
+            },
+          },
+        ],
+      });
+    });
+
+    it.each([
+      ['account-closure:v1', true],
+      ['account-closure:v1:2', true],
+      ['account-closure:v1:10', true],
+      // #3113 founder decision 1C (11 Dec 2026): no limit on attempts, so an
+      // 11th attempt key is a closure key. Only the parse bound remains.
+      ['account-closure:v1:11', true],
+      ['account-closure:v1:1000000', true],
+      ['account-closure:v1:1000001', false],
+      ['account-closure:v1:', false],
+      ['account-closure:v1:0', false],
+      ['account-closure:v1:1', false],
+      ['account-closure:v1:foo', false],
+      ['account-closure:v2', false],
+      ['account-closure:v10', false],
+      ['ACCOUNT-CLOSURE:V1', false],
+      ['ACCOUNT-CLOSURE:V1:2', false],
+      ['account-closure:', false],
+      ['withdraw:1', false],
+      [undefined, false],
+      [null, false],
+      [123, false],
+    ])('isAccountClosurePayoutKey(%p) => %p', (key, expected) => {
+      expect(isAccountClosurePayoutKey(key)).toBe(expected);
+    });
+
+    // #3113 founder decision 1C (11 Dec 2026): no limit on closure payout
+    // attempts. Replaces the 10-attempt cap (Call 4 H2).
+    // https://github.com/mygogocash/gogocash-monorepo/issues/3113#issuecomment-7620313302
+    it.each([10, 11, 25])(
+      'given %p released closure payouts > the next attempt is still available (no attempt limit)',
+      (released) => {
+        const prior = Array.from({ length: released }, (_, i) => ({
+          _id: `w${i + 1}`,
+          idempotency_key:
+            i === 0 ? 'account-closure:v1' : `account-closure:v1:${i + 1}`,
+          status: i % 2 === 0 ? 'rejected' : 'returned',
+        }));
+        expect(resolveClosurePayoutFilingSlot(prior)).toEqual({
+          kind: 'available',
+          idempotencyKey: `account-closure:v1:${released + 1}`,
+        });
+      },
+    );
+
+    it('given one released prior key at attempt 10 > attempt 11 is available (no attempt limit)', () => {
+      expect(
+        resolveClosurePayoutFilingSlot([
+          {
+            _id: 'w1',
+            idempotency_key: 'account-closure:v1:10',
+            status: 'rejected',
+          },
+        ]),
+      ).toEqual({ kind: 'available', idempotencyKey: 'account-closure:v1:11' });
+    });
+
+    it('given no prior closure payout > attempt 1 uses account-closure:v1', () => {
+      expect(resolveClosurePayoutFilingSlot([])).toEqual({
+        kind: 'available',
+        idempotencyKey: 'account-closure:v1',
+      });
+    });
+
+    it.each(['rejected', 'returned', 'REJECTED', ' Returned '])(
+      'given one prior closure payout in %p > attempt 2 uses account-closure:v1:2',
+      (status) => {
+        expect(
+          resolveClosurePayoutFilingSlot([
+            {
+              _id: 'w1',
+              idempotency_key: 'account-closure:v1',
+              status,
+            },
+          ]),
+        ).toEqual({
+          kind: 'available',
+          idempotencyKey: 'account-closure:v1:2',
+        });
+      },
+    );
+
+    it('given multiple prior released closure payouts > advances deterministically past the highest attempt', () => {
+      expect(
+        resolveClosurePayoutFilingSlot([
+          {
+            _id: 'w1',
+            idempotency_key: 'account-closure:v1',
+            status: 'rejected',
+          },
+          {
+            _id: 'w2',
+            idempotency_key: 'account-closure:v1:2',
+            status: 'returned',
+          },
+        ]),
+      ).toEqual({
+        kind: 'available',
+        idempotencyKey: 'account-closure:v1:3',
+      });
+      // Gap in numbering: never collides with an existing attempt key.
+      expect(
+        resolveClosurePayoutFilingSlot([
+          {
+            _id: 'w1',
+            idempotency_key: 'account-closure:v1',
+            status: 'rejected',
+          },
+          {
+            _id: 'w5',
+            idempotency_key: 'account-closure:v1:5',
+            status: 'returned',
+          },
+        ]),
+      ).toEqual({
+        kind: 'available',
+        idempotencyKey: 'account-closure:v1:6',
+      });
+    });
+
+    it('given a prior key with an out-of-range or non-numeric suffix > picks a safe collision-free attempt key', () => {
+      expect(
+        resolveClosurePayoutFilingSlot([
+          {
+            _id: 'w1',
+            idempotency_key: 'account-closure:v1:9007199254740991',
+            status: 'rejected',
+          },
+          {
+            _id: 'w2',
+            idempotency_key: 'account-closure:v1:weird',
+            status: 'returned',
+          },
+        ]),
+      ).toEqual({
+        kind: 'available',
+        idempotencyKey: 'account-closure:v1:3',
+      });
+    });
+
+    it.each([
+      'pending',
+      'awaiting_payout_details',
+      'approved',
+      'paid',
+      'completed',
+      'Pending ',
+      'APPROVED',
+      'processing',
+      '',
+      null,
+      undefined,
+      42,
+      ['returned'],
+    ])(
+      'given any prior closure payout in non-released status %p > blocked (fail closed)',
+      (status) => {
+        expect(
+          resolveClosurePayoutFilingSlot([
+            {
+              _id: 'w1',
+              idempotency_key: 'account-closure:v1',
+              status: 'rejected',
+            },
+            {
+              _id: 'w2',
+              idempotency_key: 'account-closure:v1:2',
+              status,
+            },
+          ]),
+        ).toEqual({ kind: 'blocked' });
+      },
+    );
   });
 
   describe('isAccountClosurePayoutEnabled', () => {
@@ -221,6 +432,30 @@ describe('account closure payout rules (#3113 decision 17)', () => {
         'a duplicate key',
         Object.assign(new Error('E11000'), { code: 11000 }),
         'already_filed',
+      ],
+      [
+        'a Postgres unique violation (23505)',
+        Object.assign(new Error('duplicate'), { code: '23505' }),
+        'already_filed',
+      ],
+      ['a port DuplicateKeyError', new DuplicateKeyError(), 'already_filed'],
+      [
+        'an active or settled closure payout under the member lock (#3113 Call 4)',
+        new ConflictException({
+          statusCode: 409,
+          code: ACCOUNT_CLOSURE_ALREADY_FILED,
+          message: 'x',
+        }),
+        'already_filed',
+      ],
+      [
+        'locked available balance changed between plan and write (#3113 Call 4)',
+        new ConflictException({
+          statusCode: 409,
+          code: ACCOUNT_CLOSURE_BALANCE_CHANGED,
+          message: 'x',
+        }),
+        'balance_changed',
       ],
       [
         'a balance that cannot be read',
