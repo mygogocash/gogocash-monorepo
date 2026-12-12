@@ -111,7 +111,7 @@ class StallingProxy {
 
   /** Close stalled connections, so a run that never gave up ends too. */
   dropStalled(): void {
-    for (const link of [...this.links]) {
+    for (const link of this.links) {
       if (!link.stalled) continue;
       link.down.destroy();
       link.up.destroy();
@@ -119,7 +119,7 @@ class StallingProxy {
   }
 
   async stop(): Promise<void> {
-    for (const link of [...this.links]) {
+    for (const link of this.links) {
       link.down.destroy();
       link.up.destroy();
     }
