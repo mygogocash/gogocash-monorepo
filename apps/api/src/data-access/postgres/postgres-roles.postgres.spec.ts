@@ -1,4 +1,6 @@
 import { randomBytes } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { Pool } from 'pg';
 import {
   postgresTestSkipReason,
@@ -174,6 +176,29 @@ describe('postgres-roles validators (unit)', () => {
     expect(joined).toContain('gogocash_worker');
     expect(joined).toContain('gogocash_readonly');
     expect(joined).toContain('ALTER DEFAULT PRIVILEGES FOR ROLE');
+    expect(joined).toContain(
+      'REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON app_schema.schema_migrations FROM gogocash_api_rw, gogocash_api, gogocash_api_a, gogocash_api_b, gogocash_worker;',
+    );
+  });
+
+  it('refuses a runtime role that is the migrator, the app group or the read-only role', async () => {
+    const query = jest.fn();
+    const fixedRoles = [
+      ['gogocash_migrator', 'the migrator'],
+      ['gogocash_api_rw', 'the app group'],
+      ['gogocash_readonly', 'the read-only role'],
+    ] as const;
+    for (const [role, what] of fixedRoles) {
+      await expect(
+        mod.verifyRolePrivileges(
+          { query },
+          { runtimeRoles: ['gogocash_api_a', role] },
+        ),
+      ).rejects.toThrow(
+        `Runtime role ${role} is ${what}, not a login that runs the app`,
+      );
+    }
+    expect(query).not.toHaveBeenCalled();
   });
 });
 
@@ -262,6 +287,379 @@ describePostgres('postgres-roles PG 19 integration', () => {
         violations: [],
       }),
     );
+  });
+
+  describe('verifyRolePrivileges on drifted catalogs', () => {
+    const productionRuntimeRoles = ['gogocash_api_a', 'gogocash_worker'];
+
+    // Each case changes the catalog inside a transaction that is rolled back,
+    // so the roles stay as provisioning left them for the later tests.
+    async function verifyAfter(
+      setup: string[],
+      options: { runtimeRoles?: string[] } = {},
+    ): Promise<{ ok: boolean; violations: string[] }> {
+      const client = await adminPool.connect();
+      try {
+        await client.query('BEGIN');
+        for (const statement of setup) await client.query(statement);
+        return await mod.verifyRolePrivileges(client, { schema, ...options });
+      } finally {
+        await client.query('ROLLBACK').catch(() => undefined);
+        client.release();
+      }
+    }
+
+    it('accepts the runtime roles production uses', async () => {
+      const report = await mod.verifyRolePrivileges(adminPool, {
+        schema,
+        runtimeRoles: productionRuntimeRoles,
+      });
+      expect(report).toEqual({ ok: true, violations: [] });
+    });
+
+    it('expects LOGIN or NOLOGIN per role', async () => {
+      const report = await verifyAfter(
+        [
+          'ALTER ROLE gogocash_worker NOLOGIN',
+          'ALTER ROLE gogocash_api_rw LOGIN',
+          'ALTER ROLE gogocash_readonly NOLOGIN',
+        ],
+        { runtimeRoles: productionRuntimeRoles },
+      );
+      expect(report.ok).toBe(false);
+      expect(report.violations).toEqual(
+        expect.arrayContaining([
+          'Role gogocash_worker must be LOGIN',
+          'Role gogocash_api_rw must be NOLOGIN',
+          'Role gogocash_readonly must be LOGIN',
+        ]),
+      );
+    });
+
+    it('reports a missing runtime role and one outside the app group without throwing', async () => {
+      const report = await verifyAfter(
+        ['REVOKE gogocash_api_rw FROM gogocash_worker'],
+        { runtimeRoles: [...productionRuntimeRoles, 'gogocash_api_c'] },
+      );
+      expect(report.ok).toBe(false);
+      expect(report.violations).toEqual(
+        expect.arrayContaining([
+          'Missing required role gogocash_api_c',
+          'Role gogocash_worker does not inherit gogocash_api_rw',
+        ]),
+      );
+    });
+
+    it('flags a grant made to only one login of the rotation pair', async () => {
+      const report = await verifyAfter([
+        `CREATE TABLE ${schema}.one_login_probe (id integer PRIMARY KEY)`,
+        `GRANT SELECT, INSERT, UPDATE, DELETE ON ${schema}.one_login_probe TO gogocash_api_a`,
+        // The app group must not hold TRUNCATE either: revoke it, not move it.
+        `GRANT TRUNCATE ON ${schema}.one_login_probe TO gogocash_api_a`,
+        `CREATE SEQUENCE ${schema}.one_login_probe_seq`,
+        `GRANT USAGE ON SEQUENCE ${schema}.one_login_probe_seq TO gogocash_api_b`,
+        // Granted to both logins: redundant but harmless, so not reported.
+        `CREATE TABLE ${schema}.both_logins_probe (id integer PRIMARY KEY)`,
+        `GRANT SELECT ON ${schema}.both_logins_probe TO gogocash_api_a, gogocash_api_b`,
+      ]);
+      // Both logins can log in here, so the two are compared as well; the
+      // comparison does not repeat what these direct grants already explain.
+      expect(report).toEqual({
+        ok: false,
+        violations: [
+          `Table ${schema}.one_login_probe grants DELETE, INSERT, SELECT, UPDATE to gogocash_api_a only: move the grant to gogocash_api_rw`,
+          `Sequence ${schema}.one_login_probe_seq grants USAGE to gogocash_api_b only: move the grant to gogocash_api_rw`,
+          `Table ${schema}.one_login_probe gives TRUNCATE to gogocash_api_a, which the role model does not allow: revoke it`,
+        ],
+      });
+    });
+
+    it('flags a relation an app role owns, even with no privileges left in its ACL', async () => {
+      const appGrant = (table: string) =>
+        `GRANT SELECT, INSERT, UPDATE, DELETE ON ${schema}.${table} TO gogocash_api_rw`;
+      const report = await verifyAfter([
+        `CREATE TABLE ${schema}.owned_probe (id integer PRIMARY KEY)`,
+        `ALTER TABLE ${schema}.owned_probe OWNER TO gogocash_api_b`,
+        // The owner gives up its own privileges, so no ACL entry names it,
+        // and both logins reach the table the same way, through the group.
+        `CREATE TABLE ${schema}.bare_owned_probe (id integer PRIMARY KEY)`,
+        `ALTER TABLE ${schema}.bare_owned_probe OWNER TO gogocash_api_a`,
+        `REVOKE ALL ON ${schema}.bare_owned_probe FROM gogocash_api_a`,
+        appGrant('bare_owned_probe'),
+        // The same grants on a table the migrator owns are what the model wants.
+        `CREATE TABLE ${schema}.migrator_owned_probe (id integer PRIMARY KEY)`,
+        `ALTER TABLE ${schema}.migrator_owned_probe OWNER TO gogocash_migrator`,
+        appGrant('migrator_owned_probe'),
+      ]);
+      expect(report).toEqual({
+        ok: false,
+        violations: [
+          `Table ${schema}.bare_owned_probe is owned by gogocash_api_a, an app role: make gogocash_migrator the owner`,
+          `Table ${schema}.owned_probe is owned by gogocash_api_b, an app role: make gogocash_migrator the owner`,
+        ],
+      });
+    });
+
+    it('flags a privilege the role model does not allow, even when both logins hold it', async () => {
+      const report = await verifyAfter([
+        `CREATE TABLE ${schema}.truncate_probe (id integer PRIMARY KEY)`,
+        `GRANT TRUNCATE ON ${schema}.truncate_probe TO gogocash_api_a, gogocash_api_b`,
+        `CREATE TABLE ${schema}.readonly_probe (id integer PRIMARY KEY)`,
+        `GRANT INSERT ON ${schema}.readonly_probe TO gogocash_readonly`,
+        // A redundant grant of an allowed privilege to both logins stays quiet.
+        `GRANT SELECT ON ${schema}.truncate_probe TO gogocash_api_a, gogocash_api_b`,
+      ]);
+      expect(report).toEqual({
+        ok: false,
+        violations: [
+          `Table ${schema}.readonly_probe gives INSERT to gogocash_readonly, which the role model does not allow: revoke it`,
+          `Table ${schema}.truncate_probe gives TRUNCATE to gogocash_api_a, which the role model does not allow: revoke it`,
+          `Table ${schema}.truncate_probe gives TRUNCATE to gogocash_api_b, which the role model does not allow: revoke it`,
+        ],
+      });
+    });
+
+    it('compares what the two rotation logins can do while both can log in', async () => {
+      const setup = [
+        'CREATE ROLE gogocash_aux_probe NOLOGIN',
+        `CREATE SEQUENCE ${schema}.aux_probe_seq`,
+        `GRANT USAGE ON SEQUENCE ${schema}.aux_probe_seq TO gogocash_aux_probe`,
+        'GRANT gogocash_aux_probe TO gogocash_api_a',
+        // Each login can update one column, but not the same one.
+        `CREATE TABLE ${schema}.column_probe (id integer PRIMARY KEY, note text, status text)`,
+        `GRANT UPDATE (note) ON ${schema}.column_probe TO gogocash_api_b`,
+        `GRANT UPDATE (status) ON ${schema}.column_probe TO gogocash_api_a`,
+        // The same column grant made to the group reaches both logins.
+        `CREATE TABLE ${schema}.group_column_probe (id integer PRIMARY KEY, note text)`,
+        `GRANT UPDATE (note) ON ${schema}.group_column_probe TO gogocash_api_rw`,
+      ];
+      const report = await verifyAfter(setup);
+      expect(report).toEqual({
+        ok: false,
+        violations: [
+          'Role gogocash_api_a is a member of gogocash_aux_probe: revoke the membership',
+          `Sequence ${schema}.aux_probe_seq gives USAGE to gogocash_api_a but not to gogocash_api_b: both rotation logins must hold the same privileges`,
+          `Table ${schema}.column_probe gives UPDATE (status) to gogocash_api_a but not to gogocash_api_b: both rotation logins must hold the same privileges`,
+          `Table ${schema}.column_probe gives UPDATE (note) to gogocash_api_b but not to gogocash_api_a: both rotation logins must hold the same privileges`,
+        ],
+      });
+
+      // Between rotations the outgoing login is retired and holds nothing, so
+      // the two are compared again only once both can log in.
+      const retired = await verifyAfter([
+        ...setup,
+        'ALTER ROLE gogocash_api_b NOLOGIN',
+      ]);
+      expect(retired).toEqual({
+        ok: false,
+        violations: [
+          'Role gogocash_api_a is a member of gogocash_aux_probe: revoke the membership',
+        ],
+      });
+    });
+
+    it('compares SELECT on system columns such as ctid, which the offer removal path reads', async () => {
+      const report = await verifyAfter([
+        `CREATE TABLE ${schema}.ctid_probe (id integer PRIMARY KEY)`,
+        // Both logins read the ordinary column; only slot A reads ctid.
+        `GRANT SELECT (id) ON ${schema}.ctid_probe TO gogocash_api_rw`,
+        `GRANT SELECT (ctid) ON ${schema}.ctid_probe TO gogocash_api_a`,
+      ]);
+      expect(report).toEqual({
+        ok: false,
+        violations: [
+          `Table ${schema}.ctid_probe gives SELECT (ctid) to gogocash_api_a but not to gogocash_api_b: both rotation logins must hold the same privileges`,
+        ],
+      });
+    });
+
+    it('runs the rotation runbook step 3 query, which finds a table, column or sequence only one login can use', async () => {
+      const runbook = readFileSync(
+        path.resolve(
+          __dirname,
+          '../../../../../docs/runbooks/postgres-access-and-rotation.md',
+        ),
+        'utf8',
+      );
+      const step3 = runbook.slice(runbook.indexOf('3. **Pre-check'));
+      const query = /```sql\n([\s\S]*?)```/.exec(step3)?.[1];
+      expect(query).toContain('has_column_privilege');
+      expect(query).toContain('has_sequence_privilege');
+      // The runbook names the production schema; the test uses its own.
+      const sql = (query ?? '').replaceAll("'public'", `'${schema}'`);
+
+      const client = await adminPool.connect();
+      try {
+        await client.query('BEGIN');
+        expect((await client.query(sql)).rows).toEqual([]);
+        for (const statement of [
+          `CREATE SEQUENCE ${schema}.runbook_probe_seq`,
+          `GRANT USAGE ON SEQUENCE ${schema}.runbook_probe_seq TO gogocash_api_a`,
+          `CREATE TABLE ${schema}.runbook_probe (id integer PRIMARY KEY, note text)`,
+          `GRANT SELECT ON ${schema}.runbook_probe TO gogocash_api_b`,
+          // A grant on one column, which a table-level check does not see.
+          `GRANT UPDATE (note) ON ${schema}.runbook_probe TO gogocash_api_a`,
+          // Both logins read the ordinary column; only slot A reads ctid.
+          `CREATE TABLE ${schema}.runbook_ctid_probe (id integer PRIMARY KEY)`,
+          `GRANT SELECT (id) ON ${schema}.runbook_ctid_probe TO gogocash_api_rw`,
+          `GRANT SELECT (ctid) ON ${schema}.runbook_ctid_probe TO gogocash_api_a`,
+        ]) {
+          await client.query(statement);
+        }
+        const rows = (
+          await client.query<{
+            relation: string;
+            column_name: string | null;
+            privilege: string;
+            api_a: boolean;
+            api_b: boolean;
+          }>(sql)
+        ).rows.map((row) => ({ ...row, relation: String(row.relation) }));
+        const relation = `${schema}.runbook_probe`;
+        expect(rows).toEqual(
+          expect.arrayContaining([
+            {
+              relation: `${schema}.runbook_probe_seq`,
+              column_name: null,
+              privilege: 'USAGE',
+              api_a: true,
+              api_b: false,
+            },
+            {
+              relation,
+              column_name: 'id',
+              privilege: 'SELECT',
+              api_a: false,
+              api_b: true,
+            },
+            {
+              relation,
+              column_name: 'note',
+              privilege: 'SELECT',
+              api_a: false,
+              api_b: true,
+            },
+            {
+              relation,
+              column_name: 'note',
+              privilege: 'UPDATE',
+              api_a: true,
+              api_b: false,
+            },
+            // The table-level SELECT reaches the system columns too.
+            {
+              relation,
+              column_name: 'ctid',
+              privilege: 'SELECT',
+              api_a: false,
+              api_b: true,
+            },
+            {
+              relation: `${schema}.runbook_ctid_probe`,
+              column_name: 'ctid',
+              privilege: 'SELECT',
+              api_a: true,
+              api_b: false,
+            },
+          ]),
+        );
+        // runbook_probe: 4 rows, plus SELECT on its 6 system columns
+        // (tableoid, cmax, xmax, cmin, xmin, ctid); runbook_ctid_probe: 1.
+        expect(rows).toHaveLength(11);
+      } finally {
+        await client.query('ROLLBACK').catch(() => undefined);
+        client.release();
+      }
+    });
+
+    it('flags an app role that belongs to the migrator or to another role', async () => {
+      const report = await verifyAfter([
+        // SET ROLE only: the worker gets none of the migrator's privileges
+        // until it switches, so the schema checks alone would pass it.
+        'GRANT gogocash_migrator TO gogocash_worker WITH INHERIT FALSE',
+        // Reads everything, which the read-only role may do, but it is still
+        // a membership the model does not have.
+        'GRANT pg_read_all_data TO gogocash_readonly',
+      ]);
+      expect(report).toEqual({
+        ok: false,
+        violations: [
+          'Role gogocash_readonly is a member of pg_read_all_data: revoke the membership',
+          'Role gogocash_worker is a member of gogocash_migrator: revoke the membership',
+        ],
+      });
+    });
+
+    it('checks every app login for writes on schema_migrations, not only the runtime ones', async () => {
+      // gogocash_api is neither a runtime login nor in the rotation pair.
+      const report = await verifyAfter([
+        `GRANT UPDATE ON ${schema}.schema_migrations TO gogocash_api`,
+      ]);
+      expect(report).toEqual({
+        ok: false,
+        violations: [
+          `Role gogocash_api can UPDATE on ${schema}.schema_migrations: only the migrator may write it`,
+        ],
+      });
+    });
+
+    it('keeps schema_migrations read-only for the app group and flags any write', async () => {
+      const privileges = await adminPool.query<{
+        can_select: boolean;
+        can_write: boolean;
+      }>(
+        `SELECT has_table_privilege('gogocash_api_rw', $1::text, 'SELECT') AS can_select,
+                has_table_privilege('gogocash_api_rw', $1::text, 'INSERT, UPDATE, DELETE, TRUNCATE') AS can_write`,
+        [`${schema}.schema_migrations`],
+      );
+      expect(privileges.rows[0]).toEqual({
+        can_select: true,
+        can_write: false,
+      });
+
+      const report = await verifyAfter(
+        [
+          `GRANT INSERT, UPDATE, DELETE ON ${schema}.schema_migrations TO gogocash_api_rw`,
+          `GRANT TRUNCATE ON ${schema}.schema_migrations TO gogocash_worker`,
+        ],
+        { runtimeRoles: productionRuntimeRoles },
+      );
+      expect(report.ok).toBe(false);
+      expect(report.violations).toEqual(
+        expect.arrayContaining([
+          `Role gogocash_api_rw can INSERT, UPDATE, DELETE on ${schema}.schema_migrations: only the migrator may write it`,
+          `Role gogocash_worker can INSERT, UPDATE, DELETE, TRUNCATE on ${schema}.schema_migrations: only the migrator may write it`,
+        ]),
+      );
+    });
+
+    it('flags a write on schema_migrations through one column or by the read-only role', async () => {
+      const report = await verifyAfter([
+        `GRANT UPDATE (applied_at) ON ${schema}.schema_migrations TO gogocash_worker`,
+        `GRANT INSERT ON ${schema}.schema_migrations TO gogocash_readonly`,
+      ]);
+      expect(report).toEqual({
+        ok: false,
+        violations: [
+          `Role gogocash_readonly can INSERT on ${schema}.schema_migrations: only the migrator may write it`,
+          `Role gogocash_worker can UPDATE on ${schema}.schema_migrations: only the migrator may write it`,
+        ],
+      });
+    });
+
+    it('treats REPLICATION and BYPASSRLS as elevated privileges', async () => {
+      const report = await verifyAfter([
+        'ALTER ROLE gogocash_readonly BYPASSRLS',
+        'ALTER ROLE gogocash_api_b REPLICATION',
+      ]);
+      expect(report.ok).toBe(false);
+      expect(report.violations).toEqual(
+        expect.arrayContaining([
+          'Role gogocash_readonly holds elevated cluster privilege',
+          'Role gogocash_api_b holds elevated cluster privilege',
+        ]),
+      );
+    });
   });
 
   it('allows gogocash_migrator DDL, restricts gogocash_api to DML, and restricts gogocash_readonly to SELECT', async () => {

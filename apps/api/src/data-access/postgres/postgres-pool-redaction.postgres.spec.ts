@@ -37,6 +37,11 @@ import { uniqueViolationName } from './unique-violation-name';
  * trusts that certificate only by wrapping tls.connect for the duration of
  * this file. NODE_EXTRA_CA_CERTS is read at process start, so it cannot be
  * set here.
+ *
+ * The boot check accepts sslmode=require and verify-ca as well as
+ * verify-full, but the pool never hands the URL's TLS settings to pg: every
+ * accepted mode still checks the chain and the host name. The sslmode cases
+ * below hold that on a real server.
  */
 const skipReason = postgresTestSkipReason();
 if (process.env.GOGOCASH_TEST_PG === '1' && skipReason !== null) {
@@ -66,30 +71,27 @@ function assertNoSecrets(text: string, secrets: readonly string[]): void {
   expect(text).not.toContain('postgresql://');
 }
 
-function postgresUrl(fields: {
+type Target = {
   host: string;
   port: number;
   user: string;
   password: string;
   database: string;
-}): string {
+  sslmode?: 'require' | 'verify-ca' | 'verify-full';
+};
+
+function postgresUrl(fields: Target): string {
   const url = new URL('postgres://localhost/db');
   url.hostname = fields.host;
   url.port = String(fields.port);
   url.username = fields.user;
   url.password = fields.password;
   url.pathname = `/${fields.database}`;
-  url.searchParams.set('sslmode', 'verify-full');
+  url.searchParams.set('sslmode', fields.sslmode ?? 'verify-full');
   return url.href;
 }
 
-function openPool(fields: {
-  host: string;
-  port: number;
-  user: string;
-  password: string;
-  database: string;
-}): pg.Pool {
+function openPool(fields: Target): pg.Pool {
   const pool = createPostgresPool({
     DATA_STORE: 'postgres',
     POSTGRES_URL: postgresUrl(fields),
@@ -266,24 +268,19 @@ describeLive('Postgres pool redaction on PostgreSQL 19', () => {
     await server?.stop();
   }, 30_000);
 
-  function fields(overrides: {
-    host?: string;
-    port?: number;
-    user?: string;
-    password?: string;
-    database?: string;
-  }) {
+  function fields(overrides: Partial<Target>): Target {
     return {
       host: overrides.host ?? '127.0.0.1',
       port: overrides.port ?? port,
       user: overrides.user ?? USER,
       password: overrides.password ?? PASSWORD,
       database: overrides.database ?? DATABASE,
+      sslmode: overrides.sslmode,
     };
   }
 
   async function expectRefused(
-    target: ReturnType<typeof fields>,
+    target: Target,
     code: string,
     run: (pool: pg.Pool) => Promise<unknown>,
   ): Promise<void> {
@@ -347,6 +344,34 @@ describeLive('Postgres pool redaction on PostgreSQL 19', () => {
       );
     } finally {
       restoreRoute();
+    }
+  });
+
+  it.each(['require', 'verify-ca'] as const)(
+    'sslmode=%s still refuses a certificate that does not name the host',
+    async (sslmode) => {
+      const restoreRoute = routeHost(BAD_HOST, '127.0.0.1');
+      try {
+        await expectRefused(
+          fields({ host: BAD_HOST, sslmode }),
+          'ERR_TLS_CERT_ALTNAME_INVALID',
+          (pool) => pool.query('select 1'),
+        );
+      } finally {
+        restoreRoute();
+      }
+    },
+  );
+
+  it('sslmode=require connects over TLS when the certificate names the host', async () => {
+    const pool = openPool(fields({ sslmode: 'require' }));
+    try {
+      const result = await pool.query<{ ssl: boolean }>(
+        'SELECT ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid()',
+      );
+      expect(result.rows).toEqual([{ ssl: true }]);
+    } finally {
+      await pool.end();
     }
   });
 

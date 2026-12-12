@@ -38,7 +38,7 @@ Every item below requires explicit Founder (`Fronk`) action or written decision 
 - [ ] **6. Neon `preview` Password Reset & GitHub Unlink (`#3663` / [neon.md](../../knowledge/platform/neon.md)):**
   - Reset the Neon **`preview`** branch database password (`#3663`), **unlink GitHub** from the Neon project (or confirm zero automated branch creation), and confirm zero project-scoped `NEON_API_KEY` exists in CI or agent environments.
 - [ ] **7. Neon Production Plan & S4.2 Readiness Config (`D1` / `#6439`):**
-  - Select and record Neon production plan & PITR history window (`D1`, Scale plan / `30d` history target in `#2137`), configure `POSTGRES_ALLOWED_CIDRS` static `/32` egress allowlist (never `0.0.0.0/0`), name rotation owner/date, and run [neon-prod-readiness-check.mjs](../../scripts/migration/neon-prod-readiness-check.mjs) (`--mode=pre-cutover --check-db`) to `PASS`.
+  - Select and record Neon production plan & PITR history window (`D1`, Scale plan / `30d` history target in `#2137`), no IP allow list to configure (Option B, decided by the founder on 12 Dec 2026: [postgres-access-and-rotation](../runbooks/postgres-access-and-rotation.md) section 4), name rotation owner/date, and run [neon-prod-readiness-check.mjs](../../scripts/migration/neon-prod-readiness-check.mjs) (`--mode=pre-cutover --check-db`) to `PASS`.
 
 ---
 
