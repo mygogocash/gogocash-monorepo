@@ -6,9 +6,9 @@
   "response": {
     "status": 200,
     "headers": {
-      "content-length": "18908",
+      "content-length": "20088",
       "content-type": "application/json; charset=utf-8",
-      "etag": "W/\"49dc-nMQ52GfUVrI6/gpmCwbtqyce2Xg\"",
+      "etag": "W/\"4e78-VlJI+Cpj7tH+OIfHzjNFp25YGvY\"",
       "x-powered-by": "Express"
     },
     "body": {
@@ -1197,6 +1197,83 @@
         {
           "ledger": "ops",
           "event_key": "ops.member_merge.late_sweep_failed",
+          "channel": "email",
+          "sent": 0,
+          "failed": 0,
+          "failed_by_kind": [],
+          "no_outcome": 0,
+          "last_sent_at": null,
+          "skipped_by_reason": []
+        },
+        {
+          "ledger": "ops",
+          "event_key": "pg.connection_errors",
+          "channel": "email",
+          "sent": 0,
+          "failed": 0,
+          "failed_by_kind": [],
+          "no_outcome": 0,
+          "last_sent_at": null,
+          "skipped_by_reason": []
+        },
+        {
+          "ledger": "ops",
+          "event_key": "pg.pool_exhausted",
+          "channel": "email",
+          "sent": 0,
+          "failed": 0,
+          "failed_by_kind": [],
+          "no_outcome": 0,
+          "last_sent_at": null,
+          "skipped_by_reason": []
+        },
+        {
+          "ledger": "ops",
+          "event_key": "pg.slow_statement",
+          "channel": "email",
+          "sent": 0,
+          "failed": 0,
+          "failed_by_kind": [],
+          "no_outcome": 0,
+          "last_sent_at": null,
+          "skipped_by_reason": []
+        },
+        {
+          "ledger": "ops",
+          "event_key": "pg.serialization_retries",
+          "channel": "email",
+          "sent": 0,
+          "failed": 0,
+          "failed_by_kind": [],
+          "no_outcome": 0,
+          "last_sent_at": null,
+          "skipped_by_reason": []
+        },
+        {
+          "ledger": "ops",
+          "event_key": "pg.compute_restart",
+          "channel": "email",
+          "sent": 0,
+          "failed": 0,
+          "failed_by_kind": [],
+          "no_outcome": 0,
+          "last_sent_at": null,
+          "skipped_by_reason": []
+        },
+        {
+          "ledger": "ops",
+          "event_key": "pg.storage_or_cost_budget",
+          "channel": "email",
+          "sent": 0,
+          "failed": 0,
+          "failed_by_kind": [],
+          "no_outcome": 0,
+          "last_sent_at": null,
+          "skipped_by_reason": []
+        },
+        {
+          "ledger": "ops",
+          "event_key": "pg.scheduler_lock_owner",
           "channel": "email",
           "sent": 0,
           "failed": 0,

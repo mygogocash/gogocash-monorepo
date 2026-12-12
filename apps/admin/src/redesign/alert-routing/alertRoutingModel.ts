@@ -55,6 +55,13 @@ const ALERT_TITLES: Readonly<Record<string, string>> = {
   "ops.affiliate.catalogue_brands_hidden":
     "Brands hidden because the partner stopped listing them",
   "ops.affiliate.catalogue_brands_returned": "Hidden brands brought back",
+  "pg.connection_errors": "Database connection errors",
+  "pg.pool_exhausted": "Database connection pool full",
+  "pg.slow_statement": "Slow database statements",
+  "pg.serialization_retries": "Database transactions retrying",
+  "pg.compute_restart": "Database restart detected",
+  "pg.storage_or_cost_budget": "Database storage nearly full",
+  "pg.scheduler_lock_owner": "Scheduled work lock is wrong",
 };
 
 const ROLE_WORDS: Readonly<Record<string, string>> = {

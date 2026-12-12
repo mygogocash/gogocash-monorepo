@@ -1,0 +1,509 @@
+import { ConfigService } from '@nestjs/config';
+import { Test, type TestingModule } from '@nestjs/testing';
+
+import { POSTGRES_ALERT_MONITOR } from 'src/data-access/data-access.module';
+import {
+  PostgresAlertMonitor,
+  type PostgresAlertCode,
+} from 'src/data-access/postgres/postgres-monitor';
+import { BrandedEmailRenderer } from 'src/email/branded-email.renderer';
+import { EmailService } from 'src/email/email.service';
+
+import {
+  AlertLedgerPort,
+  type AlertLedgerClaim,
+  type AlertLedgerClaimResult,
+} from './alert-ledger.port';
+import { OpsAlertRecipientsService } from './ops-alert-recipients.service';
+import { OpsAlertService } from './ops-alert.service';
+import { PostgresAlertDeliveryService } from './postgres-alert-delivery.service';
+
+/**
+ * #6431: the Postgres monitor's alerts reach the ops mailbox through the real
+ * `OpsAlertService`, its ledger and its renderer. Only the three outside edges
+ * are fakes: the ledger rows, the mail transport and the admin lookup.
+ */
+
+const OPS_MAILBOX = 'ops@example.com';
+const TEN_MINUTES_MS = 10 * 60 * 1000;
+
+class MemoryLedger extends AlertLedgerPort {
+  readonly rows = new Map<string, string>();
+  claimCalls = 0;
+  /** The next N claims throw, as they do while the database is unreachable. */
+  failClaims = 0;
+
+  claim(row: AlertLedgerClaim): Promise<AlertLedgerClaimResult> {
+    this.claimCalls += 1;
+    if (this.failClaims > 0) {
+      this.failClaims -= 1;
+      return Promise.reject(new Error('the database is unreachable'));
+    }
+    if (this.rows.has(row.idempotency_key)) return Promise.resolve('duplicate');
+    this.rows.set(row.idempotency_key, 'claimed');
+    return Promise.resolve('claimed');
+  }
+
+  markFailed(idempotencyKey: string, kind: string): Promise<void> {
+    this.rows.set(idempotencyKey, `failed:${kind}`);
+    return Promise.resolve();
+  }
+
+  markSent(idempotencyKey: string): Promise<void> {
+    this.rows.set(idempotencyKey, 'sent');
+    return Promise.resolve();
+  }
+}
+
+interface Alert {
+  readonly code: PostgresAlertCode;
+  readonly severity: 'critical' | 'warning';
+  readonly owner: string;
+  readonly raise: (monitor: PostgresAlertMonitor) => void;
+  readonly clear: (monitor: PostgresAlertMonitor) => void;
+}
+
+const ALERTS: readonly Alert[] = [
+  {
+    code: 'pg.connection_errors',
+    severity: 'critical',
+    owner: 'backend-platform',
+    raise: (m) => {
+      m.recordConnectionError();
+      m.recordConnectionError();
+      m.recordConnectionError();
+    },
+    clear: (m) => {
+      m.recordConnectionSuccess();
+    },
+  },
+  {
+    code: 'pg.pool_exhausted',
+    severity: 'critical',
+    owner: 'backend-platform',
+    raise: (m) => {
+      m.recordPoolStats({
+        totalCount: 10,
+        idleCount: 0,
+        waitingCount: 3,
+        max: 10,
+      });
+    },
+    clear: (m) => {
+      m.recordPoolStats({
+        totalCount: 10,
+        idleCount: 9,
+        waitingCount: 0,
+        max: 10,
+      });
+    },
+  },
+  {
+    code: 'pg.slow_statement',
+    severity: 'warning',
+    owner: 'backend-platform',
+    raise: (m) => {
+      m.recordStatement(6_000);
+    },
+    clear: (m) => {
+      m.recordStatement(5);
+      m.recordStatement(5);
+      m.recordStatement(5);
+    },
+  },
+  {
+    code: 'pg.serialization_retries',
+    severity: 'warning',
+    owner: 'backend-platform',
+    raise: (m) => {
+      m.recordSerializationRetry({ sqlState: '40001', exhausted: true });
+    },
+    clear: (m) => {
+      for (let commit = 0; commit < 5; commit += 1) m.recordTransactionCommit();
+    },
+  },
+  {
+    code: 'pg.compute_restart',
+    severity: 'critical',
+    owner: 'infra-oncall',
+    raise: (m) => {
+      m.recordComputeRestart({ reason: '57P01' });
+    },
+    clear: (m) => {
+      m.recordConnectionSuccess();
+      m.recordConnectionSuccess();
+    },
+  },
+  {
+    code: 'pg.storage_or_cost_budget',
+    severity: 'warning',
+    owner: 'infra-billing',
+    raise: (m) => {
+      m.recordBudgetStatus({ storagePercent: 92 });
+    },
+    clear: (m) => {
+      m.recordBudgetStatus({ storagePercent: 40 });
+    },
+  },
+  {
+    code: 'pg.scheduler_lock_owner',
+    severity: 'critical',
+    owner: 'ops-oncall',
+    raise: (m) => {
+      m.recordSchedulerLockStatus({
+        expectedOwner: 'this-machine',
+        actualOwner: null,
+        expired: false,
+      });
+    },
+    clear: (m) => {
+      m.recordSchedulerLockStatus({
+        expectedOwner: 'this-machine',
+        actualOwner: 'this-machine',
+        expired: false,
+      });
+    },
+  },
+];
+
+/** Polls until `done`, giving the fire-and-forget delivery time to finish. */
+async function until(done: () => boolean): Promise<void> {
+  for (let turn = 0; turn < 400 && !done(); turn += 1) {
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  expect(done()).toBe(true);
+}
+
+interface Harness {
+  readonly moduleRef: TestingModule;
+  readonly monitor: PostgresAlertMonitor;
+  readonly delivery: PostgresAlertDeliveryService;
+  readonly opsAlerts: OpsAlertService;
+  readonly ledger: MemoryLedger;
+  readonly sendEmail: jest.Mock;
+  readonly clock: { nowMs: number };
+}
+
+async function buildHarness(
+  ledger: MemoryLedger = new MemoryLedger(),
+): Promise<Harness> {
+  const clock = { nowMs: Date.parse('2026-12-12T10:01:00.000Z') };
+  const monitor = new PostgresAlertMonitor({
+    now: () => new Date(clock.nowMs),
+  });
+  const sendEmail = jest.fn().mockResolvedValue({ providerMessageId: 'msg-1' });
+  const moduleRef = await Test.createTestingModule({
+    providers: [
+      OpsAlertService,
+      PostgresAlertDeliveryService,
+      { provide: AlertLedgerPort, useValue: ledger },
+      { provide: EmailService, useValue: { sendEmail } },
+      {
+        provide: BrandedEmailRenderer,
+        useValue: new BrandedEmailRenderer({
+          get: () => 'https://logo.test/gogocash-logo.png',
+        } as never),
+      },
+      {
+        provide: OpsAlertRecipientsService,
+        useValue: new OpsAlertRecipientsService({
+          adminsWithRoles: () => Promise.resolve([]),
+        } as never),
+      },
+      {
+        provide: ConfigService,
+        useValue: {
+          get: (key: string) =>
+            key === 'env.OPS_ALERT_EMAIL' ? OPS_MAILBOX : undefined,
+        },
+      },
+      { provide: POSTGRES_ALERT_MONITOR, useValue: monitor },
+    ],
+  }).compile();
+  await moduleRef.init();
+  return {
+    moduleRef,
+    monitor,
+    delivery: moduleRef.get(PostgresAlertDeliveryService),
+    opsAlerts: moduleRef.get(OpsAlertService),
+    ledger,
+    sendEmail,
+    clock,
+  };
+}
+
+describe('Postgres monitor alerts through OpsAlertService (#6431)', () => {
+  let harness: Harness;
+
+  afterEach(async () => {
+    jest.useRealTimers();
+    await harness?.moduleRef.close();
+  });
+
+  it.each(ALERTS)(
+    '$code: raising it emails the ops mailbox and clearing it emails again',
+    async ({ code, severity, owner, raise, clear }) => {
+      harness = await buildHarness();
+
+      raise(harness.monitor);
+      await until(() => harness.sendEmail.mock.calls.length === 1);
+
+      const firing = harness.sendEmail.mock.calls[0][0] as {
+        to: string[];
+        subject: string;
+        text: string;
+        tags: Record<string, string>;
+      };
+      expect(firing.to).toEqual([OPS_MAILBOX]);
+      expect(firing.tags).toEqual({ event: code, category: 'ops' });
+      expect(firing.subject).toContain(`Database alert (${severity})`);
+      expect(firing.text).toContain(`Owner : ${owner}`);
+      expect(firing.text).toContain(
+        `docs/runbooks/postgres-alerts.md#${code.replace('.', '-').replace(/_/g, '-')}`,
+      );
+
+      clear(harness.monitor);
+      await until(() => harness.sendEmail.mock.calls.length === 2);
+
+      const resolved = harness.sendEmail.mock.calls[1][0] as {
+        subject: string;
+        tags: Record<string, string>;
+      };
+      expect(resolved.tags).toEqual({ event: code, category: 'ops' });
+      expect(resolved.subject).toContain('Database recovered');
+      expect(resolved.subject).not.toContain('Database alert');
+    },
+  );
+
+  it('carries nothing a member or a query could leak: no address, host, statement or id', async () => {
+    harness = await buildHarness();
+
+    harness.monitor.recordConnectionError(
+      Object.assign(
+        new Error(
+          'connect postgres://app:secret@ep-x.neon.tech/db?sslmode=verify-full for alice@example.org',
+        ),
+        { code: 'ETIMEDOUT' },
+      ),
+    );
+    harness.monitor.recordConnectionError();
+    harness.monitor.recordConnectionError();
+    await until(() => harness.sendEmail.mock.calls.length === 1);
+
+    const { text, subject } = harness.sendEmail.mock.calls[0][0] as {
+      text: string;
+      subject: string;
+    };
+    for (const body of [text, subject]) {
+      expect(body).not.toMatch(/postgres(ql)?:\/\//i);
+      expect(body).not.toMatch(/neon\.tech/i);
+      expect(body).not.toMatch(/alice@/i);
+      expect(body).not.toMatch(/secret/i);
+      expect(body).not.toMatch(/\b(SELECT|INSERT|UPDATE|DELETE)\b/);
+    }
+  });
+
+  it('sends one firing email per code and bucket, so a flapping alert cannot flood the mailbox', async () => {
+    harness = await buildHarness();
+    const alert = ALERTS[4]; // pg.compute_restart
+
+    alert.raise(harness.monitor);
+    alert.clear(harness.monitor);
+    alert.raise(harness.monitor);
+    alert.clear(harness.monitor);
+    await until(() => harness.ledger.claimCalls === 4);
+    await until(() => harness.sendEmail.mock.calls.length === 2);
+    // Give a third send, if there were one, time to show before counting.
+    for (let turn = 0; turn < 20; turn += 1) {
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+
+    // firing, resolved, then the same two again inside the same 10 minutes.
+    expect(harness.sendEmail).toHaveBeenCalledTimes(2);
+    expect(harness.ledger.rows.size).toBe(2);
+
+    // The next bucket opens the gate again.
+    harness.clock.nowMs += TEN_MINUTES_MS;
+    alert.raise(harness.monitor);
+    await until(() => harness.sendEmail.mock.calls.length === 3);
+  });
+
+  it('sends a shared occurrence once when the API and the worker both observe it', async () => {
+    harness = await buildHarness();
+    // The worker process: its own monitor and service, the same ledger.
+    const workerMonitor = new PostgresAlertMonitor({
+      now: () => new Date(harness.clock.nowMs),
+    });
+    const worker = new PostgresAlertDeliveryService(
+      harness.opsAlerts,
+      workerMonitor,
+    );
+    worker.onModuleInit();
+
+    harness.monitor.recordComputeRestart({ reason: '57P01' });
+    workerMonitor.recordComputeRestart({ reason: '57P01' });
+    await until(() => harness.ledger.claimCalls === 2);
+    await until(() => harness.sendEmail.mock.calls.length === 1);
+
+    expect(harness.sendEmail).toHaveBeenCalledTimes(1);
+    worker.onModuleDestroy();
+  });
+
+  it('tells the mailbox about an alert that fired before it started listening, and only the ones still firing', async () => {
+    harness = await buildHarness();
+    // The pool is used while the app boots, before this module's hook runs.
+    const bootMonitor = new PostgresAlertMonitor({
+      now: () => new Date(harness.clock.nowMs),
+    });
+    bootMonitor.recordComputeRestart({ reason: '57P01' });
+    bootMonitor.recordStatement(6_000);
+    for (let fast = 0; fast < 3; fast += 1) bootMonitor.recordStatement(5);
+    expect(bootMonitor.getState('pg.compute_restart')).toBe('firing');
+    expect(bootMonitor.getState('pg.slow_statement')).toBe('ok');
+
+    const late = new PostgresAlertDeliveryService(
+      harness.opsAlerts,
+      bootMonitor,
+    );
+    late.onModuleInit();
+    await until(() => harness.sendEmail.mock.calls.length === 1);
+    for (let turn = 0; turn < 20; turn += 1) {
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+
+    expect(harness.sendEmail).toHaveBeenCalledTimes(1);
+    expect(
+      (harness.sendEmail.mock.calls[0][0] as { tags: Record<string, string> })
+        .tags.event,
+    ).toBe('pg.compute_restart');
+    late.onModuleDestroy();
+  });
+
+  describe('when the ledger is unreachable, as it is during a database outage', () => {
+    beforeEach(() => {
+      jest.useFakeTimers({ doNotFake: ['setImmediate', 'nextTick'] });
+    });
+
+    it('retries the same occurrence and delivers once the database answers', async () => {
+      harness = await buildHarness();
+      harness.ledger.failClaims = 2;
+
+      harness.monitor.recordComputeRestart({ reason: '57P01' });
+      await until(() => harness.ledger.claimCalls === 1);
+      expect(harness.sendEmail).not.toHaveBeenCalled();
+
+      await jest.advanceTimersByTimeAsync(20_000);
+      await until(() => harness.ledger.claimCalls === 2);
+      expect(harness.sendEmail).not.toHaveBeenCalled();
+
+      await jest.advanceTimersByTimeAsync(90_000);
+      await until(() => harness.sendEmail.mock.calls.length === 1);
+      expect(harness.ledger.claimCalls).toBe(3);
+
+      // Sent: nothing is left to retry, and a late timer sends nothing more.
+      await jest.advanceTimersByTimeAsync(600_000);
+      expect(harness.sendEmail).toHaveBeenCalledTimes(1);
+      expect(jest.getTimerCount()).toBe(0);
+    });
+
+    it('gives up after three retries rather than sending a stale alert an hour later', async () => {
+      harness = await buildHarness();
+      harness.ledger.failClaims = 99;
+
+      harness.monitor.recordComputeRestart({ reason: '57P01' });
+      await until(() => harness.ledger.claimCalls === 1);
+      await jest.advanceTimersByTimeAsync(20_000);
+      await until(() => harness.ledger.claimCalls === 2);
+      await jest.advanceTimersByTimeAsync(90_000);
+      await until(() => harness.ledger.claimCalls === 3);
+      await jest.advanceTimersByTimeAsync(300_000);
+      await until(() => harness.ledger.claimCalls === 4);
+
+      await jest.advanceTimersByTimeAsync(3_600_000);
+      expect(harness.ledger.claimCalls).toBe(4);
+      expect(harness.sendEmail).not.toHaveBeenCalled();
+      expect(jest.getTimerCount()).toBe(0);
+    });
+
+    it('stops retrying when the module is destroyed', async () => {
+      harness = await buildHarness();
+      harness.ledger.failClaims = 99;
+
+      harness.monitor.recordComputeRestart({ reason: '57P01' });
+      await until(() => harness.ledger.claimCalls === 1);
+      harness.delivery.onModuleDestroy();
+
+      await jest.advanceTimersByTimeAsync(3_600_000);
+      expect(harness.ledger.claimCalls).toBe(1);
+      expect(jest.getTimerCount()).toBe(0);
+    });
+  });
+
+  describe('which outcomes are worth another try', () => {
+    beforeEach(() => {
+      jest.useFakeTimers({ doNotFake: ['setImmediate', 'nextTick'] });
+    });
+
+    it('does not retry an alert that another process has already sent', async () => {
+      harness = await buildHarness();
+      const workerMonitor = new PostgresAlertMonitor({
+        now: () => new Date(harness.clock.nowMs),
+      });
+      const worker = new PostgresAlertDeliveryService(
+        harness.opsAlerts,
+        workerMonitor,
+      );
+      worker.onModuleInit();
+
+      harness.monitor.recordComputeRestart({ reason: '57P01' });
+      workerMonitor.recordComputeRestart({ reason: '57P01' });
+      await until(() => harness.ledger.claimCalls === 2);
+      await until(() => harness.sendEmail.mock.calls.length === 1);
+
+      // The second claim came back `duplicate`: the mail is already out.
+      await jest.advanceTimersByTimeAsync(3_600_000);
+      expect(harness.ledger.claimCalls).toBe(2);
+      expect(harness.sendEmail).toHaveBeenCalledTimes(1);
+      expect(jest.getTimerCount()).toBe(0);
+      worker.onModuleDestroy();
+    });
+
+    it('retries when dispatch itself rejects, so an unexpected error does not lose the alert', async () => {
+      harness = await buildHarness();
+      const dispatch = jest
+        .spyOn(harness.opsAlerts, 'dispatch')
+        .mockRejectedValueOnce(new Error('unexpected'));
+
+      harness.monitor.recordComputeRestart({ reason: '57P01' });
+      await until(() => dispatch.mock.calls.length === 1);
+      await jest.advanceTimersByTimeAsync(20_000);
+      await until(() => harness.sendEmail.mock.calls.length === 1);
+
+      expect(dispatch).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  it('never throws into the monitor when delivery itself rejects', async () => {
+    harness = await buildHarness();
+    jest
+      .spyOn(harness.opsAlerts, 'dispatch')
+      .mockRejectedValue(new Error('unexpected'));
+
+    expect(() =>
+      harness.monitor.recordComputeRestart({ reason: '57P01' }),
+    ).not.toThrow();
+    await until(
+      () => (harness.opsAlerts.dispatch as jest.Mock).mock.calls.length === 1,
+    );
+  });
+
+  it('does nothing, and does not fail, when the store is Mongo and there is no monitor', () => {
+    const quiet = new PostgresAlertDeliveryService(
+      { dispatch: jest.fn() } as unknown as OpsAlertService,
+      null,
+    );
+
+    expect(() => quiet.onModuleInit()).not.toThrow();
+    expect(() => quiet.onModuleDestroy()).not.toThrow();
+  });
+});
