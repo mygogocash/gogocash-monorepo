@@ -6,8 +6,9 @@
  * package-lock.json moves (knip 6.41, expo 58, …) but node_modules stays on the
  * snapshot, `npm exec -- knip` in pre-push fails for the wrong reason and agents
  * push with `--no-verify`. This script names the drift and prints one fix per
- * problem (`npm ci`, or `bun install` when Bun is on PATH and package-lock.json matches the
- * merge base with origin/main; remove a stray bun.lock, install gitleaks, switch Node).
+ * problem (`npm ci`, or `bun install` when Bun is on PATH and package-lock.json and the install
+ * script lists in package.json match the merge base with origin/main, with a stray bun.lock
+ * removed first; install gitleaks, switch Node).
  *
  * Exit 0 clean, 1 drift / missing tool, 2 usage error.
  */
@@ -67,31 +68,47 @@ function nodeSatisfiesEngines(nodeVersion, enginesNode) {
  * every run), with two exceptions that keep `npm ci`:
  *
  * - A machine without Bun, such as a Cursor cloud VM.
- * - A lockfile that is not known to be the one at the merge base with origin/main. Bun runs the
- *   install scripts of a package in trustedDependencies at whatever version the lockfile names,
- *   while npm's allowScripts approves exact versions, and the hygiene check that compares the
- *   two runs at pre-push and in CI, after an install. A branch that changes package-lock.json
- *   can name a version nobody approved, so it is installed with npm ci, and so is a checkout
- *   where the comparison cannot be made (see lockfileMatchesMergeBase).
+ * - Install inputs that are not known to be the ones at the merge base with origin/main. Bun runs
+ *   the install scripts of a package in trustedDependencies at whatever version the lockfile
+ *   names, while npm's allowScripts approves exact versions, and the hygiene check that compares
+ *   the two lists runs at pre-push and in CI, after an install. A branch that changes
+ *   package-lock.json can name a version nobody approved, and a branch that changes either list
+ *   changes what Bun may run, so both are installed with npm ci, and so is a checkout where the
+ *   comparison cannot be made (see installInputsMatchMergeBase).
  *
- * `lockfileMatchesBase` has to be exactly `true` for Bun: anything else, including no answer,
+ * `installInputsMatchBase` has to be exactly `true` for Bun: anything else, including no answer,
  * counts as "not known to match".
+ *
+ * A Bun that finds a bun.lock or bun.lockb reads it instead of package-lock.json. So on a machine
+ * with Bun, a leftover file puts `rm -f <the leftover files> &&` in front of whichever command is
+ * named, and every fix a run prints is built here, so none of them lacks it. `-f` because several
+ * problems print the same fix, and the second copy has to run after the first one removed the
+ * files. Nothing reads those files on a machine without Bun, so nothing goes in front there.
  */
-export function installFix(bunOnPath, lockfileMatchesBase = false) {
-  return bunOnPath && lockfileMatchesBase === true ? "bun install" : "npm ci";
+export function installFix(bunOnPath, installInputsMatchBase = false, bunLockfiles = []) {
+  const command = bunOnPath && installInputsMatchBase === true ? "bun install" : "npm ci";
+  return bunOnPath && bunLockfiles.length > 0
+    ? `rm -f ${bunLockfiles.join(" ")} && ${command}`
+    : command;
 }
 
+// What decides which install scripts run, besides package-lock.json: Bun reads trustedDependencies
+// (package names) and npm reads allowScripts (exact versions), both in the root package.json.
+export const TRUST_LISTS = Object.freeze(["trustedDependencies", "allowScripts"]);
+
 /**
- * True when the package-lock.json in `root` (the working-tree file, so an uncommitted edit
- * counts) is identical to the one at the merge base of HEAD and origin/main: the checkout has
- * not changed what an install would put on disk. False when it differs, and false whenever that
- * cannot be told: no origin/main, no merge base (a shallow clone), a merge base without the
- * file, git missing, or `root` not a repository. The caller then names npm ci.
+ * True when what an install would put on disk and let run is the same as at the merge base of HEAD
+ * and origin/main: package-lock.json, and the TRUST_LISTS in the root package.json. These are the
+ * working-tree files, so an uncommitted edit counts. False when any of them differs (a list is
+ * compared as written, so an entry that only moved counts too: the answer has to be safe, and a
+ * needless npm ci costs nothing), and false whenever that cannot be told: no origin/main, no merge
+ * base (a shallow clone), a merge base without package-lock.json or package.json, a package.json
+ * that is not JSON, git missing, or `root` not a repository. The caller then names npm ci.
  *
  * Git runs without the GIT_* variables a hook sets, so the answer is about `root` itself, and
  * without optional locks, so a read-only check never writes to the repository.
  */
-export function lockfileMatchesMergeBase(root) {
+export function installInputsMatchMergeBase(root) {
   const git = (...args) =>
     execFileSync("git", ["--no-optional-locks", "-C", root, ...args], {
       encoding: "utf8",
@@ -106,7 +123,12 @@ export function lockfileMatchesMergeBase(root) {
     git("cat-file", "-e", `${base}:package-lock.json`);
     // Exit 0 when the same. A difference exits 1, which throws like any error, and means false.
     git("diff", "--quiet", "--no-ext-diff", base, "--", "package-lock.json");
-    return true;
+    const atBase = JSON.parse(git("show", `${base}:package.json`));
+    const here = JSON.parse(readFileSync(resolve(root, "package.json"), "utf8"));
+    // A list that is absent counts as null on both sides.
+    return TRUST_LISTS.every(
+      (name) => JSON.stringify(atBase[name] ?? null) === JSON.stringify(here[name] ?? null),
+    );
   } catch {
     return false;
   }
@@ -128,16 +150,16 @@ export function diagnose({
   gitleaksOnPath,
   bunOnPath = false,
   bunLockfiles = [],
-  lockfileMatchesBase = false,
+  installInputsMatchBase = false,
 }) {
   const problems = [];
-  const installCommand = installFix(bunOnPath, lockfileMatchesBase);
+  const installCommand = installFix(bunOnPath, installInputsMatchBase, bunLockfiles);
 
   if (bunOnPath && bunLockfiles.length > 0) {
     problems.push({
       id: "bun-lockfile",
       message: `${bunLockfiles.join(" and ")} exists, so Bun installs from it and not from package-lock.json.`,
-      fix: `rm ${bunLockfiles.join(" ")} && ${installCommand}`,
+      fix: installCommand,
     });
   }
 
@@ -245,7 +267,7 @@ function collectLiveDiagnosis(root = repoRootFromHere) {
     bunOnPath,
     bunLockfiles: BUN_LOCKFILES.filter((name) => existsSync(resolve(root, name))),
     // Only a machine with Bun can be offered bun install, so only there is the git call worth it.
-    lockfileMatchesBase: bunOnPath && lockfileMatchesMergeBase(root),
+    installInputsMatchBase: bunOnPath && installInputsMatchMergeBase(root),
   });
 }
 

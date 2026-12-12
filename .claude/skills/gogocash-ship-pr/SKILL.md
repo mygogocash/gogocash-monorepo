@@ -59,13 +59,15 @@ gh api repos/mygogocash/gogocash-monorepo --jq .permissions.push   # true
   6. the flag posture;
   7. `Part of #N`.
 - **`node_modules`:** run `bun install` in each worktree (`npm ci` also works,
-  and CI still runs it). Retry it once after a network or timeout error. A
+  and CI still runs it), after `rm -f bun.lock bun.lockb`: Bun reads a leftover
+  one instead of `package-lock.json`. On a branch that changes `package-lock.json`
+  or the `trustedDependencies` or `allowScripts` list in the root `package.json`,
+  run `npm ci` instead: Bun runs install scripts by package name, npm by exact
+  version. Retry the install once after a network or timeout error. A
   lockfile that does not match `package.json` is a bug to fix, not a retry:
   `bun install` fails on it like `npm ci`. Add or bump dependencies with npm,
   not `bun add` (Bun refuses it): `package-lock.json` is still the only
-  lockfile. On a branch that changes `package-lock.json`, run `npm ci` instead:
-  Bun runs install scripts by package name, npm by exact version, and delete
-  `bun.lock` and `bun.lockb` before any `bun install`. Never symlink `node_modules`
+  lockfile. Never symlink `node_modules`
   to another worktree: its workspace links
   (`@gogocash/contracts -> ../../packages/contracts`) then resolve to that
   worktree's source, so the gate tests code that is not yours.
@@ -107,14 +109,15 @@ gh api repos/mygogocash/gogocash-monorepo --jq .permissions.push   # true
   names to the main session; the main session reports the same to the founder.
   A test that also fails when run alone is a bug to fix, not a retry. An
   agent-doctor failure means run the printed fix and push once that finishes;
-  it is not one of the 3 flaky retries. The printed fix is `npm ci` when
-  `package-lock.json` differs from the merge base with `origin/main` (this
-  branch changes it), when that cannot be told (no `origin/main`, a shallow
-  clone), or when Bun is not on PATH; otherwise it is `bun install`. Bun runs
-  install scripts by package name and npm by exact version, which is why a
-  branch that changes the lockfile gets `npm ci`. A leftover `bun.lock` or
-  `bun.lockb` puts `rm <the file or files> &&` in front. No `--no-verify`
-  unless the founder says so.
+  it is not one of the 3 flaky retries. The printed fix is `npm ci` when the
+  branch changes `package-lock.json` or the `trustedDependencies` or `allowScripts`
+  list in the root `package.json` (compared with the merge base with `origin/main`),
+  when that cannot be told (no `origin/main`, a shallow clone), or when Bun is not
+  on PATH; otherwise it is `bun install`. Bun runs install scripts by package name
+  and npm by exact version, which is why a branch that changes any of them gets
+  `npm ci`. With Bun on PATH, a leftover `bun.lock` or `bun.lockb` puts
+  `rm -f <the file or files> &&` in front of every install fix it prints, `npm ci`
+  included. No `--no-verify` unless the founder says so.
 - **Confirm it landed.** Exit codes lie here:
   `git fetch origin <branch> && test "$(git rev-parse HEAD)" = "$(git rev-parse origin/<branch>)"`
 
