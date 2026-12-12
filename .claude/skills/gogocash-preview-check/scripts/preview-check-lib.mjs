@@ -33,7 +33,8 @@ const PREVIEW_API_HOSTS = new Set(["api-preview.gogocash.co", "api-staging.gogoc
 /**
  * Production hosts. A run refuses them as its base, and the route guard aborts
  * and counts any request to them. Chrome cannot resolve them either: its
- * resolver resolves nothing but ALLOWED_THIRD_PARTY_HOSTS.
+ * resolver resolves nothing but ALLOWED_THIRD_PARTY_HOSTS. The member capture
+ * refuses the same hosts (productionResolverRules).
  */
 const PRODUCTION_HOSTS = [
   "admin.gogocash.co",
@@ -179,13 +180,38 @@ export function normalizeHost(hostname) {
     .replace(/\.+$/, "");
 }
 
+/** Any Railway service whose name ends in -production is production too. */
+const PRODUCTION_RAILWAY_SUFFIX = "-production.up.railway.app";
+
 export function isProductionHost(hostname, extra = []) {
   const host = normalizeHost(hostname);
   return (
     PRODUCTION_HOSTS.includes(host) ||
-    /-production\.up\.railway\.app$/.test(host) ||
+    host.endsWith(PRODUCTION_RAILWAY_SUFFIX) ||
     extra.map(normalizeHost).includes(host)
   );
+}
+
+/**
+ * The hosts isProductionHost refuses, as Chrome --host-resolver-rules entries
+ * that make each one fail to resolve: `MAP <name> ~NOTFOUND` for every
+ * production name, every `extra` name and any `*-production.up.railway.app`.
+ * Chrome lowercases a name before it compares, but keeps a trailing dot, so
+ * each name gets a second rule written with one. The admin check does not need
+ * these (it resolves nothing but its allowlist); the member capture does,
+ * because its screens load many third-party hosts.
+ */
+export function productionResolverRules(extra = []) {
+  const extras = extra.map(normalizeHost);
+  for (const host of extras) {
+    if (!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(host)) {
+      throw new RefusalError(`REFUSED: ${JSON.stringify(host)} is not a plain host name.`);
+    }
+  }
+  return [...PRODUCTION_HOSTS, ...extras, `*${PRODUCTION_RAILWAY_SUFFIX}`].flatMap((name) => [
+    `MAP ${name} ~NOTFOUND`,
+    `MAP ${name}. ~NOTFOUND`,
+  ]);
 }
 
 /**

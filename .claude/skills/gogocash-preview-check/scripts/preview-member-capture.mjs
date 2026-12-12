@@ -28,9 +28,12 @@
  *   only into the sign-in form. Never argv, logs, files, URLs or screenshots.
  * - Requests the page makes to production hosts are aborted in the browser, and
  *   so is every write to the preview API except the terms sheet, the sign-in,
- *   its token refresh and three balance-read POSTs (ALLOWED_API_WRITES). A
- *   redirect is not checked: Playwright routes only the first request, and
- *   Chrome follows the redirect itself.
+ *   its token refresh and three balance-read POSTs (ALLOWED_API_WRITES).
+ *   Chrome's resolver refuses the same production hosts (memberChromeArgs), so
+ *   what the route guard cannot see, such as a redirect hop, fails there.
+ * - The member login and the password are typed only into a form whose own
+ *   document is exactly on https://preview.gogocash.co, checked in the same
+ *   step as the typing (typeOnPreview).
  * - The terms sheet and the sign-in are the changes it makes: the sign-in (and
  *   a token refresh, if one is sent) opens a session for the member and links
  *   this fresh browser's consent id to the member on the server. It then
@@ -59,9 +62,11 @@ import {
   assertPagePath,
   assertPreviewBase,
   assertPreviewFacts,
+  launchMemberBrowser,
   makeRouteHandler,
   safeLine,
   shotName,
+  typeOnPreview,
   waitForLoadingToEnd,
 } from "./preview-member-lib.mjs";
 import { scrubDebugEnv } from "./preview-check-lib.mjs";
@@ -146,9 +151,9 @@ function assertFreshOutDir(out) {
 async function capture({ base, email, width, height, pages, stage }) {
   const shots = [];
   const { chromium } = createRequire(new URL("../../../../package.json", import.meta.url))("playwright");
-  const browser = await chromium
-    .launch({ channel: "chrome", headless: true })
-    .catch(() => chromium.launch({ headless: true }));
+  // Chrome's resolver refuses every production host, so a redirect hop or
+  // anything else the route guard below cannot see fails to resolve.
+  const browser = await launchMemberBrowser(chromium);
   try {
     const ctx = await browser.newContext({ viewport: { width, height } });
     // Production hosts and non-allowlisted writes are aborted. A request that
@@ -175,11 +180,13 @@ async function capture({ base, email, width, height, pages, stage }) {
     await page.getByText(ACCEPT_COOKIES).click({ timeout: 5_000 }).catch(() => {});
     await page.getByText(SIGN_IN_TAB, { exact: true }).first().click();
     await page.getByText(USE_EMAIL).click();
-    await page.locator("input[type=email]").fill(email);
+    await typeOnPreview(page, "input[type=email]", email, "member login");
     // The password is typed only once every Firebase request so far has been
     // confirmed as staging's. The route above still holds back any later one.
     if (gate.refusal()) throw new RefusedError(`the password was not typed: ${gate.refusal()}`);
-    await page.locator("input[type=password]").fill(secret);
+    // And only into a form on the preview origin, checked as it is typed: a
+    // redirect that left the preview gets nothing.
+    await typeOnPreview(page, "input[type=password]", secret, "password");
     // Listen before the click: the answer arrives after the consent sheet, so
     // reading a status right after the click would race it and refuse a good
     // sign-in. A timeout resolves to null here and is refused below.
