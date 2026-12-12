@@ -2205,6 +2205,7 @@ test("npm policy > the Squawk tool folder follows the root npm policy (#6408 Par
       "description",
       "devDependencies",
       "devEngines",
+      "license",
       "name",
       "packageManager",
       "private",
@@ -2212,6 +2213,11 @@ test("npm policy > the Squawk tool folder follows the root npm policy (#6408 Par
     "tools/squawk holds one dev tool: no scripts, dependencies, overrides or workspaces",
   );
   assert.equal(tool.manifest.private, true);
+  assert.equal(
+    tool.manifest.license,
+    "UNLICENSED",
+    "tools/squawk is proprietary like the rest of the repo (root LICENSE)",
+  );
   assert.equal(
     tool.manifest.packageManager,
     manifest.packageManager,
