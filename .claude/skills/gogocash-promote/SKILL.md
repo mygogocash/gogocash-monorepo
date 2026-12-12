@@ -37,7 +37,9 @@ Wait until **`CI / CI gate` is SUCCESS** on the **exact head SHA**: poll
 running. A run of that name from any other app does not count (any Depot job
 token can post one as app 219785), and `none` or `ERROR` is never a pass.
 SKIPPED siblings are fine. FAILURE/ERROR/CANCELLED/TIMED_OUT are not. Do not
-merge while the gate is QUEUED or IN_PROGRESS.
+merge while the gate is QUEUED or IN_PROGRESS. The gate is not the only thing a
+merge waits for: CodeRabbit on that head and `Release readiness · DevSecOps` are
+in `gogocash-ship-pr` section 4, "Wait only for the checks a merge needs".
 
 Run the stale-base check again right before `gh pr ready <n>` (chained with
 `&&`, as in ship-pr section 4), then merge, and `gh pr ready <n> --undo` if the
