@@ -6,8 +6,8 @@
  * - Refuses any URI, secret, key, or password passed on argv.
  * - Never prints or embeds database URLs, hostnames, credentials, keys, or
  *   webhook URLs/tokens in stdout, stderr, or JSON reports.
- * - Reuses TLS/channel-binding, CIDR, role, and target validators from
- *   ./postgres-roles.mjs and ./neon-tcp-probe.mjs.
+ * - Reuses the TLS/channel-binding, role-privilege, and target validators
+ *   from ./postgres-roles.mjs and ./neon-tcp-probe.mjs.
  */
 import { readdirSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -15,9 +15,10 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseTarget } from "./neon-tcp-probe.mjs";
 import {
-  ROLE_NAMES,
-  validateAllowListCidrs,
+  DEFAULT_RUNTIME_ROLES,
+  PG_IDENTIFIER_REGEX,
   verifyConnectionTlsAndChannelBinding,
+  verifyRolePrivileges,
 } from "./postgres-roles.mjs";
 
 const DEFAULT_REPO_ROOT = path.resolve(
@@ -37,6 +38,7 @@ const FORBIDDEN_ARG_PATTERNS = [
 ];
 
 const ISO_DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
+const MAX_ROLE_VIOLATIONS_SHOWN = 5;
 const HEX_32_RE = /^[0-9a-f]{64}$/i;
 const BASE64_32_RE = /^[A-Za-z0-9+/=]{43,44}$/;
 
@@ -117,6 +119,7 @@ function assertNoForbiddenArg(arg) {
  *   rotationOwner: string | undefined,
  *   rotationDate: string | undefined,
  *   maxRotationDays: number,
+ *   runtimeRoles: string[],
  *   json: boolean,
  * }}
  */
@@ -126,6 +129,7 @@ export function parseReadinessArgs(argv) {
   let rotationOwner;
   let rotationDate;
   let maxRotationDays = 90;
+  let runtimeRoles = [...DEFAULT_RUNTIME_ROLES];
   let json = false;
 
   for (let i = 0; i < argv.length; i += 1) {
@@ -182,6 +186,18 @@ export function parseReadinessArgs(argv) {
       assertNoForbiddenArg(next);
       maxRotationDays = Number(next);
       i += 1;
+    } else if (arg.startsWith("--runtime-roles=")) {
+      runtimeRoles = parseRuntimeRoles(arg.slice("--runtime-roles=".length));
+    } else if (arg === "--runtime-roles") {
+      const next = argv[i + 1];
+      if (typeof next !== "string") {
+        throw new Error(
+          "Missing value for --runtime-roles: expected comma-separated runtime role names",
+        );
+      }
+      assertNoForbiddenArg(next);
+      runtimeRoles = parseRuntimeRoles(next);
+      i += 1;
     } else {
       throw new Error(`Unknown CLI flag: ${arg.split("=")[0]}`);
     }
@@ -204,8 +220,38 @@ export function parseReadinessArgs(argv) {
     rotationOwner,
     rotationDate,
     maxRotationDays,
+    runtimeRoles,
     json,
   };
+}
+
+/**
+ * Parses the comma-separated logins that run the app (for example
+ * `gogocash_api_b,gogocash_worker` after a rotation to slot B).
+ *
+ * @param {string} raw
+ * @returns {string[]}
+ */
+function parseRuntimeRoles(raw) {
+  const roles = [
+    ...new Set(
+      raw
+        .split(",")
+        .map((role) => role.trim())
+        .filter((role) => role.length > 0),
+    ),
+  ];
+  if (roles.length === 0) {
+    throw new Error(
+      "Invalid --runtime-roles: expected at least one runtime role name",
+    );
+  }
+  if (!roles.every((role) => PG_IDENTIFIER_REGEX.test(role))) {
+    throw new Error(
+      "Invalid --runtime-roles: each runtime role name must match /^[a-z][a-z0-9_]{1,40}$/",
+    );
+  }
+  return roles;
 }
 
 /**
@@ -380,35 +426,6 @@ function checkKeyEnv(checkName, primaryName, aliasName, env) {
   };
 }
 
-function checkAllowedCidrs(env) {
-  const raw = env.POSTGRES_ALLOWED_CIDRS;
-  if (typeof raw !== "string" || raw.trim().length === 0) {
-    return {
-      name: "POSTGRES_ALLOWED_CIDRS",
-      status: "MISSING",
-      detail: "POSTGRES_ALLOWED_CIDRS is not set",
-    };
-  }
-  const cidrs = raw.split(",").map((item) => item.trim());
-  try {
-    const validated = validateAllowListCidrs(cidrs);
-    return {
-      name: "POSTGRES_ALLOWED_CIDRS",
-      status: "PASS",
-      detail: `${validated.cidrs.length} allow-listed CIDR(s) verified`,
-    };
-  } catch (error) {
-    return {
-      name: "POSTGRES_ALLOWED_CIDRS",
-      status: "FAIL",
-      detail: redactSensitiveText(
-        error instanceof Error ? error.message : "Invalid CIDR allow-list",
-        env,
-      ),
-    };
-  }
-}
-
 function checkAlertWebhookEnv(env) {
   const candidates = [
     "SLACK_ALERT_WEBHOOK_URL",
@@ -542,12 +559,25 @@ function defaultCreatePool(connectionString, repoRoot) {
   });
 }
 
+/**
+ * One line for the report: the count, then the first few violations.
+ *
+ * @param {string[]} violations
+ * @returns {string}
+ */
+function summarizeRoleViolations(violations) {
+  const shown = violations.slice(0, MAX_ROLE_VIOLATIONS_SHOWN).join("; ");
+  const hidden = violations.length - MAX_ROLE_VIOLATIONS_SHOWN;
+  return `${violations.length} role violation(s): ${shown}${hidden > 0 ? ` (+${hidden} more)` : ""}`;
+}
+
 async function runReadOnlyDbChecks({
   env,
   repoRoot,
   createPool,
   directCheck,
   poolCheck,
+  runtimeRoles,
 }) {
   let targetUrl;
   if (directCheck.status === "PASS" && env.POSTGRES_DIRECT_URL) {
@@ -639,71 +669,23 @@ async function runReadOnlyDbChecks({
               "TLS connection is not active in pg_stat_ssl or client stream",
           };
 
-    const checkedRoleNames = [
-      ROLE_NAMES.migrator,
-      ROLE_NAMES.apiRwGroup,
-      ROLE_NAMES.api,
-      ROLE_NAMES.apiA,
-      ROLE_NAMES.apiB,
-      ROLE_NAMES.worker,
-      ROLE_NAMES.readonly,
-      "gogocash_app",
-    ];
-    const rolesRes = await client.query(
-      `SELECT rolname, rolsuper, rolcreaterole, rolcreatedb, rolbypassrls
-         FROM pg_roles
-        WHERE rolname = ANY($1::text[])`,
-      [checkedRoleNames],
-    );
-    const byRole = new Map((rolesRes.rows ?? []).map((r) => [r.rolname, r]));
-    const missingRoles = [
-      ROLE_NAMES.migrator,
-      ROLE_NAMES.apiRwGroup,
-      ROLE_NAMES.readonly,
-    ].filter((name) => !byRole.has(name));
-    const hasRuntimeRole = [
-      ROLE_NAMES.api,
-      ROLE_NAMES.apiA,
-      ROLE_NAMES.apiB,
-      "gogocash_app",
-    ].some((name) => byRole.has(name));
-    if (!hasRuntimeRole) {
-      missingRoles.push(`${ROLE_NAMES.api}|gogocash_app`);
-    }
-
-    const elevatedRoles = [];
-    for (const role of byRole.values()) {
-      if (
-        role.rolsuper ||
-        role.rolcreaterole ||
-        role.rolcreatedb ||
-        role.rolbypassrls
-      ) {
-        elevatedRoles.push(role.rolname);
-      }
-    }
-
-    let rolesCheck;
-    if (missingRoles.length > 0 || elevatedRoles.length > 0) {
-      const reasons = [];
-      if (missingRoles.length > 0) {
-        reasons.push(`missing roles: ${missingRoles.join(", ")}`);
-      }
-      if (elevatedRoles.length > 0) {
-        reasons.push(`privileged roles forbidden: ${elevatedRoles.join(", ")}`);
-      }
-      rolesCheck = {
-        name: "DB_ROLES",
-        status: "FAIL",
-        detail: reasons.join("; "),
-      };
-    } else {
-      rolesCheck = {
-        name: "DB_ROLES",
-        status: "PASS",
-        detail: `${byRole.size} verified non-superuser role(s) present`,
-      };
-    }
+    // The same catalog checks the rotation runbook runs (step 8): every
+    // statement is a SELECT, so it stays inside the READ ONLY transaction.
+    const roleReport = await verifyRolePrivileges(client, {
+      schema: "public",
+      runtimeRoles,
+    });
+    const rolesCheck = roleReport.ok
+      ? {
+          name: "DB_ROLES",
+          status: "PASS",
+          detail: `role model verified on public for runtime roles ${runtimeRoles.join(", ")}`,
+        }
+      : {
+          name: "DB_ROLES",
+          status: "FAIL",
+          detail: summarizeRoleViolations(roleReport.violations),
+        };
 
     const expectedCount = countRepoMigrations(repoRoot);
     const migRes = await client.query(
@@ -766,6 +748,7 @@ async function runReadOnlyDbChecks({
  *   rotationOwner?: string,
  *   rotationDate?: string,
  *   maxRotationDays?: number,
+ *   runtimeRoles?: readonly string[],
  *   now?: Date,
  *   repoRoot?: string,
  *   createPool?: (connectionString: string) => any,
@@ -784,6 +767,7 @@ export async function runReadinessCheck(options = {}) {
   const maxRotationDays = options.maxRotationDays ?? 90;
   const now = options.now ?? new Date();
   const repoRoot = options.repoRoot ?? DEFAULT_REPO_ROOT;
+  const runtimeRoles = [...(options.runtimeRoles ?? DEFAULT_RUNTIME_ROLES)];
 
   const poolCheck = validatePostgresEndpointEnv(
     "POSTGRES_URL",
@@ -814,7 +798,6 @@ export async function runReadinessCheck(options = {}) {
       "CALLBACK_HOLD_ENCRYPTION_KEY",
       env,
     ),
-    checkAllowedCidrs(env),
     checkAlertWebhookEnv(env),
     checkRotationOwner(options.rotationOwner),
     checkRotationDate(options.rotationDate, maxRotationDays, now),
@@ -827,6 +810,7 @@ export async function runReadinessCheck(options = {}) {
       createPool: options.createPool,
       directCheck,
       poolCheck,
+      runtimeRoles,
     });
     checks.push(...dbChecks);
   }
@@ -863,6 +847,7 @@ async function main(argv) {
     rotationOwner: parsed.rotationOwner,
     rotationDate: parsed.rotationDate,
     maxRotationDays: parsed.maxRotationDays,
+    runtimeRoles: parsed.runtimeRoles,
   });
 
   if (parsed.json) {

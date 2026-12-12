@@ -174,6 +174,9 @@ describe('postgres-roles validators (unit)', () => {
     expect(joined).toContain('gogocash_worker');
     expect(joined).toContain('gogocash_readonly');
     expect(joined).toContain('ALTER DEFAULT PRIVILEGES FOR ROLE');
+    expect(joined).toContain(
+      'REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON app_schema.schema_migrations FROM gogocash_api_rw, gogocash_api, gogocash_api_a, gogocash_api_b, gogocash_worker;',
+    );
   });
 });
 
@@ -262,6 +265,131 @@ describePostgres('postgres-roles PG 19 integration', () => {
         violations: [],
       }),
     );
+  });
+
+  describe('verifyRolePrivileges on drifted catalogs', () => {
+    const productionRuntimeRoles = ['gogocash_api_a', 'gogocash_worker'];
+
+    // Each case changes the catalog inside a transaction that is rolled back,
+    // so the roles stay as provisioning left them for the later tests.
+    async function verifyAfter(
+      setup: string[],
+      options: { runtimeRoles?: string[] } = {},
+    ): Promise<{ ok: boolean; violations: string[] }> {
+      const client = await adminPool.connect();
+      try {
+        await client.query('BEGIN');
+        for (const statement of setup) await client.query(statement);
+        return await mod.verifyRolePrivileges(client, { schema, ...options });
+      } finally {
+        await client.query('ROLLBACK').catch(() => undefined);
+        client.release();
+      }
+    }
+
+    it('accepts the runtime roles production uses', async () => {
+      const report = await mod.verifyRolePrivileges(adminPool, {
+        schema,
+        runtimeRoles: productionRuntimeRoles,
+      });
+      expect(report).toEqual({ ok: true, violations: [] });
+    });
+
+    it('expects LOGIN or NOLOGIN per role', async () => {
+      const report = await verifyAfter(
+        [
+          'ALTER ROLE gogocash_worker NOLOGIN',
+          'ALTER ROLE gogocash_api_rw LOGIN',
+          'ALTER ROLE gogocash_readonly NOLOGIN',
+        ],
+        { runtimeRoles: productionRuntimeRoles },
+      );
+      expect(report.ok).toBe(false);
+      expect(report.violations).toEqual(
+        expect.arrayContaining([
+          'Role gogocash_worker must be LOGIN',
+          'Role gogocash_api_rw must be NOLOGIN',
+          'Role gogocash_readonly must be LOGIN',
+        ]),
+      );
+    });
+
+    it('reports a missing runtime role and one outside the app group without throwing', async () => {
+      const report = await verifyAfter(
+        ['REVOKE gogocash_api_rw FROM gogocash_worker'],
+        { runtimeRoles: [...productionRuntimeRoles, 'gogocash_api_c'] },
+      );
+      expect(report.ok).toBe(false);
+      expect(report.violations).toEqual(
+        expect.arrayContaining([
+          'Missing required role gogocash_api_c',
+          'Role gogocash_worker does not inherit gogocash_api_rw',
+        ]),
+      );
+    });
+
+    it('flags a table or sequence granted to only one login of the rotation pair', async () => {
+      const report = await verifyAfter([
+        `CREATE TABLE ${schema}.one_login_probe (id integer PRIMARY KEY)`,
+        `GRANT SELECT, INSERT, UPDATE, DELETE ON ${schema}.one_login_probe TO gogocash_api_a`,
+        `CREATE SEQUENCE ${schema}.one_login_probe_seq`,
+        `GRANT USAGE ON SEQUENCE ${schema}.one_login_probe_seq TO gogocash_api_b`,
+        // Granted to both logins: redundant but harmless, so not reported.
+        `CREATE TABLE ${schema}.both_logins_probe (id integer PRIMARY KEY)`,
+        `GRANT SELECT ON ${schema}.both_logins_probe TO gogocash_api_a, gogocash_api_b`,
+      ]);
+      expect(report.ok).toBe(false);
+      expect(
+        report.violations.filter((line) => line.includes('_probe')),
+      ).toEqual([
+        `Table ${schema}.one_login_probe grants DELETE, INSERT, SELECT, UPDATE to gogocash_api_a only: move the grant to gogocash_api_rw`,
+        `Sequence ${schema}.one_login_probe_seq grants USAGE to gogocash_api_b only: move the grant to gogocash_api_rw`,
+      ]);
+    });
+
+    it('keeps schema_migrations read-only for the app group and flags any write', async () => {
+      const privileges = await adminPool.query<{
+        can_select: boolean;
+        can_write: boolean;
+      }>(
+        `SELECT has_table_privilege('gogocash_api_rw', $1::text, 'SELECT') AS can_select,
+                has_table_privilege('gogocash_api_rw', $1::text, 'INSERT, UPDATE, DELETE, TRUNCATE') AS can_write`,
+        [`${schema}.schema_migrations`],
+      );
+      expect(privileges.rows[0]).toEqual({
+        can_select: true,
+        can_write: false,
+      });
+
+      const report = await verifyAfter(
+        [
+          `GRANT INSERT, UPDATE, DELETE ON ${schema}.schema_migrations TO gogocash_api_rw`,
+          `GRANT TRUNCATE ON ${schema}.schema_migrations TO gogocash_worker`,
+        ],
+        { runtimeRoles: productionRuntimeRoles },
+      );
+      expect(report.ok).toBe(false);
+      expect(report.violations).toEqual(
+        expect.arrayContaining([
+          `Role gogocash_api_rw can INSERT, UPDATE, DELETE on ${schema}.schema_migrations: only the migrator may write it`,
+          `Role gogocash_worker can INSERT, UPDATE, DELETE, TRUNCATE on ${schema}.schema_migrations: only the migrator may write it`,
+        ]),
+      );
+    });
+
+    it('treats REPLICATION and BYPASSRLS as elevated privileges', async () => {
+      const report = await verifyAfter([
+        'ALTER ROLE gogocash_readonly BYPASSRLS',
+        'ALTER ROLE gogocash_api_b REPLICATION',
+      ]);
+      expect(report.ok).toBe(false);
+      expect(report.violations).toEqual(
+        expect.arrayContaining([
+          'Role gogocash_readonly holds elevated cluster privilege',
+          'Role gogocash_api_b holds elevated cluster privilege',
+        ]),
+      );
+    });
   });
 
   it('allows gogocash_migrator DDL, restricts gogocash_api to DML, and restricts gogocash_readonly to SELECT', async () => {

@@ -296,6 +296,15 @@ $$;`,
     `GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA ${schema} TO ${migratorRole};`,
     `GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA ${schema} TO ${apiRwRole};`,
     `REVOKE TRUNCATE, REFERENCES, TRIGGER ON ALL TABLES IN SCHEMA ${schema} FROM ${[apiRwRole, ...loginRwRoles].join(", ")};`,
+    // The migration record belongs to the migrator alone. The grant on ALL
+    // TABLES above includes it, so the writes are taken back here.
+    `DO $$
+BEGIN
+  IF to_regclass('${schema}.schema_migrations') IS NOT NULL THEN
+    REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON ${schema}.schema_migrations FROM ${[apiRwRole, ...loginRwRoles].join(", ")};
+  END IF;
+END
+$$;`,
     `GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA ${schema} TO ${apiRwRole};`,
     `GRANT SELECT ON ALL TABLES IN SCHEMA ${schema} TO ${readonlyRole};`,
     `GRANT SELECT ON ALL SEQUENCES IN SCHEMA ${schema} TO ${readonlyRole};`,
@@ -541,15 +550,90 @@ $$;`);
 }
 
 /**
- * Verifies PostgreSQL catalog privileges for migrator, API runtime, and
- * read-only roles on `schema` (and optionally `tableName`).
+ * The logins that run the app in production: the API on rotation slot A and
+ * the worker (cutover runbook, step 13). After a rotation the API runs on the
+ * other slot, so callers pass the live one in `runtimeRoles`.
+ */
+export const DEFAULT_RUNTIME_ROLES = Object.freeze([
+  ROLE_NAMES.apiA,
+  ROLE_NAMES.worker,
+]);
+
+/** The two API logins that take turns at each rotation. */
+const ROTATION_PAIR = Object.freeze([ROLE_NAMES.apiA, ROLE_NAMES.apiB]);
+
+const RELATION_KIND_LABELS = Object.freeze({
+  r: "Table",
+  p: "Table",
+  v: "View",
+  m: "Materialized view",
+  S: "Sequence",
+  f: "Foreign table",
+});
+
+const TABLE_PRIVILEGES = Object.freeze([
+  "SELECT",
+  "INSERT",
+  "UPDATE",
+  "DELETE",
+  "TRUNCATE",
+]);
+
+/**
+ * Effective table privileges of `roles` on `schema.relname`, one row per role
+ * that exists. OIDs are used so a missing role or table yields no row instead
+ * of an error.
+ */
+async function queryTablePrivileges(poolOrClient, schema, relname, roles) {
+  const res = await poolOrClient.query(
+    `SELECT r.rolname,
+            has_table_privilege(r.oid, c.oid, 'SELECT') AS can_select,
+            has_table_privilege(r.oid, c.oid, 'INSERT') AS can_insert,
+            has_table_privilege(r.oid, c.oid, 'UPDATE') AS can_update,
+            has_table_privilege(r.oid, c.oid, 'DELETE') AS can_delete,
+            has_table_privilege(r.oid, c.oid, 'TRUNCATE') AS can_truncate
+       FROM pg_class AS c
+       JOIN pg_namespace AS n ON n.oid = c.relnamespace
+      CROSS JOIN pg_roles AS r
+      WHERE n.nspname = $1
+        AND c.relname = $2
+        AND r.rolname = ANY($3::text[])`,
+    [schema, relname, roles],
+  );
+  return new Map(
+    res.rows.map((row) => [
+      row.rolname,
+      TABLE_PRIVILEGES.filter(
+        (privilege) => row[`can_${privilege.toLowerCase()}`] === true,
+      ),
+    ]),
+  );
+}
+
+/**
+ * Verifies the least-privilege role model on `schema` (and optionally on
+ * `tableName`) from the catalog. Every statement is a plain SELECT, so it also
+ * runs inside a READ ONLY transaction. A missing role is reported, not thrown.
+ *
+ * - The migrator, the app group, the read-only role and every runtime role
+ *   exist. The group is NOLOGIN; the others are LOGIN. The other slots of the
+ *   matrix may be retired (NOLOGIN or dropped) between rotations.
+ * - No role of the model holds SUPERUSER, CREATEROLE, CREATEDB, REPLICATION
+ *   or BYPASSRLS.
+ * - Each runtime role inherits the app group and has USAGE, not CREATE, on
+ *   the schema. The migrator has both; the read-only role has USAGE only.
+ * - No table, view or sequence gives a privilege to exactly one login of the
+ *   rotation pair: once the API rotates to the other login it would fail
+ *   with 42501. Grants go to the app group.
+ * - Neither the app group nor a runtime role can write `schema_migrations`.
  *
  * @param {any} poolOrClient
  * @param {{
  *   schema?: string,
  *   migratorRole?: string,
- *   apiRole?: string,
+ *   groupRole?: string,
  *   readonlyRole?: string,
+ *   runtimeRoles?: readonly string[],
  *   tableName?: string,
  * }} [options]
  * @returns {Promise<{ ok: boolean, violations: string[] }>}
@@ -560,110 +644,219 @@ export async function verifyRolePrivileges(poolOrClient, options = {}) {
     options.migratorRole ?? ROLE_NAMES.migrator,
     "migratorRole",
   );
-  const apiRole = assertSafePgIdentifier(
-    options.apiRole ?? ROLE_NAMES.api,
-    "apiRole",
+  const groupRole = assertSafePgIdentifier(
+    options.groupRole ?? ROLE_NAMES.apiRwGroup,
+    "groupRole",
   );
   const readonlyRole = assertSafePgIdentifier(
     options.readonlyRole ?? ROLE_NAMES.readonly,
     "readonlyRole",
   );
+  const runtimeRoles = [
+    ...new Set(
+      (options.runtimeRoles ?? DEFAULT_RUNTIME_ROLES).map((role) =>
+        assertSafePgIdentifier(role, "runtimeRole"),
+      ),
+    ),
+  ];
+  if (runtimeRoles.length === 0) {
+    throw new Error("At least one runtime role is required");
+  }
   const tableName = options.tableName
     ? assertSafePgIdentifier(options.tableName, "tableName")
     : undefined;
 
   const violations = [];
-  const roleFlagsRes = await poolOrClient.query(
-    `SELECT rolname, rolsuper, rolcreaterole, rolcreatedb, rolcanlogin
+
+  const expectedLogin = new Map([
+    [migratorRole, true],
+    [groupRole, false],
+    [readonlyRole, true],
+    ...runtimeRoles.map((role) => [role, true]),
+  ]);
+  const modelRoles = [
+    ...new Set([
+      ...expectedLogin.keys(),
+      ...ROLE_MATRIX.map((entry) => entry.role),
+    ]),
+  ];
+  const flagsRes = await poolOrClient.query(
+    `SELECT rolname, rolsuper, rolcreaterole, rolcreatedb, rolreplication,
+            rolbypassrls, rolcanlogin
        FROM pg_roles
       WHERE rolname = ANY($1::text[])`,
-    [[migratorRole, ROLE_NAMES.apiRwGroup, apiRole, readonlyRole]],
+    [modelRoles],
   );
-
-  const byRole = new Map(roleFlagsRes.rows.map((r) => [r.rolname, r]));
-  for (const required of [
-    migratorRole,
-    ROLE_NAMES.apiRwGroup,
-    apiRole,
-    readonlyRole,
-  ]) {
-    const row = byRole.get(required);
+  const flags = new Map(flagsRes.rows.map((row) => [row.rolname, row]));
+  for (const [role, login] of expectedLogin) {
+    const row = flags.get(role);
     if (!row) {
-      violations.push(`Missing required role ${required}`);
-      continue;
+      violations.push(`Missing required role ${role}`);
+    } else if (row.rolcanlogin !== login) {
+      violations.push(`Role ${role} must be ${login ? "LOGIN" : "NOLOGIN"}`);
     }
-    if (row.rolsuper || row.rolcreaterole || row.rolcreatedb) {
-      violations.push(`Role ${required} holds elevated cluster privilege`);
+  }
+  for (const role of modelRoles) {
+    const row = flags.get(role);
+    if (
+      row &&
+      (row.rolsuper ||
+        row.rolcreaterole ||
+        row.rolcreatedb ||
+        row.rolreplication ||
+        row.rolbypassrls)
+    ) {
+      violations.push(`Role ${role} holds elevated cluster privilege`);
     }
   }
 
-  const schemaPrivRes = await poolOrClient.query(
-    `SELECT
-       has_schema_privilege($1, $4, 'USAGE') AS migrator_usage,
-       has_schema_privilege($1, $4, 'CREATE') AS migrator_create,
-       has_schema_privilege($2, $4, 'USAGE') AS api_usage,
-       has_schema_privilege($2, $4, 'CREATE') AS api_create,
-       has_schema_privilege($3, $4, 'USAGE') AS ro_usage,
-       has_schema_privilege($3, $4, 'CREATE') AS ro_create`,
-    [migratorRole, apiRole, readonlyRole, schema],
+  const accessRes = await poolOrClient.query(
+    `SELECT r.rolname,
+            has_schema_privilege(r.oid, n.oid, 'USAGE') AS schema_usage,
+            has_schema_privilege(r.oid, n.oid, 'CREATE') AS schema_create,
+            CASE WHEN g.oid IS NULL THEN false
+                 ELSE pg_has_role(r.oid, g.oid, 'USAGE') END AS inherits_group
+       FROM pg_roles AS r
+       JOIN pg_namespace AS n ON n.nspname = $2
+       LEFT JOIN pg_roles AS g ON g.rolname = $3
+      WHERE r.rolname = ANY($1::text[])`,
+    [[migratorRole, readonlyRole, ...runtimeRoles], schema, groupRole],
   );
-  const sp = schemaPrivRes.rows[0];
-  if (!sp.migrator_usage || !sp.migrator_create) {
+  const access = new Map(accessRes.rows.map((row) => [row.rolname, row]));
+  // A role that exists but has no row here means the schema is missing.
+  const accessOf = (role) =>
+    flags.has(role) ? (access.get(role) ?? {}) : undefined;
+
+  const migratorAccess = accessOf(migratorRole);
+  if (
+    migratorAccess &&
+    (!migratorAccess.schema_usage || !migratorAccess.schema_create)
+  ) {
     violations.push(
       `Migrator role ${migratorRole} lacks USAGE/CREATE on ${schema}`,
     );
   }
-  if (!sp.api_usage) {
-    violations.push(`API role ${apiRole} lacks USAGE on ${schema}`);
+  const schemaUsers = [
+    ["Readonly role", readonlyRole],
+    ...runtimeRoles.map((role) => ["Runtime role", role]),
+  ];
+  for (const [label, role] of schemaUsers) {
+    const roleAccess = accessOf(role);
+    if (!roleAccess) continue;
+    if (!roleAccess.schema_usage) {
+      violations.push(`${label} ${role} lacks USAGE on ${schema}`);
+    }
+    if (roleAccess.schema_create) {
+      violations.push(`${label} ${role} unexpectedly has CREATE on ${schema}`);
+    }
   }
-  if (sp.api_create) {
-    violations.push(`API role ${apiRole} unexpectedly has CREATE on ${schema}`);
+  for (const role of runtimeRoles) {
+    const roleAccess = accessOf(role);
+    if (roleAccess && !roleAccess.inherits_group) {
+      violations.push(`Role ${role} does not inherit ${groupRole}`);
+    }
   }
-  if (!sp.ro_usage) {
-    violations.push(`Readonly role ${readonlyRole} lacks USAGE on ${schema}`);
-  }
-  if (sp.ro_create) {
+
+  // A relation with no ACL yet still gives its owner every privilege, so the
+  // owner's default ACL is read too: a rotation login must own nothing.
+  const pairRes = await poolOrClient.query(
+    `WITH pair_acl AS (
+       SELECT c.relname, c.relkind, acl.privilege_type, grantee.rolname AS grantee
+         FROM pg_class AS c
+         JOIN pg_namespace AS n ON n.oid = c.relnamespace
+        CROSS JOIN LATERAL aclexplode(
+                coalesce(
+                  c.relacl,
+                  acldefault(
+                    CASE WHEN c.relkind = 'S' THEN 's'::"char" ELSE 'r'::"char" END,
+                    c.relowner
+                  )
+                )
+              ) AS acl
+         JOIN pg_roles AS grantee ON grantee.oid = acl.grantee
+        WHERE n.nspname = $1
+          AND c.relkind IN ('r', 'p', 'v', 'm', 'S', 'f')
+          AND grantee.rolname = ANY($2::text[])
+     ),
+     one_login AS (
+       SELECT relname, relkind, privilege_type, min(grantee) AS grantee
+         FROM pair_acl
+        GROUP BY relname, relkind, privilege_type
+       HAVING count(DISTINCT grantee) = 1
+     )
+     SELECT relname, relkind, grantee,
+            string_agg(privilege_type, ', ' ORDER BY privilege_type) AS privileges
+       FROM one_login
+      GROUP BY relname, relkind, grantee
+      ORDER BY relname, grantee`,
+    [schema, [...ROTATION_PAIR]],
+  );
+  for (const row of pairRes.rows) {
+    const label = RELATION_KIND_LABELS[row.relkind] ?? "Relation";
     violations.push(
-      `Readonly role ${readonlyRole} unexpectedly has CREATE on ${schema}`,
+      `${label} ${schema}.${row.relname} grants ${row.privileges} to ${row.grantee} only: move the grant to ${groupRole}`,
     );
+  }
+
+  const recordPrivileges = await queryTablePrivileges(
+    poolOrClient,
+    schema,
+    "schema_migrations",
+    [groupRole, ...runtimeRoles],
+  );
+  for (const role of [groupRole, ...runtimeRoles]) {
+    const writes = (recordPrivileges.get(role) ?? []).filter(
+      (privilege) => privilege !== "SELECT",
+    );
+    if (writes.length > 0) {
+      violations.push(
+        `Role ${role} can ${writes.join(", ")} on ${schema}.schema_migrations: only the migrator may write it`,
+      );
+    }
   }
 
   if (tableName) {
     const qualifiedTable = `${schema}.${tableName}`;
-    const tablePrivRes = await poolOrClient.query(
-      `SELECT
-         has_table_privilege($1, $3, 'SELECT') AS api_select,
-         has_table_privilege($1, $3, 'INSERT') AS api_insert,
-         has_table_privilege($1, $3, 'UPDATE') AS api_update,
-         has_table_privilege($1, $3, 'DELETE') AS api_delete,
-         has_table_privilege($1, $3, 'TRUNCATE') AS api_truncate,
-         has_table_privilege($2, $3, 'SELECT') AS ro_select,
-         has_table_privilege($2, $3, 'INSERT') AS ro_insert,
-         has_table_privilege($2, $3, 'UPDATE') AS ro_update,
-         has_table_privilege($2, $3, 'DELETE') AS ro_delete,
-         has_table_privilege($2, $3, 'TRUNCATE') AS ro_truncate`,
-      [apiRole, readonlyRole, qualifiedTable],
+    const tablePrivileges = await queryTablePrivileges(
+      poolOrClient,
+      schema,
+      tableName,
+      [readonlyRole, ...runtimeRoles],
     );
-    const tp = tablePrivRes.rows[0];
-    if (!tp.api_select || !tp.api_insert || !tp.api_update || !tp.api_delete) {
-      violations.push(
-        `API role ${apiRole} lacks full DML on ${qualifiedTable}`,
-      );
-    }
-    if (tp.api_truncate) {
-      violations.push(
-        `API role ${apiRole} unexpectedly has TRUNCATE on ${qualifiedTable}`,
-      );
-    }
-    if (!tp.ro_select) {
-      violations.push(
-        `Readonly role ${readonlyRole} lacks SELECT on ${qualifiedTable}`,
-      );
-    }
-    if (tp.ro_insert || tp.ro_update || tp.ro_delete || tp.ro_truncate) {
-      violations.push(
-        `Readonly role ${readonlyRole} unexpectedly has write privilege on ${qualifiedTable}`,
-      );
+    if (tablePrivileges.size === 0) {
+      violations.push(`Table ${qualifiedTable} does not exist`);
+    } else {
+      for (const role of runtimeRoles) {
+        const held = tablePrivileges.get(role);
+        if (!held) continue;
+        if (
+          !["SELECT", "INSERT", "UPDATE", "DELETE"].every((privilege) =>
+            held.includes(privilege),
+          )
+        ) {
+          violations.push(
+            `Runtime role ${role} lacks full DML on ${qualifiedTable}`,
+          );
+        }
+        if (held.includes("TRUNCATE")) {
+          violations.push(
+            `Runtime role ${role} unexpectedly has TRUNCATE on ${qualifiedTable}`,
+          );
+        }
+      }
+      const readonlyHeld = tablePrivileges.get(readonlyRole);
+      if (readonlyHeld) {
+        if (!readonlyHeld.includes("SELECT")) {
+          violations.push(
+            `Readonly role ${readonlyRole} lacks SELECT on ${qualifiedTable}`,
+          );
+        }
+        if (readonlyHeld.some((privilege) => privilege !== "SELECT")) {
+          violations.push(
+            `Readonly role ${readonlyRole} unexpectedly has write privilege on ${qualifiedTable}`,
+          );
+        }
+      }
     }
   }
 

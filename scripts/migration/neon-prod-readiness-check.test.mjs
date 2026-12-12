@@ -38,7 +38,6 @@ function makeValidEnv(mode = "pre-cutover", canary = makeCanarySecrets()) {
     POSTGRES_DIRECT_URL: directUrl,
     POSTGRES_BACKUP_KEY: canary.backupKeyHex,
     HOLD_ENCRYPTION_KEY: canary.holdKeyBase64,
-    POSTGRES_ALLOWED_CIDRS: "203.0.113.10/32,198.51.100.0/24",
     SLACK_ALERT_WEBHOOK_URL: `https://hooks.slack.com/services/${canary.slackTokenPath}`,
     BETTERSTACK_HEARTBEAT_URL: `https://uptime.betterstack.com/api/v1/heartbeat/${canary.heartbeatToken}`,
   };
@@ -48,63 +47,89 @@ function makeValidEnv(mode = "pre-cutover", canary = makeCanarySecrets()) {
   return { env, canary };
 }
 
-function makeHealthyMockPool(expectedMigrationCount) {
+const DEFAULT_RUNTIME = ["gogocash_api_a", "gogocash_worker"];
+
+/**
+ * Answers the catalog queries of verifyRolePrivileges for the intended role
+ * model, with optional drift. Rows are built from the query parameters, so the
+ * verifier gets back the roles it asked about, as the real catalog would.
+ */
+function answerRoleCatalog(sql, params, drift) {
+  const missing = new Set(drift.missingRoles ?? []);
+  const present = (roles) => roles.filter((role) => !missing.has(role));
+  if (sql.includes("aclexplode")) {
+    return { rows: drift.oneLoginGrants ?? [] };
+  }
+  if (sql.includes("has_table_privilege")) {
+    const writers = new Set(drift.migrationWriters ?? []);
+    return {
+      rows: present(params[2]).map((rolname) => ({
+        rolname,
+        can_select: true,
+        can_insert: writers.has(rolname),
+        can_update: writers.has(rolname),
+        can_delete: writers.has(rolname),
+        can_truncate: false,
+      })),
+    };
+  }
+  if (sql.includes("has_schema_privilege")) {
+    return {
+      rows: present(params[0]).map((rolname) => ({
+        rolname,
+        schema_usage: true,
+        schema_create: rolname === "gogocash_migrator",
+        inherits_group: true,
+      })),
+    };
+  }
+  if (sql.includes("rolcanlogin")) {
+    const superusers = new Set(drift.superusers ?? []);
+    const loginOverrides = drift.loginOverrides ?? {};
+    return {
+      rows: present(params[0]).map((rolname) => ({
+        rolname,
+        rolsuper: superusers.has(rolname),
+        rolcreaterole: false,
+        rolcreatedb: false,
+        rolreplication: false,
+        rolbypassrls: false,
+        rolcanlogin: loginOverrides[rolname] ?? rolname !== "gogocash_api_rw",
+      })),
+    };
+  }
+  return undefined;
+}
+
+function makeMockPool({
+  appliedCount,
+  versionNum = 190000,
+  ssl = true,
+  stream,
+  drift = {},
+}) {
   const queries = [];
+  const calls = [];
   const client = {
-    async query(sql) {
+    ...(stream ? { connection: { stream } } : {}),
+    async query(sql, params = []) {
       queries.push(sql);
+      calls.push({ sql, params });
       if (sql.includes("BEGIN") || sql.includes("ROLLBACK")) {
         return { rows: [] };
       }
       if (sql.includes("server_version_num")) {
-        return { rows: [{ version_num: 190000 }] };
+        return { rows: [{ version_num: versionNum }] };
       }
       if (sql.includes("pg_stat_ssl")) {
-        return { rows: [{ ssl: true }] };
+        return { rows: [{ ssl }] };
       }
-      if (sql.includes("pg_roles")) {
-        return {
-          rows: [
-            {
-              rolname: "gogocash_migrator",
-              rolsuper: false,
-              rolcreaterole: false,
-              rolcreatedb: false,
-              rolbypassrls: false,
-            },
-            {
-              rolname: "gogocash_api_rw",
-              rolsuper: false,
-              rolcreaterole: false,
-              rolcreatedb: false,
-              rolbypassrls: false,
-            },
-            {
-              rolname: "gogocash_api",
-              rolsuper: false,
-              rolcreaterole: false,
-              rolcreatedb: false,
-              rolbypassrls: false,
-            },
-            {
-              rolname: "gogocash_app",
-              rolsuper: false,
-              rolcreaterole: false,
-              rolcreatedb: false,
-              rolbypassrls: false,
-            },
-            {
-              rolname: "gogocash_readonly",
-              rolsuper: false,
-              rolcreaterole: false,
-              rolcreatedb: false,
-              rolbypassrls: false,
-            },
-          ],
-        };
+      const catalog = answerRoleCatalog(sql, params, drift);
+      if (catalog) {
+        return catalog;
       }
-      if (sql.includes("schema_migrations")) {
-        return { rows: [{ applied_count: expectedMigrationCount }] };
+      if (sql.includes("applied_count")) {
+        return { rows: [{ applied_count: appliedCount }] };
       }
       throw new Error(`Unexpected query: ${sql}`);
     },
@@ -112,6 +137,7 @@ function makeHealthyMockPool(expectedMigrationCount) {
   };
   return {
     queries,
+    calls,
     ended: false,
     async connect() {
       return client;
@@ -130,6 +156,7 @@ test("parses CLI flags and refuses secrets or URIs passed on argv", async () => 
   assert.equal(defaults.checkDb, false);
   assert.equal(defaults.maxRotationDays, 90);
   assert.equal(defaults.json, false);
+  assert.deepEqual(defaults.runtimeRoles, DEFAULT_RUNTIME);
 
   const parsed = mod.parseReadinessArgs([
     "--mode=cutover",
@@ -137,6 +164,7 @@ test("parses CLI flags and refuses secrets or URIs passed on argv", async () => 
     "--rotation-owner=krit",
     "--rotation-date=2026-12-01",
     "--max-rotation-days=30",
+    "--runtime-roles=gogocash_api_b, gogocash_worker,gogocash_api_b",
     "--json",
   ]);
   assert.deepEqual(parsed, {
@@ -145,8 +173,22 @@ test("parses CLI flags and refuses secrets or URIs passed on argv", async () => 
     rotationOwner: "krit",
     rotationDate: "2026-12-01",
     maxRotationDays: 30,
+    runtimeRoles: ["gogocash_api_b", "gogocash_worker"],
     json: true,
   });
+  assert.deepEqual(
+    mod.parseReadinessArgs(["--runtime-roles", "gogocash_api_b"]).runtimeRoles,
+    ["gogocash_api_b"],
+  );
+  for (const args of [
+    ["--runtime-roles="],
+    ["--runtime-roles", ","],
+    ["--runtime-roles=Gogocash_Api"],
+    ["--runtime-roles=gogocash_api_a;drop"],
+    ["--runtime-roles"],
+  ]) {
+    assert.throws(() => mod.parseReadinessArgs(args), /runtime role/i);
+  }
 
   const secretArgs = [
     ["postgres://user:secret_pass_xyz@ep-host:5432/db?sslmode=verify-full"],
@@ -191,6 +233,11 @@ test("passes offline pre-cutover and cutover checks with zero DB connections and
   });
   assert.equal(preResult.ok, true);
   assert.equal(poolFactoryCalled, false);
+  // Neon's Launch plan has no IP allow list, so readiness no longer asks for one.
+  assert.equal(
+    preResult.checks.some((check) => check.name === "POSTGRES_ALLOWED_CIDRS"),
+    false,
+  );
   assert.equal(
     preResult.checks.every((check) => check.status === "PASS"),
     true,
@@ -205,7 +252,6 @@ test("passes offline pre-cutover and cutover checks with zero DB connections and
     POSTGRES_PRODUCTION_ENABLED: "1",
     PG_BACKUP_ENCRYPTION_KEY: canary.backupKeyHex,
     CALLBACK_HOLD_ENCRYPTION_KEY: canary.holdKeyBase64,
-    POSTGRES_ALLOWED_CIDRS: "203.0.113.10/32",
     OPS_HEARTBEAT_PING_URL: `https://uptime.betterstack.com/api/v1/heartbeat/${canary.heartbeatToken}`,
   };
   const cutoverResult = await mod.runReadinessCheck({
@@ -244,7 +290,7 @@ test("reports MISSING and FAIL cleanly for every env and rotation check", async 
   );
   assert.equal(byNameMissing.get("BACKUP_ENCRYPTION_KEY")?.status, "MISSING");
   assert.equal(byNameMissing.get("HOLD_ENCRYPTION_KEY")?.status, "MISSING");
-  assert.equal(byNameMissing.get("POSTGRES_ALLOWED_CIDRS")?.status, "MISSING");
+  assert.equal(byNameMissing.has("POSTGRES_ALLOWED_CIDRS"), false);
   assert.equal(byNameMissing.get("ALERT_WEBHOOK")?.status, "MISSING");
   assert.equal(byNameMissing.get("ROTATION_OWNER")?.status, "MISSING");
   assert.equal(byNameMissing.get("ROTATION_DATE")?.status, "MISSING");
@@ -262,7 +308,6 @@ test("reports MISSING and FAIL cleanly for every env and rotation check", async 
       POSTGRES_PRODUCTION_ENABLED: "1",
       POSTGRES_BACKUP_KEY: "0".repeat(64),
       HOLD_ENCRYPTION_KEY: "not-a-valid-32-byte-key",
-      POSTGRES_ALLOWED_CIDRS: "0.0.0.0/0,203.0.113.10/32",
       SLACK_ALERT_WEBHOOK_URL: "http://insecure.example/webhook",
     },
     mode: "pre-cutover",
@@ -279,20 +324,19 @@ test("reports MISSING and FAIL cleanly for every env and rotation check", async 
   assert.equal(byNameBad.get("POSTGRES_PRODUCTION_ENABLED")?.status, "FAIL");
   assert.equal(byNameBad.get("BACKUP_ENCRYPTION_KEY")?.status, "FAIL");
   assert.equal(byNameBad.get("HOLD_ENCRYPTION_KEY")?.status, "FAIL");
-  assert.equal(byNameBad.get("POSTGRES_ALLOWED_CIDRS")?.status, "FAIL");
+  assert.equal(byNameBad.has("POSTGRES_ALLOWED_CIDRS"), false);
   assert.equal(byNameBad.get("ALERT_WEBHOOK")?.status, "FAIL");
   assert.equal(byNameBad.get("ROTATION_OWNER")?.status, "MISSING");
   assert.equal(byNameBad.get("ROTATION_DATE")?.status, "FAIL");
 });
 
-test("verifies --check-db read-only Postgres 19 version, SSL, non-superuser roles, and migration count parity", async () => {
+test("verifies --check-db read-only Postgres 19 version, SSL, the role model, and migration count parity", async () => {
   const mod = await import("./neon-prod-readiness-check.mjs");
   const expectedCount = mod.countRepoMigrations(REPO_ROOT);
   assert.ok(expectedCount >= 61);
 
   const { env } = makeValidEnv("pre-cutover");
-  const healthyPool = makeHealthyMockPool(expectedCount);
-  const okResult = await mod.runReadinessCheck({
+  const baseOptions = {
     env,
     mode: "pre-cutover",
     checkDb: true,
@@ -301,6 +345,10 @@ test("verifies --check-db read-only Postgres 19 version, SSL, non-superuser role
     maxRotationDays: 90,
     now: new Date("2026-12-08T00:00:00Z"),
     repoRoot: REPO_ROOT,
+  };
+  const healthyPool = makeMockPool({ appliedCount: expectedCount });
+  const okResult = await mod.runReadinessCheck({
+    ...baseOptions,
     createPool: () => healthyPool,
   });
   assert.equal(okResult.ok, true);
@@ -312,62 +360,84 @@ test("verifies --check-db read-only Postgres 19 version, SSL, non-superuser role
   assert.equal(checkMap.get("DB_VERSION")?.status, "PASS");
   assert.equal(checkMap.get("DB_SSL")?.status, "PASS");
   assert.equal(checkMap.get("DB_ROLES")?.status, "PASS");
+  assert.equal(
+    checkMap.get("DB_ROLES")?.detail,
+    "role model verified on public for runtime roles gogocash_api_a, gogocash_worker",
+  );
   assert.equal(checkMap.get("DB_MIGRATIONS")?.status, "PASS");
 
-  // Unhealthy DB: PG 17, SSL off, superuser gogocash_app, migration drift
-  const unhealthyPool = {
-    async connect() {
-      return {
-        async query(sql) {
-          if (sql.includes("BEGIN") || sql.includes("ROLLBACK")) {
-            return { rows: [] };
-          }
-          if (sql.includes("server_version_num")) {
-            return { rows: [{ version_num: 170004 }] };
-          }
-          if (sql.includes("pg_stat_ssl")) {
-            return { rows: [{ ssl: false }] };
-          }
-          if (sql.includes("pg_roles")) {
-            return {
-              rows: [
-                {
-                  rolname: "gogocash_migrator",
-                  rolsuper: false,
-                  rolcreaterole: false,
-                  rolcreatedb: false,
-                  rolbypassrls: false,
-                },
-                {
-                  rolname: "gogocash_app",
-                  rolsuper: true,
-                  rolcreaterole: false,
-                  rolcreatedb: false,
-                  rolbypassrls: false,
-                },
-              ],
-            };
-          }
-          if (sql.includes("schema_migrations")) {
-            return { rows: [{ applied_count: expectedCount - 2 }] };
-          }
-          return { rows: [] };
-        },
-        release() {},
-      };
-    },
-    async end() {},
-  };
+  // The roles step is verifyRolePrivileges: it reads login flags, schema
+  // access, the rotation-pair ACLs and the schema_migrations privileges.
+  const roleCalls = healthyPool.calls.filter(({ sql }) =>
+    [
+      "rolcanlogin",
+      "has_schema_privilege",
+      "aclexplode",
+      "has_table_privilege",
+    ].some((marker) => sql.includes(marker)),
+  );
+  assert.equal(roleCalls.length, 4);
+  const flagsCall = roleCalls.find(({ sql }) => sql.includes("rolcanlogin"));
+  for (const role of DEFAULT_RUNTIME) {
+    assert.equal(flagsCall.params[0].includes(role), true, role);
+  }
+  assert.deepEqual(
+    roleCalls.find(({ sql }) => sql.includes("has_table_privilege")).params,
+    ["public", "schema_migrations", ["gogocash_api_rw", ...DEFAULT_RUNTIME]],
+  );
 
+  // After a rotation the API runs on slot B: --runtime-roles names it.
+  const rotatedPool = makeMockPool({
+    appliedCount: expectedCount,
+    drift: { missingRoles: ["gogocash_api_a"] },
+  });
+  const rotatedResult = await mod.runReadinessCheck({
+    ...baseOptions,
+    runtimeRoles: ["gogocash_api_b", "gogocash_worker"],
+    createPool: () => rotatedPool,
+  });
+  assert.equal(rotatedResult.ok, true);
+  assert.equal(
+    rotatedResult.checks.find((c) => c.name === "DB_ROLES")?.detail,
+    "role model verified on public for runtime roles gogocash_api_b, gogocash_worker",
+  );
+  // Without the flag the same catalog fails: the default slot A is gone.
+  const defaultOnRotated = await mod.runReadinessCheck({
+    ...baseOptions,
+    createPool: () =>
+      makeMockPool({
+        appliedCount: expectedCount,
+        drift: { missingRoles: ["gogocash_api_a"] },
+      }),
+  });
+  assert.equal(
+    defaultOnRotated.checks.find((c) => c.name === "DB_ROLES")?.detail,
+    "1 role violation(s): Missing required role gogocash_api_a",
+  );
+
+  // Unhealthy DB: PG 17, SSL off, migration drift, and six role violations
+  // of which the detail shows the first five.
+  const unhealthyPool = makeMockPool({
+    appliedCount: expectedCount - 2,
+    versionNum: 170004,
+    ssl: false,
+    drift: {
+      loginOverrides: { gogocash_api_rw: true },
+      missingRoles: ["gogocash_worker"],
+      superusers: ["gogocash_api_a"],
+      oneLoginGrants: [
+        {
+          relname: "admin_access_requests",
+          relkind: "r",
+          grantee: "gogocash_api_a",
+          privileges: "DELETE, INSERT, SELECT, UPDATE",
+        },
+      ],
+      migrationWriters: ["gogocash_api_rw", "gogocash_api_a"],
+    },
+  });
   const badDbResult = await mod.runReadinessCheck({
-    env,
-    mode: "pre-cutover",
-    checkDb: true,
-    rotationOwner: "krit",
-    rotationDate: "2026-12-01",
-    maxRotationDays: 90,
-    now: new Date("2026-12-08T00:00:00Z"),
-    repoRoot: REPO_ROOT,
+    ...baseOptions,
     createPool: () => unhealthyPool,
   });
   assert.equal(badDbResult.ok, false);
@@ -375,83 +445,33 @@ test("verifies --check-db read-only Postgres 19 version, SSL, non-superuser role
   assert.equal(badMap.get("DB_VERSION")?.status, "FAIL");
   assert.equal(badMap.get("DB_SSL")?.status, "FAIL");
   assert.equal(badMap.get("DB_ROLES")?.status, "FAIL");
+  assert.equal(
+    badMap.get("DB_ROLES")?.detail,
+    [
+      "6 role violation(s): Role gogocash_api_rw must be NOLOGIN",
+      "Missing required role gogocash_worker",
+      "Role gogocash_api_a holds elevated cluster privilege",
+      "Table public.admin_access_requests grants DELETE, INSERT, SELECT, UPDATE to gogocash_api_a only: move the grant to gogocash_api_rw",
+      "Role gogocash_api_rw can INSERT, UPDATE, DELETE on public.schema_migrations: only the migrator may write it (+1 more)",
+    ].join("; "),
+  );
   assert.equal(badMap.get("DB_MIGRATIONS")?.status, "FAIL");
+  assert.equal(unhealthyPool.queries.at(-1), "ROLLBACK");
 
   // Proxy-terminated TLS (e.g. Neon Cloud): pg_stat_ssl.ssl=false, client TLS stream authorized=true -> PASS
-  const makeProxyTlsPool = (authorized) => ({
-    async connect() {
-      return {
-        connection: {
-          stream: {
-            encrypted: true,
-            authorized,
-            getProtocol: () => "TLSv1.3",
-          },
-        },
-        async query(sql) {
-          if (sql.includes("BEGIN") || sql.includes("ROLLBACK")) {
-            return { rows: [] };
-          }
-          if (sql.includes("server_version_num")) {
-            return { rows: [{ version_num: 190000 }] };
-          }
-          if (sql.includes("pg_stat_ssl")) {
-            return { rows: [{ ssl: false }] };
-          }
-          if (sql.includes("pg_roles")) {
-            return {
-              rows: [
-                {
-                  rolname: "gogocash_migrator",
-                  rolsuper: false,
-                  rolcreaterole: false,
-                  rolcreatedb: false,
-                  rolbypassrls: false,
-                },
-                {
-                  rolname: "gogocash_api_rw",
-                  rolsuper: false,
-                  rolcreaterole: false,
-                  rolcreatedb: false,
-                  rolbypassrls: false,
-                },
-                {
-                  rolname: "gogocash_api",
-                  rolsuper: false,
-                  rolcreaterole: false,
-                  rolcreatedb: false,
-                  rolbypassrls: false,
-                },
-                {
-                  rolname: "gogocash_readonly",
-                  rolsuper: false,
-                  rolcreaterole: false,
-                  rolcreatedb: false,
-                  rolbypassrls: false,
-                },
-              ],
-            };
-          }
-          if (sql.includes("schema_migrations")) {
-            return { rows: [{ applied_count: expectedCount }] };
-          }
-          return { rows: [] };
-        },
-        release() {},
-      };
-    },
-    async end() {},
-  });
+  const makeProxyTlsPool = (authorized) =>
+    makeMockPool({
+      appliedCount: expectedCount,
+      ssl: false,
+      stream: {
+        encrypted: true,
+        authorized,
+        getProtocol: () => "TLSv1.3",
+      },
+    });
 
   const proxyOk = await mod.runReadinessCheck({
-    env,
-    mode: "pre-cutover",
-    checkDb: true,
-    rotationOwner: "krit",
-    rotationDate: "2026-12-01",
-    maxRotationDays: 90,
-    now: new Date("2026-12-08T00:00:00Z"),
-    repoRoot: REPO_ROOT,
+    ...baseOptions,
     createPool: () => makeProxyTlsPool(true),
   });
   assert.equal(proxyOk.ok, true);
@@ -461,14 +481,7 @@ test("verifies --check-db read-only Postgres 19 version, SSL, non-superuser role
   );
 
   const proxyUnauth = await mod.runReadinessCheck({
-    env,
-    mode: "pre-cutover",
-    checkDb: true,
-    rotationOwner: "krit",
-    rotationDate: "2026-12-01",
-    maxRotationDays: 90,
-    now: new Date("2026-12-08T00:00:00Z"),
-    repoRoot: REPO_ROOT,
+    ...baseOptions,
     createPool: () => makeProxyTlsPool(false),
   });
   assert.equal(proxyUnauth.ok, false);
