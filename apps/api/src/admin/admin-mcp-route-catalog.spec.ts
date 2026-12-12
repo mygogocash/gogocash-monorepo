@@ -115,6 +115,21 @@ describe('Admin MCP route catalog (API side)', () => {
     expect(kindOf('POST', '/withdraw/delete-user-data')).toBeUndefined();
   });
 
+  it("keeps reads that can single out one member's score or cashback out", () => {
+    const listed = new Set(
+      ADMIN_MCP_CATALOG_ROUTES.map((route) => `${route.method} ${route.path}`),
+    );
+    for (const key of [
+      'GET /admin/credit-scores',
+      'GET /admin/credit-scores/summary',
+      'GET /admin/:id',
+      'GET /admin/list-mycashback-users',
+      'GET /admin/get-mycashback-user/:id',
+    ]) {
+      expect(listed.has(key)).toBe(false);
+    }
+  });
+
   it('reads the registered route from Nest metadata, not the URL', () => {
     const ctx = (cls: unknown, handler: unknown) =>
       ({ getClass: () => cls, getHandler: () => handler }) as never;

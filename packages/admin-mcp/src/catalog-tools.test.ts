@@ -53,6 +53,21 @@ describe("route catalog", () => {
     assert.equal(findAdminRoute("get_point_save_points"), undefined);
   });
 
+  it("keeps reads that can single out one member's score or cashback out", () => {
+    const listed = new Set(
+      ADMIN_ROUTE_CATALOG.map((route) => `${route.method} ${route.path}`),
+    );
+    for (const key of [
+      "GET /admin/credit-scores",
+      "GET /admin/credit-scores/summary",
+      "GET /admin/:id",
+      "GET /admin/list-mycashback-users",
+      "GET /admin/get-mycashback-user/:id",
+    ]) {
+      assert.equal(listed.has(key), false, key);
+    }
+  });
+
   it("files every withdrawal, wallet, fee and admin-access change as sensitive", () => {
     const sensitive = ADMIN_ROUTE_CATALOG.filter(
       (route) =>
@@ -63,16 +78,20 @@ describe("route catalog", () => {
     );
     assert.ok(sensitive.length > 10);
     for (const route of sensitive) {
-      assert.equal(isSensitiveRoute(route), true, `${route.method} ${route.path}`);
+      assert.equal(
+        isSensitiveRoute(route),
+        true,
+        `${route.method} ${route.path}`,
+      );
     }
     assert.ok(sensitiveActionKeys().includes("withdraw_approve"));
   });
 
   it("names path parameters in order", () => {
-    assert.deepEqual(pathParamNames("/admin/brand-pages/:brandId/:country/order"), [
-      "brandId",
-      "country",
-    ]);
+    assert.deepEqual(
+      pathParamNames("/admin/brand-pages/:brandId/:country/order"),
+      ["brandId", "country"],
+    );
   });
 });
 
@@ -96,7 +115,8 @@ describe("admin_catalog", () => {
     ).map((route) => route.id);
     assert.ok(expected.length > 0);
     assert.ok(
-      expected.length < ADMIN_ROUTE_CATALOG.filter((r) => r.kind === "write").length,
+      expected.length <
+        ADMIN_ROUTE_CATALOG.filter((r) => r.kind === "write").length,
     );
     assert.deepEqual(
       body.routes.map((route) => route.route),
@@ -118,7 +138,8 @@ describe("admin_catalog", () => {
     };
     assert.equal(
       body.total,
-      ADMIN_ROUTE_CATALOG.filter((route) => route.section === "flash-sales").length,
+      ADMIN_ROUTE_CATALOG.filter((route) => route.section === "flash-sales")
+        .length,
     );
     assert.ok(body.total > 0);
     for (const route of body.routes) assert.equal(route.section, "flash-sales");
@@ -146,7 +167,15 @@ describe("admin_catalog", () => {
 describe("admin_read", () => {
   it("fills path params and query, then scrubs personal data", async () => {
     const { client, calls } = recorder({
-      data: [{ _id: "w1", user_id: "u1", email: "a@b.co", amount: 10, currency: "THB" }],
+      data: [
+        {
+          _id: "w1",
+          user_id: "u1",
+          email: "a@b.co",
+          amount: 10,
+          currency: "THB",
+        },
+      ],
     });
     const result = await runAdminMcpTool(
       "admin_read",
