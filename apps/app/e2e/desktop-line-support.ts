@@ -4,8 +4,10 @@
  *
  * These specs need no backend. They load the web app on account fixtures with a
  * seeded design-QA session and resize the window themselves. Two settings of
- * the web server matter, and the preflight below fails fast, naming both, when
- * either is wrong:
+ * the web server matter, and the preflight below checks each on its own and
+ * fails with a message naming the one that is wrong (the design check can
+ * take the whole cold-start budget, because the first load of a dev server is
+ * slow):
  *
  *   - EXPO_PUBLIC_DESIGN_MIX empty: the shipped design, every piece on. The
  *     layout swaps these specs watch (a phone guide below 1024, a desktop page
@@ -19,7 +21,8 @@
  *   E2E_API_URL=http://127.0.0.1:1 npm run test:e2e -w @gogocash/mobile -- \
  *   --project=desktop-line
  *
- * (E2E_API_URL points at a closed port, so nothing reaches a real API.)
+ * (E2E_API_URL points at a closed port, and the page may reach only the web
+ * server's own origin, so nothing reaches a real API.)
  *
  * The web server is the Expo dev server, which the config starts: the dual-pane
  * check in desktop-line-bands.spec.ts uses the dev-only /dev/dual-pane-preview
@@ -63,23 +66,17 @@ const FIXTURE_SESSION = {
 /** The first load of a cold dev server bundles the app, so it gets long. */
 const COLD_START_TIMEOUT_MS = 240_000;
 
-function isLoopback(url: URL): boolean {
-  return (
-    url.hostname === "localhost" ||
-    url.hostname === "127.0.0.1" ||
-    url.hostname === "[::1]"
-  );
-}
-
 /** Set once the first test of this worker found the right server settings. */
 let serverSettingsVerified = false;
 
+// Playwright names the second argument of a fixture `use`. It is called
+// `provide` here, because a lint rule for React hooks reads `use(...)` as one.
 export const test = base.extend<{
   appLocale: AppLocale;
   shippedDesignOnFixtures: void;
 }>({
   appLocale: ["en", { option: true }],
-  page: async ({ appLocale, page }, use) => {
+  page: async ({ appLocale, baseURL, page }, provide) => {
     await page.addInitScript(
       ({ locale, localeKey, session, sessionKey }) => {
         // The app's own top-level document only (not embedded frames).
@@ -96,27 +93,39 @@ export const test = base.extend<{
         sessionKey: MOBILE_SESSION_KEY,
       },
     );
-    // Loopback only: no font, image or analytics request leaves the machine.
+    // The web server's own origin only: no font, image or analytics request
+    // leaves the machine, and none reaches a backend that happens to run here.
+    const appOrigin = new URL(baseURL ?? "http://localhost:8081").origin;
     await page.route(
-      (url) => !isLoopback(url),
+      (url) => url.origin !== appOrigin,
       (route) => route.abort("blockedbyclient"),
     );
-    await use(page);
+    await provide(page);
   },
   shippedDesignOnFixtures: [
-    async ({ page }, use) => {
+    async ({ page }, provide) => {
       if (!serverSettingsVerified) {
+        // The design mix: the FAQs page shows its phone guide below 1024 only on
+        // the shipped design. It says nothing about where the data comes from.
         await openAt(page, "/faqs", SIZES.w1023);
         await expect(
           page.getByTestId("faqs-guide"),
-          "desktop-line specs need the web server on the shipped design and " +
-            "account fixtures: start it with EXPO_PUBLIC_DESIGN_MIX= (empty) " +
-            "and MOBILE_PLAYWRIGHT_ACCOUNT_DATA_SOURCE=fixtures " +
+          "desktop-line specs need the web server on the shipped design: " +
+            "start it with EXPO_PUBLIC_DESIGN_MIX= (empty) " +
             "(see e2e/desktop-line-support.ts)",
         ).toBeVisible({ timeout: COLD_START_TIMEOUT_MS - 20_000 });
+        // The data source: the withdraw methods list shows the fixtures' saved
+        // bank accounts, and nothing on a backend that is not there to answer.
+        await openAt(page, "/method", SIZES.w1023);
+        await expect(
+          page.getByTestId("method-list-bank"),
+          "desktop-line specs need the web server on account fixtures: " +
+            "start it with MOBILE_PLAYWRIGHT_ACCOUNT_DATA_SOURCE=fixtures " +
+            "(see e2e/desktop-line-support.ts)",
+        ).toBeVisible({ timeout: 30_000 });
         serverSettingsVerified = true;
       }
-      await use();
+      await provide();
     },
     // Its own timeout: the first load of a cold dev server bundles the app.
     { auto: true, timeout: COLD_START_TIMEOUT_MS },

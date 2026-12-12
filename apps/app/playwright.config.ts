@@ -17,6 +17,12 @@ const visualScreensSpec = /visual-screens\.spec\.ts/;
 // them: set MOBILE_PLAYWRIGHT_ACCOUNT_DATA_SOURCE=fixtures and
 // EXPO_PUBLIC_DESIGN_MIX= (empty) for the web server it starts.
 const desktopLineSpecs = /desktop-line-.*\.spec\.ts/;
+const accountDataSource =
+  process.env.MOBILE_PLAYWRIGHT_ACCOUNT_DATA_SOURCE ?? "backend";
+// The web server is one for every project. Pointed at fixtures it no longer
+// answers the backend projects' requests, so a green backend check would say
+// nothing about the backend: they sit out instead of running against it.
+const needsBackend = accountDataSource === "backend" ? [] : [/.*/];
 
 export default defineConfig({
   testDir: "./e2e",
@@ -37,6 +43,7 @@ export default defineConfig({
         commerceCheckoutWebKitSpec,
         visualScreensSpec,
         desktopLineSpecs,
+        ...needsBackend,
       ],
       use: {
         ...devices["Desktop Chrome"],
@@ -50,6 +57,7 @@ export default defineConfig({
         commerceCheckoutWebKitSpec,
         visualScreensSpec,
         desktopLineSpecs,
+        ...needsBackend,
       ],
       use: { ...devices["iPhone 12"] },
     },
@@ -108,8 +116,7 @@ export default defineConfig({
           env: {
             EXPO_PUBLIC_API_URL:
               process.env.E2E_API_URL ?? "http://localhost:8080",
-            EXPO_PUBLIC_ACCOUNT_DATA_SOURCE:
-              process.env.MOBILE_PLAYWRIGHT_ACCOUNT_DATA_SOURCE ?? "backend",
+            EXPO_PUBLIC_ACCOUNT_DATA_SOURCE: accountDataSource,
             EXPO_PUBLIC_FRONTEND_URL:
               process.env.MOBILE_PLAYWRIGHT_BASE_URL ?? "http://localhost:8081",
             EXPO_PUBLIC_APP_ENV: "development",

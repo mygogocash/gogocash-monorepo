@@ -44,15 +44,30 @@ const BANDS: readonly Band[] = [
   { dock: false, dualPane: true, header: true, name: "1024x768", rail: true, size: SIZES.w1024x768 },
 ];
 
+/**
+ * The website header, found by what it owns (its category navigation) as well
+ * as by the wrapper the route chrome puts around it: the wrapper stays when the
+ * header inside it is gone, so the wrapper alone would pass without a header.
+ */
+const headerNav = (page: Page) => page.getByLabel("Category navigation");
+
+async function expectDesktopHeader(page: Page, shown: boolean): Promise<void> {
+  await expect(page.getByTestId("desktop-route-chrome")).toHaveCount(
+    shown ? 1 : 0,
+  );
+  await expect(headerNav(page)).toHaveCount(shown ? 1 : 0);
+  if (shown) {
+    await expect(headerNav(page)).toBeVisible();
+  }
+}
+
 /** The profile hub's chrome at one band: header, rail and dock. */
 async function expectProfileChrome(page: Page, band: Band): Promise<void> {
   // Wait for the layout of this band first, then check what must be absent.
   await expect(
-    page.getByTestId(band.header ? "desktop-route-chrome" : "guide-dock"),
+    band.header ? headerNav(page) : page.getByTestId("guide-dock"),
   ).toBeVisible();
-  await expect(page.getByTestId("desktop-route-chrome")).toHaveCount(
-    band.header ? 1 : 0,
-  );
+  await expectDesktopHeader(page, band.header);
   await expect(page.getByTestId("account-profile-rail")).toHaveCount(
     band.rail ? 1 : 0,
   );
@@ -75,8 +90,9 @@ test.describe("each window width shows its own chrome", () => {
       // A page with a phone guide below 1024 and a desktop page from 1024.
       await page.goto("/faqs", { waitUntil: "domcontentloaded" });
       await expect(
-        page.getByTestId(band.header ? "desktop-route-chrome" : "faqs-guide"),
+        band.header ? headerNav(page) : page.getByTestId("faqs-guide"),
       ).toBeVisible();
+      await expectDesktopHeader(page, band.header);
       await expect(page.getByTestId("faqs-guide")).toHaveCount(
         band.header ? 0 : 1,
       );
@@ -89,9 +105,7 @@ test.describe("each window width shows its own chrome", () => {
       await expect(page.getByTestId("dual-pane-list")).toHaveCount(
         band.dualPane ? 1 : 0,
       );
-      await expect(page.getByTestId("desktop-route-chrome")).toHaveCount(
-        band.header ? 1 : 0,
-      );
+      await expectDesktopHeader(page, band.header);
       await expectNoSidewaysScroll(page);
     });
   }
@@ -127,9 +141,7 @@ test.describe("walking the widths up and back down", () => {
 
     for (const band of [...BANDS.slice(1), ...[...BANDS].reverse().slice(1)]) {
       await resizeTo(page, band.size);
-      await expect(page.getByTestId("desktop-route-chrome")).toHaveCount(
-        band.header ? 1 : 0,
-      );
+      await expectDesktopHeader(page, band.header);
       expect(
         await nodeKeepsTag(screen, "walk"),
         `the screen was rebuilt at ${band.name}`,

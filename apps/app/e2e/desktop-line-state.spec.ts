@@ -399,12 +399,28 @@ test.describe("the legal pages keep the language the member chose to read in (#9
 test.describe("forms keep what the member typed, and the step they are on", () => {
   // None of these presses a final button (Save, Withdraw, Submit, Delete).
 
-  // A filled floating-label field on the wide page drops its placeholder, so
-  // the wide page's fields are found by value.
-  const fieldValues = (page: Page) =>
-    page.locator("input, textarea").evaluateAll((fields) =>
-      fields.map((field) => (field as HTMLInputElement).value),
-    );
+  // A filled floating-label field on the wide page drops its placeholder and
+  // has no label of its own. Each field is read under the label text of the
+  // wrapper that holds it (the nearest ancestor with text, minus a required
+  // star), as { label: value }, so a value in the wrong field does not pass.
+  const wideFieldValues = (page: Page) =>
+    page.locator("input, textarea").evaluateAll((fields) => {
+      const found: Record<string, string> = {};
+      for (const field of fields) {
+        let holder = field.parentElement;
+        for (let hops = 0; holder && hops < 4 && !holder.innerText.trim(); hops++) {
+          holder = holder.parentElement;
+        }
+        const label = (holder?.innerText ?? "")
+          .replace(/\s+/g, " ")
+          .replace(/\s*\*$/, "")
+          .trim();
+        if (label) {
+          found[label] = (field as HTMLInputElement).value;
+        }
+      }
+      return found;
+    });
 
   test("Missing orders: a claim typed on the phone page is on the wide page (#9022)", async ({
     page,
@@ -420,9 +436,11 @@ test.describe("forms keep what the member typed, and the step they are on", () =
     await resizeTo(page, DESKTOP);
     await expect(page.getByTestId("desktop-route-chrome")).toBeVisible();
     await expect(page.getByTestId("missing-guide-fill")).toHaveCount(0);
-    await expect
-      .poll(() => fieldValues(page))
-      .toEqual(expect.arrayContaining(["GC-2026-0001", "1250", "2026-10-01"]));
+    await expect.poll(() => wideFieldValues(page)).toMatchObject({
+      "Order ID": "GC-2026-0001",
+      "Purchase Amount in THB": "1250",
+      "Purchase Date": "2026-10-01",
+    });
     await expect(
       page.getByRole("button", { name: /^Store or marketplace.*Shopee/ }),
     ).toBeVisible();
@@ -462,23 +480,27 @@ test.describe("forms keep what the member typed, and the step they are on", () =
     await page.getByTestId("method-kind-bank").click();
     await expect(page.getByTestId("method-bank-picker")).toBeVisible();
     const number = page.getByLabel("Account Number", { exact: true });
+    const thaiName = page.getByLabel("Account name (Thai)", { exact: true });
+    const englishName = page.getByLabel("Account name (English)", { exact: true });
     await number.fill("1234567890");
-    await page.getByLabel("Account name (English)", { exact: true }).fill("Somchai Jaidee");
+    await thaiName.fill("สมชาย ใจดี");
+    await englishName.fill("Somchai Jaidee");
 
     await resizeTo(page, DESKTOP);
     await expect(page.getByTestId("desktop-route-chrome")).toBeVisible();
     await expect(page.getByTestId("method-guide-screen")).toHaveCount(0);
     await expect(page.getByPlaceholder("Select bank (e.g. SCB, Kasikorn)")).toBeVisible();
-    await expect
-      .poll(() => fieldValues(page))
-      .toEqual(expect.arrayContaining(["1234567890", "Somchai Jaidee"]));
+    await expect.poll(() => wideFieldValues(page)).toMatchObject({
+      "Account Number": "1234567890",
+      "Account Owner Name": "สมชาย ใจดี",
+      "Owner English Name": "Somchai Jaidee",
+    });
 
     await resizeTo(page, BELOW);
     await expect(page.getByTestId("method-bank-picker")).toBeVisible();
     await expect(number).toHaveValue("1234567890");
-    await expect(page.getByLabel("Account name (English)", { exact: true })).toHaveValue(
-      "Somchai Jaidee",
-    );
+    await expect(thaiName).toHaveValue("สมชาย ใจดี");
+    await expect(englishName).toHaveValue("Somchai Jaidee");
   });
 
   test("Payout method: a kind picked on the wide form is the form the phone opens on (#9052)", async ({
@@ -499,10 +521,13 @@ test.describe("forms keep what the member typed, and the step they are on", () =
     await expect(page.getByTestId("method-bank-picker")).toHaveCount(0);
   });
 
-  // A guard, not a proof: it also holds without the withdraw frame fixes (#9025,
-  // #9029), whose own cases need a server that asks for proof. It keeps the
-  // money page's amount and account from being lost across the line later.
-  test("Withdraw: an amount picked on the phone page is on the wide page, with the same account", async ({
+  // Guards, not proofs of #9025 and #9029: their own cases need a crypto wallet
+  // or a server that asks for proof, which the fixtures do not have. What these
+  // keep is the rule they share (D1 c): the member's own pick of a saved
+  // account, and the amount, stay at every width. The fixtures hold two
+  // accounts, Kasikorn (the default) and Bangkok, so the pick is the second one:
+  // a default that refilled the pick would show.
+  test("Withdraw: an amount and a non-default account picked on the phone page are on the wide page", async ({
     page,
   }) => {
     await openAt(page, "/withdraw", BELOW);
@@ -510,15 +535,47 @@ test.describe("forms keep what the member typed, and the step they are on", () =
     await page.getByRole("button", { exact: true, name: "฿500" }).click();
     const phoneAmount = page.getByLabel("Amount", { exact: true });
     await expect(phoneAmount).toHaveValue(/^500(\.00)?$/);
+    await page.getByRole("button", { name: /^Withdraw to account/ }).click();
+    await page.getByRole("option", { exact: true, name: "Bangkok Bank ****3210" }).click();
+    const phoneAccount = page.getByRole("button", {
+      name: /^Withdraw to account: Bangkok Bank/,
+    });
+    await expect(phoneAccount).toBeVisible();
 
     await resizeTo(page, DESKTOP);
     await expect(page.getByTestId("desktop-route-chrome")).toBeVisible();
     await expect(page.getByTestId("withdraw-guide-screen")).toHaveCount(0);
     await expect(page.getByLabel("Enter Amount to Withdraw")).toHaveValue(/^500(\.00)?$/);
-    await expect(page.getByRole("button", { name: /Kasikorn Bank/ })).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: /^Select your bank: Bangkok Bank/ }),
+    ).toBeVisible();
 
     await resizeTo(page, BELOW);
     await expect(page.getByTestId("withdraw-guide-screen")).toBeVisible();
     await expect(phoneAmount).toHaveValue(/^500(\.00)?$/);
+    await expect(phoneAccount).toBeVisible();
+  });
+
+  test("Withdraw: a non-default account picked on the wide page is the phone page's", async ({
+    page,
+  }) => {
+    await openAt(page, "/withdraw", DESKTOP);
+    await expect(page.getByTestId("desktop-route-chrome")).toBeVisible();
+    await page.getByTestId("withdraw-bank-select").click();
+    await page.getByRole("button", { exact: true, name: "Bangkok Bank" }).click();
+    const wideAccount = page.getByRole("button", {
+      name: /^Select your bank: Bangkok Bank/,
+    });
+    await expect(wideAccount).toBeVisible();
+
+    await resizeTo(page, BELOW);
+    await expect(page.getByTestId("withdraw-guide-screen")).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: /^Withdraw to account: Bangkok Bank/ }),
+    ).toBeVisible();
+
+    await resizeTo(page, DESKTOP);
+    await expect(page.getByTestId("desktop-route-chrome")).toBeVisible();
+    await expect(wideAccount).toBeVisible();
   });
 });
