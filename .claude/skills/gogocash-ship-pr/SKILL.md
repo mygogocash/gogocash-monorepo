@@ -58,11 +58,19 @@ gh api repos/mygogocash/gogocash-monorepo --jq .permissions.push   # true
   5. `JS-only, OTA` or `needs a native build`;
   6. the flag posture;
   7. `Part of #N`.
-- **`node_modules`:** run `npm ci` in each worktree. Retry it once after a
-  network or timeout error. A lockfile that does not match `package.json` is a
-  bug to fix, not a retry. Never symlink `node_modules` to another worktree:
-  its workspace links (`@gogocash/contracts -> ../../packages/contracts`) then
-  resolve to that worktree's source, so the gate tests code that is not yours.
+- **`node_modules`:** run `bun install` in each worktree (`npm ci` also works,
+  and CI still runs it), after `rm -f bun.lock bun.lockb`: Bun reads a leftover
+  one instead of `package-lock.json`. On a branch that changes `package-lock.json`
+  or the `trustedDependencies` or `allowScripts` list in the root `package.json`,
+  run `npm ci` instead: Bun runs install scripts by package name, npm by exact
+  version. Retry the install once after a network or timeout error. A
+  lockfile that does not match `package.json` is a bug to fix, not a retry:
+  `bun install` fails on it like `npm ci`. Add or bump dependencies with npm,
+  not `bun add` (Bun refuses it): `package-lock.json` is still the only
+  lockfile. Never symlink `node_modules`
+  to another worktree: its workspace links
+  (`@gogocash/contracts -> ../../packages/contracts`) then resolve to that
+  worktree's source, so the gate tests code that is not yours.
 - **Stale base first:** run the section 4 check before the push that starts the
   gate. A branch that is behind spends a whole gate cycle for nothing.
 - **Push:** `git push -u origin <branch>` in the background. Do not wait for
@@ -100,9 +108,16 @@ gh api repos/mygogocash/gogocash-monorepo --jq .permissions.push   # true
   subagent hands the branch, the SHA, the failing step and the failing test
   names to the main session; the main session reports the same to the founder.
   A test that also fails when run alone is a bug to fix, not a retry. An
-  agent-doctor failure means run the printed `npm ci` and push once that
-  finishes; it is not one of the 3 flaky retries. No `--no-verify` unless the
-  founder says so.
+  agent-doctor failure means run the printed fix and push once that finishes;
+  it is not one of the 3 flaky retries. The printed fix is `npm ci` when the
+  branch changes `package-lock.json` or the `trustedDependencies` or `allowScripts`
+  list in the root `package.json` (compared with the merge base with `origin/main`),
+  when that cannot be told (no `origin/main`, a shallow clone), or when Bun is not
+  on PATH; otherwise it is `bun install`. Bun runs install scripts by package name
+  and npm by exact version, which is why a branch that changes any of them gets
+  `npm ci`. With Bun on PATH, a leftover `bun.lock` or `bun.lockb` puts
+  `rm -f <the file or files> &&` in front of every install fix it prints, `npm ci`
+  included. No `--no-verify` unless the founder says so.
 - **Confirm it landed.** Exit codes lie here:
   `git fetch origin <branch> && test "$(git rev-parse HEAD)" = "$(git rev-parse origin/<branch>)"`
 

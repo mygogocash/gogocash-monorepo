@@ -1,0 +1,26 @@
+# Bun install settings. Stage 1 of the Bun adoption: Bun installs packages and nothing else.
+# npm and package-lock.json stay the source of truth for CI, the Docker images, EAS and
+# Dependabot, so this file only has to make a Bun install behave like the npm one.
+# Bun reads .npmrc for registries but not for the policies below, so they are repeated here.
+
+[install]
+# Hold newly published versions for seven days. .npmrc says min-release-age=7, which Bun
+# ignores. Bun counts seconds: 7 * 24 * 3600.
+minimumReleaseAge = 604800
+
+# npm's flat node_modules layout. Bun's default for a new workspace is "isolated", which
+# would change how every tool in the repo resolves packages.
+linker = "hoisted"
+
+# Behave like `npm ci`: fail when package.json and package-lock.json disagree instead of
+# resolving the difference. Without this, a dependency added to package.json alone installs
+# here and is only rejected later by CI's `npm ci`. Change dependencies with npm.
+frozenLockfile = true
+
+[install.lockfile]
+# Never write bun.lock. With no lock on disk, every `bun install` rebuilds Bun's lock in
+# memory from the current package-lock.json (about 10 ms), so a worktree can never keep an
+# old lock after `main` moves package-lock.json. A bun.lock that already exists is read
+# instead of package-lock.json, so agent-doctor refuses to pass while one is present.
+# Stage 3 deletes this block when Bun takes over the lockfile.
+save = false
