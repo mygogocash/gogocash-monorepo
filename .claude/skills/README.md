@@ -25,7 +25,7 @@ YAML `description`. Prefer loading **one** matching skill, not the whole set.
 
 | Skill | When |
 | --- | --- |
-| `gogocash-promote` | Merge if CI green, then main → preview → production |
+| `gogocash-promote` | Merge if CI green, then main → preview → production; the Cloudflare release order (containers, migrations, proofs) |
 | `gogocash-depot-ci` | CI is Depot (`.depot/workflows`), not GitHub Actions |
 | `gogocash-posthog` | Events, dashboards, no URLs/PII, Bangkok clock, founder key apply |
 | `gogocash-app-web-images` | Images.yml / Trivy / preview digest pin |
