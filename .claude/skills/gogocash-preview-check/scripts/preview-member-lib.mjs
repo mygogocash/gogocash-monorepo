@@ -30,6 +30,15 @@ export const PRODUCTION_HOSTS = Object.freeze([
   "gogocash-7518f.web.app",
 ]);
 
+/**
+ * Firebase project number of `gogocash-staging`, the only Firebase project the
+ * password may be sent to (apps/admin/docs/FIREBASE_STAGING_INTERNAL_REVIEW.md).
+ */
+export const STAGING_FIREBASE_PROJECT_NUMBER = "729804769570";
+
+/** Hosts that take the sign-in and its token refresh for a Firebase Web API key. */
+export const FIREBASE_AUTH_HOSTS = Object.freeze(["identitytoolkit.googleapis.com", "securetoken.googleapis.com"]);
+
 export class RefusedError extends Error {
   constructor(message) {
     super(message);
@@ -117,6 +126,89 @@ export function decideRequest({ method, url }) {
     return "block";
   }
   return "allow";
+}
+
+/**
+ * The Firebase Web API key a request to Firebase Auth carries: the key itself,
+ * `""` for a Firebase Auth request that carries none, and `null` when the
+ * request is not a Firebase Auth request at all. The password goes to Firebase
+ * before it reaches the preview API, so the key (which fixes the Firebase
+ * project) is what the capture must check first.
+ */
+export function firebaseAuthKey(url) {
+  const { hostname, pathname, searchParams } = new URL(url);
+  const host = hostname.toLowerCase();
+  const isAuth =
+    FIREBASE_AUTH_HOSTS.includes(host) || (host === "www.googleapis.com" && pathname.startsWith("/identitytoolkit/"));
+  return isAuth ? (searchParams.get("key") ?? "") : null;
+}
+
+/** True when Firebase's public project-config answer for a key names the staging project. */
+export function isStagingProject(config) {
+  return config?.projectId === STAGING_FIREBASE_PROJECT_NUMBER;
+}
+
+/**
+ * Why a request must be aborted because the Firebase project it would reach is
+ * not confirmed as staging, or `null` when it may go ahead: it is not a
+ * Firebase Auth request, or its key resolves to the staging project.
+ * `projectConfigFor(key)` returns Firebase's public project-config answer for a
+ * key. Fails closed: no key, a lookup that throws, or any other project is a
+ * reason. Never returns the key.
+ */
+export async function firebaseProblem(url, projectConfigFor) {
+  const key = firebaseAuthKey(url);
+  if (key === null) return null;
+  if (key === "") return "the request carries no Firebase key";
+  let config;
+  try {
+    config = await projectConfigFor(key);
+  } catch {
+    return "Firebase did not confirm which project the key belongs to";
+  }
+  if (isStagingProject(config)) return null;
+  const id = typeof config?.projectId === "string" && /^[\w-]{1,40}$/.test(config.projectId) ? config.projectId : "unknown";
+  return `the Firebase key belongs to project ${id}, not staging`;
+}
+
+/**
+ * The route handler the capture installs on its browser context. Every request
+ * passes `decideRequest` (production hosts, writes that are not allowlisted)
+ * and then, when it would reach Firebase Auth, waits for its key's project: only
+ * a key that resolves to the staging project goes on. `projectConfigFor(key)` is
+ * asked once per key. `refusal()` returns the first reason a Firebase request was
+ * refused, so the caller can stop before typing the password and explain a
+ * failed sign-in. Fails closed: an unexpected error aborts the request.
+ */
+export function makeRouteHandler({ projectConfigFor, say = () => {} }) {
+  const projects = new Map();
+  let refusal = null;
+  const handler = async (route) => {
+    const request = route.request();
+    try {
+      const method = request.method();
+      const url = request.url();
+      if (decideRequest({ method, url }) === "block") {
+        const { host, pathname } = new URL(url);
+        say(`blocked ${method} ${host}${pathname}`);
+        return await route.abort();
+      }
+      const problem = await firebaseProblem(url, (key) => {
+        if (!projects.has(key)) projects.set(key, projectConfigFor(key));
+        return projects.get(key);
+      });
+      if (problem) {
+        refusal ??= problem;
+        say(`blocked ${method} ${new URL(url).host}: ${problem}`);
+        return await route.abort();
+      }
+      return await route.continue();
+    } catch {
+      // The page may also have closed while the key was being checked.
+      await route.abort().catch(() => {});
+    }
+  };
+  return { handler, refusal: () => refusal };
 }
 
 /**

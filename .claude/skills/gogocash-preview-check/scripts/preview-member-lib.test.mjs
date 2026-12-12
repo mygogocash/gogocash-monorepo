@@ -6,12 +6,17 @@ import {
   KEYCHAIN_SERVICE,
   PREVIEW_API_ORIGIN,
   RefusedError,
+  STAGING_FIREBASE_PROJECT_NUMBER,
   assertMemberEmail,
   assertPagePath,
   assertPreviewBase,
   assertPreviewFacts,
   decideRequest,
   decideRequestHost,
+  firebaseAuthKey,
+  firebaseProblem,
+  isStagingProject,
+  makeRouteHandler,
   safeLine,
 } from "./preview-member-lib.mjs";
 
@@ -127,4 +132,162 @@ test("only sign-in and balance-read POSTs reach the preview API", () => {
   assert.equal(decideRequest({ method: "POST", url: "https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword" }), "allow");
   // production is blocked for any method
   assert.equal(decideRequest({ method: "GET", url: "https://api.gogocash.co/offer" }), "block");
+});
+
+test("a Firebase Auth request is recognised by host and yields its key", () => {
+  const key = "AIzaFAKEKEYFORTESTS";
+  assert.equal(firebaseAuthKey(`https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${key}`), key);
+  assert.equal(firebaseAuthKey(`https://IdentityToolkit.googleapis.com/v1/accounts:lookup?key=${key}`), key);
+  assert.equal(firebaseAuthKey(`https://securetoken.googleapis.com/v1/token?key=${key}`), key);
+  assert.equal(firebaseAuthKey(`https://www.googleapis.com/identitytoolkit/v3/relyingparty/verifyPassword?key=${key}`), key);
+});
+
+test("a Firebase Auth request with no key yields an empty key, and anything else yields null", () => {
+  assert.equal(firebaseAuthKey("https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword"), "");
+  assert.equal(firebaseAuthKey("https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key="), "");
+  for (const url of [
+    "https://preview.gogocash.co/login",
+    `${PREVIEW_API_ORIGIN}/auth/log-in`,
+    "https://www.googleapis.com/oauth2/v1/userinfo?key=AIzaFAKEKEYFORTESTS",
+    "https://identitytoolkit.googleapis.com.evil.example/v1/accounts:signInWithPassword?key=AIzaFAKEKEYFORTESTS",
+    "https://evil.example/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=AIzaFAKEKEYFORTESTS",
+  ]) {
+    assert.equal(firebaseAuthKey(url), null, url);
+  }
+});
+
+test("only the staging project's config counts as staging", () => {
+  assert.equal(isStagingProject({ projectId: STAGING_FIREBASE_PROJECT_NUMBER }), true);
+  for (const bad of [
+    { projectId: "123456789012" },
+    { projectId: "gogocash-7518f" },
+    { projectId: "gogocash-staging" },
+    { projectId: Number(STAGING_FIREBASE_PROJECT_NUMBER) },
+    {},
+    null,
+    undefined,
+    STAGING_FIREBASE_PROJECT_NUMBER,
+  ]) {
+    assert.equal(isStagingProject(bad), false, JSON.stringify(bad));
+  }
+});
+
+test("the Firebase gate passes staging and non-Firebase requests and fails closed on the rest", async () => {
+  const url = "https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=AIzaFAKEKEYFORTESTS";
+  const staging = async () => ({ projectId: STAGING_FIREBASE_PROJECT_NUMBER });
+  let lookups = 0;
+  const counting = async () => {
+    lookups += 1;
+    return { projectId: STAGING_FIREBASE_PROJECT_NUMBER };
+  };
+
+  // a request that is not Firebase Auth needs no lookup; staging passes
+  assert.equal(await firebaseProblem("https://preview.gogocash.co/login", counting), null);
+  assert.equal(await firebaseProblem(url, staging), null);
+
+  // another project: refused, and the reason names the project, not the key
+  assert.match(await firebaseProblem(url, async () => ({ projectId: "123456789012" })), /project 123456789012, not staging/);
+  assert.match(await firebaseProblem(url, async () => ({ projectId: "gogocash-7518f" })), /project gogocash-7518f, not staging/);
+  assert.match(await firebaseProblem(url, async () => ({})), /project unknown, not staging/);
+  assert.match(await firebaseProblem(url, async () => null), /project unknown, not staging/);
+
+  // a lookup that fails, and a request with no key, are refused too (no lookup for the latter)
+  const failing = async () => {
+    throw new Error("AIzaFAKEKEYFORTESTS offline");
+  };
+  assert.match(await firebaseProblem(url, failing), /did not confirm/);
+  assert.match(await firebaseProblem("https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword", counting), /no Firebase key/);
+  assert.equal(lookups, 0);
+
+  // the reason never carries the key
+  for (const lookup of [staging, async () => ({ projectId: "123456789012" }), failing]) {
+    assert.doesNotMatch((await firebaseProblem(url, lookup)) ?? "", /AIza/);
+  }
+});
+
+/** A stand-in for Playwright's route: it records which way the request went. */
+function fakeRoute(method, url, { fail = false } = {}) {
+  const calls = [];
+  const settle = (name) => async () => {
+    calls.push(name);
+    if (fail) throw new Error("page closed");
+  };
+  return { calls, request: () => ({ method: () => method, url: () => url }), abort: settle("abort"), continue: settle("continue") };
+}
+
+test("the route handler aborts what must not go and continues what may", async () => {
+  const said = [];
+  const lookups = [];
+  const { handler, refusal } = makeRouteHandler({
+    say: (line) => said.push(line),
+    projectConfigFor: async (key) => {
+      lookups.push(key);
+      if (key === "AIzaSTAGINGKEY") return { projectId: STAGING_FIREBASE_PROJECT_NUMBER };
+      if (key === "AIzaOTHERKEY") return { projectId: "123456789012" };
+      throw new Error("offline");
+    },
+  });
+  const run = async (method, url) => {
+    const route = fakeRoute(method, url);
+    await handler(route);
+    return route.calls;
+  };
+  const firebase = (key, path = "accounts:signInWithPassword") => `https://identitytoolkit.googleapis.com/v1/${path}?key=${key}`;
+
+  // ordinary requests: the rules of decideRequest, and no key lookup at all
+  assert.deepEqual(await run("GET", "https://preview.gogocash.co/login"), ["continue"]);
+  assert.deepEqual(await run("POST", `${PREVIEW_API_ORIGIN}/auth/log-in`), ["continue"]);
+  assert.deepEqual(await run("PATCH", `${PREVIEW_API_ORIGIN}/user/locale`), ["abort"]);
+  assert.deepEqual(await run("GET", "https://api.gogocash.co/offer"), ["abort"]);
+  assert.deepEqual(lookups, []);
+  assert.equal(refusal(), null);
+
+  // the staging key goes on, and is looked up once however many requests use it
+  assert.deepEqual(await run("POST", firebase("AIzaSTAGINGKEY")), ["continue"]);
+  assert.deepEqual(await run("GET", firebase("AIzaSTAGINGKEY", "recaptchaConfig")), ["continue"]);
+  assert.deepEqual(lookups, ["AIzaSTAGINGKEY"]);
+  assert.equal(refusal(), null);
+
+  // another project's key, a key that cannot be resolved, and no key at all are aborted
+  assert.deepEqual(await run("POST", firebase("AIzaOTHERKEY")), ["abort"]);
+  assert.match(refusal(), /project 123456789012, not staging/);
+  assert.deepEqual(await run("POST", firebase("AIzaUNKNOWNKEY")), ["abort"]);
+  assert.deepEqual(await run("POST", "https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword"), ["abort"]);
+  assert.match(refusal(), /project 123456789012, not staging/); // the first reason is the one kept
+
+  assert.ok(said.length >= 5);
+  assert.ok(said.every((line) => !line.includes("AIza")), "a printed line carried a key");
+});
+
+test("the route handler holds a Firebase request until the key lookup settles", async () => {
+  let release;
+  const { handler } = makeRouteHandler({
+    projectConfigFor: () => new Promise((resolveLookup) => (release = () => resolveLookup({ projectId: STAGING_FIREBASE_PROJECT_NUMBER }))),
+  });
+  const route = fakeRoute("POST", "https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=AIzaSTAGINGKEY");
+  const done = handler(route);
+  await new Promise((r) => setTimeout(r, 20));
+  assert.deepEqual(route.calls, [], "the request went on before the key was confirmed");
+  release();
+  await done;
+  assert.deepEqual(route.calls, ["continue"]);
+});
+
+test("the route handler never lets a request through after an error", async () => {
+  // say() throwing while a request is blocked still ends in an abort, never a continue
+  const throwing = makeRouteHandler({
+    projectConfigFor: async () => ({ projectId: STAGING_FIREBASE_PROJECT_NUMBER }),
+    say: () => {
+      throw new Error("boom");
+    },
+  });
+  const blocked = fakeRoute("PATCH", `${PREVIEW_API_ORIGIN}/user/locale`);
+  await throwing.handler(blocked);
+  assert.deepEqual(blocked.calls, ["abort"]);
+
+  // a page that closes mid-request must not surface as an unhandled rejection
+  const { handler } = makeRouteHandler({ projectConfigFor: async () => ({ projectId: STAGING_FIREBASE_PROJECT_NUMBER }) });
+  const closed = fakeRoute("GET", "https://preview.gogocash.co/", { fail: true });
+  await handler(closed);
+  assert.deepEqual(closed.calls, ["continue", "abort"]);
 });

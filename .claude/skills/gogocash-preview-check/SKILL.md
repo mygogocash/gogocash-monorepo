@@ -497,7 +497,10 @@ node .claude/skills/gogocash-preview-check/scripts/preview-member-capture.mjs \
 ```
 
 `--page` repeats (default `/`); `--width` and `--height` set the viewport
-(default 430x932). The only non-read requests that reach the preview API are
+(default 430x932). `--out` must be new or empty: screens are written to a
+staging directory beside it and moved into `--out` only after sign-out is
+proven, so a failed run leaves nothing partial and two runs never mix. The
+only non-read requests that reach the preview API are
 the terms sheet, the sign-in and three balance-read POSTs
 (`ALLOWED_API_WRITES` in `preview-member-lib.mjs`). Any other write, such as
 the locale sync the app fires on every page load, is aborted and printed as
@@ -518,7 +521,19 @@ file paths and a few status lines, never the password.
   `https://api-preview.gogocash.co`; that API's `/offer/deployment-proof`
   says `preview`; its `/offer/isolation-attestation` reports Firebase
   `staging` and an isolated gate. The browser aborts any request to a
-  production host (`PRODUCTION_HOSTS` in `preview-member-lib.mjs`).
+  production host (`PRODUCTION_HOSTS` in `preview-member-lib.mjs`). The
+  browser's own Firebase key is bound to staging too: the password goes to
+  Firebase before it reaches the preview API, so every request to Firebase Auth
+  is held until its Web API key resolves, through Firebase's public
+  project-config answer, to the staging project (number `729804769570`, see
+  `apps/admin/docs/FIREBASE_STAGING_INTERNAL_REVIEW.md`). Another project's
+  key, or one that cannot be resolved, aborts the request, and the run refuses
+  before the password is typed.
+- **What a run changes.** The sign-in is a write: it opens a session for the
+  member. Each run is a fresh browser, so it accepts the terms sheet again, and
+  the log-in links that browser's consent id to the member on the server (an
+  account-link identity). Those rows stay after sign-out. Every other write is
+  aborted.
 - **Sign-out.** The web logout currently hangs on "signing out" in a fresh
   browser (`resolveCurrentWebPushDevice` awaits `serviceWorker.ready`, which
   never resolves with no service worker). The script waits 10 seconds, then
