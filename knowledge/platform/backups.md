@@ -69,7 +69,10 @@ December 2026 cut-over (finished 10 Dec 2026): see [neon](./neon.md) and
 `MongoDB` is now a read-only archive copy, so the Railway backup sections above
 describe the Mongo era and no longer protect the live money path. The live
 database is covered by Neon's restore history and the encrypted offsite R2
-dumps (see [RECOVERY](../../docs/RECOVERY.md)).
+dumps. [RECOVERY](../../docs/RECOVERY.md) describes how those dumps are
+produced, checked and drilled into a throwaway database; it has no step yet for
+restoring one into a production target, and the rewrite of that page is tracked
+in #6430.
 
 Atlas is the **rollback copy** only (Cloud Run parked). Keep Atlas snapshots
 configured for the rollback window; they are not the primary production backup

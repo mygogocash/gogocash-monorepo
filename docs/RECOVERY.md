@@ -19,8 +19,20 @@ live here** — every credential is referenced by env-var name or dashboard loca
 > finished on 10 Dec 2026, when the four retired Railway services were deleted.
 > The Railway table above and the Railway steps below are historical: Railway
 > MongoDB is now a read-only archive copy, not the live database. The rewrite of
-> this page for the Cloudflare and Neon stack is tracked in #6430. Legacy Cloud
-> Run and MongoDB Atlas rollback steps are retired (`#3037`).
+> this page for the Cloudflare and Neon stack is tracked in #6430. Until then,
+> three parts of it are stale or incomplete:
+>
+> - Section 1 (point-in-time recovery) verifies a recovery with a parity script
+>   that compares Postgres with the Mongo archive, so it reports drift for any
+>   write made after the cut-over.
+> - Section 2 (offsite R2 restore) documents the encrypted R2 dump and a restore
+>   drill into a throwaway database. It has no step for restoring into a
+>   production target.
+> - The kill-switch section names only `gogocash-api` and says Railway owns the
+>   schedulers. They run in `gogocash-worker`; see
+>   [kill-switches](../knowledge/delivery/kill-switches.md).
+>
+> Legacy Cloud Run and MongoDB Atlas rollback steps are retired (`#3037`).
 
 ## Live MongoDB Database (until Stage 4 cutover)
 
