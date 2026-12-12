@@ -36,14 +36,31 @@ function accountChanged(): Error {
  * signs in again with the current password, step 2 sets the new one. Also the
  * design-mix Account Settings row, where the session can still be loading (null
  * keeps it hidden).
+ *
+ * `askAgainOn`: for a caller that keeps this hook while the page under it
+ * changes (D3). A page swap used to remount the hook, which looked again, and
+ * the first look can find nobody while Firebase is still restoring its user. So
+ * a change of this value looks again after a look that found no owner. A found
+ * owner, and a pop-up open on it, stay.
  */
-export function useProfileInfoPassword(session: MobileSession | null): ProfileInfoPasswordActions | null {
+export function useProfileInfoPassword(
+  session: MobileSession | null,
+  askAgainOn?: unknown,
+): ProfileInfoPasswordActions | null {
   const tc = useCopy();
   const toast = useToast();
   const [owner, setOwner] = useState<FirebaseOwner | null>(null);
   const formOwner = useRef(resolveMobileSessionIdentity(session));
   if (!formOwner.current) formOwner.current = resolveMobileSessionIdentity(session);
   const email = lower(session?.email);
+  // A new `askAgainOn` after a look that found nobody counts one more look; after
+  // a found owner it is only noted. Set while drawing, React's pattern for state
+  // that follows a prop: React draws again at once, before anything shows,
+  // rather than after an extra effect.
+  const [looks, setLooks] = useState({ count: 0, on: askAgainOn });
+  if (!Object.is(looks.on, askAgainOn)) {
+    setLooks({ count: owner ? looks.count : looks.count + 1, on: askAgainOn });
+  }
 
   useEffect(() => {
     // Test data has no real Firebase session — nothing to change.
@@ -71,8 +88,9 @@ export function useProfileInfoPassword(session: MobileSession | null): ProfileIn
       cancelled = true;
     };
     // The account's own fields, as Account Settings: a fresh snapshot object alone is no reason to ask again.
+    // `looks.count` counts the extra looks `askAgainOn` asks for.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [email, session?._id, session?.access_token]);
+  }, [email, session?._id, session?.access_token, looks.count]);
 
   if (!owner) return null;
 

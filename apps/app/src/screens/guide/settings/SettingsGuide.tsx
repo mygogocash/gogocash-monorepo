@@ -77,6 +77,8 @@ export type SettingsGuideProps = {
   membership: { manage: ReactNode; onOpen(): void } | null;
   navigation: { onPick(value: string): void; options: readonly PickOption[]; picked: string; value: string };
   onBack(): void;
+  /** Opens the change-password pop-up the screen keeps and draws above its desktop-line switch (D3). The screen swaps this page for today's at the desktop line, so a pop-up drawn here would close, and lose what was typed in it, on a fold or a rotation across that line. Left out, the page keeps and draws the pop-up itself, as before. */
+  onChangePassword?(): void;
   onDownload(): void;
   onOpenCommunity(href: string): void;
   onTerms(): void;
@@ -131,7 +133,7 @@ function ScheduledCard({ scheduled }: { scheduled: NonNullable<SettingsGuideProp
 export function SettingsGuide(props: SettingsGuideProps) {
   const styles = useGuideStyles(createStyles);
   const g = useGuide();
-  const { biometric, community, country, deletion, downloadPending = false, email, hapticFeedback, language, line, look, membership, navigation, onBack, onDownload, onOpenCommunity, onTerms, password, permissions, promos, push, scheduled, signOut } = props;
+  const { biometric, community, country, deletion, downloadPending = false, email, hapticFeedback, language, line, look, membership, navigation, onBack, onChangePassword, onDownload, onOpenCommunity, onTerms, password, permissions, promos, push, scheduled, signOut } = props;
   const tc = useCopy();
   const [sheet, setSheet] = useState<OpenSheet>(null);
   const close = () => setSheet(null);
@@ -269,7 +271,7 @@ export function SettingsGuide(props: SettingsGuideProps) {
         <GuideSection title={tc(COPY.security)}>
           <SettingsList>
             {password?.kind === "change" ? (
-              <SettingsRow end={<ValueCaret />} icon={LockKeyhole} label={tc(COPY.changePassword)} onPress={() => setSheet("password")} />
+              <SettingsRow end={<ValueCaret />} icon={LockKeyhole} label={tc(COPY.changePassword)} onPress={onChangePassword ?? (() => setSheet("password"))} />
             ) : null}
             {password?.kind === "reset" ? (
               <SettingsRow

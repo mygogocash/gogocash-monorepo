@@ -83,6 +83,14 @@ release-age window.
   (`perf-budgets.yml` alone), only in a pull request run (#7011 item 5), and
   the npm download store only on a `node_modules` cache miss. Jobs that install
   nothing set `package-manager-cache: false`.
+- **Main's `node_modules` for pull requests (off):** when the Depot CI variable
+  `CI_PR_MAIN_NM_CACHE` is `on`, a `ci.yml` pull request job restores the exact
+  `nm-main-` entry `cache-writer` saves on `main` (after its hidden-code scan)
+  and skips `npm ci` on a hit, about 1 to 2 minutes a job (GGC-2237). It stays
+  off until Depot confirms that a pull request job cannot save an entry another
+  run restores (#7011, probe #7012). A pull request run with it on writes a
+  different line in `CI gate`'s summary, so no `main` push reuses that run; those
+  pushes run every job.
 
 ## Secrets (Depot CI settings)
 

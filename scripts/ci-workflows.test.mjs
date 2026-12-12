@@ -231,6 +231,21 @@ const apiShardFlags = (index) => [
 ];
 /** The words of a shell script, with its line continuations joined. */
 const shellWords = (script) => script.replace(/\\\n/g, ' ').trim().split(/\s+/);
+/**
+ * A shard step's script, pinned whole: it writes the plan's jest arguments
+ * (scripts/ci/api-unit-affected.mjs) to a file, reads them into SCOPE, then
+ * runs test:ci with the shard flags and SCOPE last.
+ */
+const API_PLAN = '"$RUNNER_TEMP/api-unit-plan.json"';
+const API_SCOPE_LINES = [
+  'set -euo pipefail',
+  `node scripts/ci/api-unit-affected.mjs jest-args --plan ${API_PLAN} > "$RUNNER_TEMP/api-unit-args"`,
+  'mapfile -t SCOPE < "$RUNNER_TEMP/api-unit-args"',
+];
+/** The words of a shard step's jest command, from `npm` on. */
+const apiShardJestWords = (script) => shellWords(script.slice(script.indexOf('npm run test:ci')));
+/** The plan step every shard and the join run, on the same checkout. */
+const API_PLAN_RUN = `node scripts/ci/api-unit-affected.mjs plan --event "$EVENT" --out ${API_PLAN}`;
 
 const CI = '.depot/workflows/ci.yml';
 const SETUP = '.depot/actions/setup-node-monorepo/action.yml';
@@ -1748,7 +1763,7 @@ test('coverage thresholds keep their floors and apply unless a shard runs', () =
 
 test('the api test shards run test:ci with 4 workers, and the local test script keeps 2', () => {
   for (let index = 1; index <= API_SHARDS; index += 1) {
-    const words = shellWords(workflowStepScript(read(CI), `Run shard ${index} of ${API_SHARDS}`));
+    const words = apiShardJestWords(workflowStepScript(read(CI), `Run shard ${index} of ${API_SHARDS}`));
     assert.deepEqual(words.slice(0, 6), ['npm', 'run', 'test:ci', '-w', 'gogocash-api', '--'], `shard ${index} must run the CI script`);
   }
   const scripts = JSON.parse(read('apps/api/package.json')).scripts;
@@ -1843,22 +1858,31 @@ test('api · tests: the join needs every shard and fails unless each one succeed
   assert.match(download, new RegExp(`^ {10}pattern: ${SHARD_ARTIFACT}\\*$`, 'm'));
   assert.match(download, /^ {10}path: \$\{\{ runner\.temp \}\}\/api-test-shards$/m);
   assert.doesNotMatch(download, /merge-multiple/, 'each shard keeps its own folder, the one the join reads');
+  const plan = stepBlock(join, 'Pick the api spec files');
+  assert.equal(runLines(plan)[0], API_PLAN_RUN, 'the join plans as the shards do');
+  assert.match(plan, /^ {8}id: plan$/m);
+  assert.match(plan, /^ {10}EVENT: \$\{\{ github\.event_name \}\}$/m);
+  assert.match(join, /^ {4}outputs:\n {6}scope: \$\{\{ steps\.plan\.outputs\.scope \}\}$/m, 'CI gate reads the scope the join planned');
   assert.equal(
-    runLines(stepBlock(join, 'List every api spec file'))[0],
-    'npm run test:ci -w gogocash-api -- --listTests --json --outputFile="$RUNNER_TEMP/api-spec-files.json"',
+    workflowStepScript(ci, 'List every api spec file'),
+    [
+      ...API_SCOPE_LINES,
+      'npm run test:ci -w gogocash-api -- --listTests --json --outputFile="$RUNNER_TEMP/api-spec-files.json" "${SCOPE[@]}"',
+    ].join('\n'),
     "the join takes jest's own list, from the shards' command without --shard",
   );
   assert.equal(
     runLines(stepBlock(join, 'Join the shards and enforce the coverage thresholds'))[0],
-    `node scripts/ci/api-test-shards.mjs join --shards ${API_SHARDS} --dir "$RUNNER_TEMP/api-test-shards" --list "$RUNNER_TEMP/api-spec-files.json"`,
+    `node scripts/ci/api-test-shards.mjs join --shards ${API_SHARDS} --dir "$RUNNER_TEMP/api-test-shards" --list "$RUNNER_TEMP/api-spec-files.json" --plan ${API_PLAN}`,
   );
   const order = [
     'Require every shard to have passed',
     "Download every shard's coverage and file lists",
+    'Pick the api spec files',
     'List every api spec file',
     'Join the shards and enforce the coverage thresholds',
   ].map((name) => steps.findIndex((step) => step.includes(`- name: ${name}`)));
-  assert.deepEqual([...order].sort((a, b) => a - b), order, 'results, download, list, then join');
+  assert.deepEqual([...order].sort((a, b) => a - b), order, 'results, download, plan, list, then join');
   assert.equal(order.at(-1), steps.length - 1, 'the join is the last step');
 });
 
@@ -1948,15 +1972,21 @@ test('api · tests: each shard job is the old api-test job plus the shard flags,
     assert.doesNotMatch(block, /continue-on-error|\|\| true|set \+e/, `${job} must fail when its tests fail`);
     assert.doesNotMatch(block, /^ {8}if:/m, `no step of ${job} may be skipped`);
     const steps = jobSteps(block);
-    assert.equal(steps.length, 4, `${job}: checkout, setup, the tests, the upload`);
+    assert.equal(steps.length, 5, `${job}: checkout, setup, the plan, the tests, the upload`);
     assert.match(steps[0], /^ {6}- uses: actions\/checkout@[0-9a-f]{40} /);
+    assert.match(steps[0], /^ {10}fetch-depth: 2$/m, `${job}: the plan reads the merge commit's first parent`);
     assert.match(steps[1], /^ {6}- uses: \.\/\.depot\/actions\/setup-node-monorepo\s*$/);
+    assert.match(steps[2], /^ {6}- name: Pick the api spec files$/m);
+    assert.equal(runLines(steps[2])[0], API_PLAN_RUN, `${job} plans from the event and the change`);
+    assert.match(steps[2], /^ {10}EVENT: \$\{\{ github\.event_name \}\}$/m);
+    const script = workflowStepScript(ci, `Run shard ${index} of ${API_SHARDS}`);
+    assert.deepEqual(script.split('\n').slice(0, API_SCOPE_LINES.length), API_SCOPE_LINES, `${job} reads the plan's jest arguments, failing if it cannot`);
     assert.deepEqual(
-      shellWords(workflowStepScript(ci, `Run shard ${index} of ${API_SHARDS}`)),
-      ['npm', 'run', 'test:ci', '-w', 'gogocash-api', '--', ...apiShardFlags(index)],
-      `${job} must run test:ci with the shard flags and nothing else`,
+      apiShardJestWords(script),
+      ['npm', 'run', 'test:ci', '-w', 'gogocash-api', '--', ...apiShardFlags(index), '"${SCOPE[@]}"'],
+      `${job} must run test:ci with the shard flags and the plan's scope, and nothing else`,
     );
-    const upload = steps[3];
+    const upload = steps[4];
     assert.match(upload, /^ {8}uses: actions\/upload-artifact@[0-9a-f]{40} /m);
     assert.match(upload, new RegExp(`^ {10}name: ${SHARD_ARTIFACT}${index}$`, 'm'), 'the name the join downloads and reads');
     for (const file of ['coverage-final.json', SHARD_REPORT]) {
@@ -2126,9 +2156,11 @@ test('api · tests: the join fails on a missing shard, a failed shard, a stray s
     };
     const list = join(dir, 'list.json');
     writeFileSync(list, JSON.stringify(files.flat().map((file) => join(apiRoot, file))));
+    const fullPlan = join(dir, 'plan.json');
+    writeFileSync(fullPlan, JSON.stringify({ scope: 'full', reason: 'a push run takes every spec', total: 3, specs: [] }));
     const run = () => {
       const lines = [];
-      const code = apiTestShardsMain(['join', '--shards', '3', '--dir', dir, '--list', list], {
+      const code = apiTestShardsMain(['join', '--shards', '3', '--dir', dir, '--list', list, '--plan', fullPlan], {
         log: (line) => lines.push(line),
         error: (line) => lines.push(line),
       });
@@ -2172,6 +2204,8 @@ test('api · tests: the join fails when no shard loaded a source file or the mer
     const specs = ['a.spec.ts', 'b.spec.ts', 'c.spec.ts'];
     const list = join(dir, 'list.json');
     writeFileSync(list, JSON.stringify(specs.map((file) => join(apiRoot, file))));
+    const fullPlan = join(dir, 'plan.json');
+    writeFileSync(fullPlan, JSON.stringify({ scope: 'full', reason: 'a push run takes every spec', total: 3, specs: [] }));
     const results = {
       numTotalTestSuites: 1,
       numPassedTestSuites: 1,
@@ -2197,7 +2231,7 @@ test('api · tests: the join fails when no shard loaded a source file or the mer
       });
     const run = () => {
       const lines = [];
-      const code = apiTestShardsMain(['join', '--shards', '3', '--dir', dir, '--list', list], {
+      const code = apiTestShardsMain(['join', '--shards', '3', '--dir', dir, '--list', list, '--plan', fullPlan], {
         log: (line) => lines.push(line),
         error: (line) => lines.push(line),
       });
@@ -7193,8 +7227,8 @@ test('cache keys start a main namespace that no pre-#6768 entry can match (#6768
   );
   assert.equal(
     cacheSteps.length,
-    10,
-    'composite 3 restores + 2 writer lookups + 2 saves, trivy restore + save, writer .turbo save',
+    11,
+    "composite 3 restores + main's node_modules switch + 2 writer lookups + 2 saves, trivy restore + save, writer .turbo save",
   );
   const asLinux = (template) =>
     template.replaceAll('${{ runner.os }}', 'Linux').replace(/\$\{\{[^}]*\}\}/g, 'x');
@@ -7405,12 +7439,15 @@ const placeOf = ({ file, job, step }) => `${file}${job ? ` ${job}` : ''}: ${step
 // steps (by id) that find an entry under their exact key. `cacheRestore` is
 // the caller's cache-restore input: "false", the default, unless it passes
 // one (#7020 cut 2).
-const simulateSetup = ({ event, cacheWrite, cacheRestore = 'false', hits = [] }) => {
+const simulateSetup = ({ event, cacheWrite, cacheRestore = 'false', hits = [], mainCache = '' }) => {
   const steps = compositeSteps(read(SETUP));
   const values = {
     'github.event_name': event,
     'inputs.cache-write': cacheWrite,
     'inputs.cache-restore': cacheRestore,
+    // ci.yml's CI_PR_MAIN_NM_CACHE switch (GGC-2237): empty unless the Depot
+    // CI variable is "on", and no other workflow sets it.
+    'env.CI_PR_MAIN_NM_CACHE': mainCache,
   };
   for (const step of steps) if (stepId(step)) values[`steps.${stepId(step)}.outputs.cache-hit`] = '';
   const ran = [];
@@ -7465,6 +7502,7 @@ test('only a pull request run restores a cache: every restore under .depot and i
   assert.deepEqual(
     restores.map(placeOf).sort(),
     [
+      `${SETUP}: ${MAIN_NM_SWITCH}`,
       `${SETUP}: Restore node_modules`,
       `${SETUP}: Restore npm download store`,
       `${SETUP}: Restore turbo cache`,
@@ -7580,6 +7618,7 @@ test('no workflow or composite uses a combined cache (actions/cache or a setup a
 // as strong as the main run it replaces when the pull request run installed
 // the same way.
 const SETUP_USES = './.depot/actions/setup-node-monorepo';
+const MAIN_NM_SWITCH = "Restore main's node_modules (ci.yml switch)";
 const usesSetup = (step) => usesOf(step) === SETUP_USES;
 // A setup step's `with:` inputs, as one object of unquoted values. Only
 // one-line values: a block value fails.
@@ -7599,12 +7638,85 @@ const setupStepInputs = (step) => {
   return inputs;
 };
 
+test("the switch that lets ci.yml pull request jobs restore main's node_modules is off unless the Depot CI variable is on, restores main's key only, and keeps its runs out of the main push reuse (GGC-2237)", () => {
+  const raw = read(SETUP);
+  const step = compositeSteps(raw).find((candidate) => stepTitle(candidate) === MAIN_NM_SWITCH);
+  assert.ok(step, 'the composite must have the switch step');
+  assert.equal(
+    stepCondition(step),
+    "github.event_name == 'pull_request' && inputs.cache-restore != 'true' && inputs.cache-write != 'true' && env.CI_PR_MAIN_NM_CACHE == 'on'",
+  );
+  assert.match(step, /uses:\s*actions\/cache\/restore@[0-9a-f]{40}/, 'it restores only, never saves');
+  const writerKey = cacheKey(compositeSteps(raw).find((candidate) => stepId(candidate) === 'nm-lookup'));
+  assert.equal(cacheKey(step), writerKey, "it restores exactly the key ci.yml cache-writer saves");
+  assert.deepEqual(restoreKeys(step), [], 'no prefix fallback: main\'s exact entry or a clean install');
+
+  // ci.yml maps the variable, and nothing else sets the env name.
+  const ci = read(CI);
+  assert.match(ci, /^env:\n(?: {2}.+\n)*? {2}CI_PR_MAIN_NM_CACHE: \$\{\{ vars\.CI_PR_MAIN_NM_CACHE \}\}$/m);
+  for (const file of activeFiles()) {
+    const hits = stripComments(read(file)).split('\n').filter((line) => /^\s*CI_PR_MAIN_NM_CACHE:/.test(line));
+    if (file === CI) assert.equal(hits.length, 1, 'ci.yml sets it once, at workflow level');
+    else assert.deepEqual(hits, [], `${file} must not set CI_PR_MAIN_NM_CACHE`);
+  }
+
+  // Off (the default): every ci.yml pull request job installs from a clean
+  // tree, as the #7020 cut 2 test below requires.
+  const everyKey = ['nm-cache', 'nm-main-cache', 'npm-store', 'nm-lookup', 'npm-store-lookup'];
+  const off = simulateSetup({ event: 'pull_request', cacheWrite: 'false', hits: everyKey });
+  assert.deepEqual(off.filter(unpacksCache).map(stepTitle), []);
+  // On: a pull request run restores main's node_modules and skips npm ci on a
+  // hit; it runs npm ci on a miss; no other event restores; the cache writer
+  // and perf-budgets' own opt-in never take this path.
+  const onHit = simulateSetup({ event: 'pull_request', cacheWrite: 'false', hits: everyKey, mainCache: 'on' });
+  assert.deepEqual(onHit.filter(unpacksCache).map(stepTitle), [MAIN_NM_SWITCH]);
+  assert.ok(!onHit.map(stepTitle).includes(INSTALL), 'a hit skips npm ci');
+  // ...but not npm ci's lockfile check: the key hashes the lockfile only, so a
+  // hit must still fail where a package.json no longer matches it.
+  const LOCK_CHECK = 'Check package.json files match the lockfile (main-cache hit)';
+  assert.ok(onHit.map(stepTitle).includes(LOCK_CHECK), 'a hit still checks package.json against the lockfile');
+  const lockCheck = compositeSteps(raw).find((candidate) => stepTitle(candidate) === LOCK_CHECK);
+  assert.equal(stepCondition(lockCheck), "steps.nm-main-cache.outputs.cache-hit == 'true'");
+  assert.match(lockCheck, /^\s*run: npm ci --include=dev --dry-run --ignore-scripts --no-audit --no-fund\s*$/m);
+  const names = compositeSteps(raw).map(stepTitle);
+  assert.ok(names.indexOf('Verify repository npm version') < names.indexOf(LOCK_CHECK), 'it runs with the pinned npm');
+  const onMiss = simulateSetup({ event: 'pull_request', cacheWrite: 'false', hits: [], mainCache: 'on' });
+  assert.ok(onMiss.map(stepTitle).includes(INSTALL), 'a miss runs npm ci');
+  assert.ok(!onMiss.map(stepTitle).includes(LOCK_CHECK), 'a miss leaves the check to npm ci itself');
+  for (const event of ['push', 'schedule', 'workflow_dispatch', 'api', 'merge_group', 'pull_request_target']) {
+    const ran = simulateSetup({ event, cacheWrite: 'false', hits: everyKey, mainCache: 'on' });
+    assert.deepEqual(ran.filter(unpacksCache).map(stepTitle), [], `${event}: no entry unpacked`);
+  }
+  assert.deepEqual(
+    simulateSetup({ event: 'pull_request', cacheWrite: 'true', hits: everyKey, mainCache: 'on' }).filter(unpacksCache).map(stepTitle),
+    [],
+    'the cache writer never restores',
+  );
+  assert.ok(
+    !simulateSetup({ event: 'pull_request', cacheWrite: 'false', cacheRestore: 'true', hits: everyKey, mainCache: 'on' })
+      .map(stepTitle)
+      .includes(MAIN_NM_SWITCH),
+    'perf-budgets keeps its own restore',
+  );
+
+  // A run with the switch on writes a different summary line, which the main
+  // push reuse does not match, so no main push reuses it.
+  const record = stepBlock(jobBlock(ci, 'ci-gate'), 'Record the tested merge commit (pull request runs)');
+  assert.match(record, /main_cache="\$\{CI_PR_MAIN_NM_CACHE:-\}"/);
+  assert.match(record, /"\$\{main_cache,,\}" == "on"/, 'compared lower-cased, as the composite\'s == compares');
+  assert.match(record, /with main's node_modules cache allowed\./);
+  assert.ok(
+    record.indexOf("with main's node_modules cache allowed.") < record.indexOf('installed from a clean tree.'),
+    'the switch is checked before the clean-tree line',
+  );
+});
+
 test('every ci.yml job installs from a clean tree on a pull request, exactly as a push does, and restores nothing a job could have written (#7020 cut 2)', () => {
   const raw = read(SETUP);
   const input = /^ {2}cache-restore:\n((?: {4}.+\n)+)/m.exec(raw)?.[1] ?? '';
   assert.match(input, /^ {4}default:\s*"false"\s*$/m, 'cache-restore must default to "false": a caller restores only when it opts in');
   // Each composite restore needs both a pull request run and the opt-in.
-  const restores = compositeSteps(raw).filter(unpacksCache);
+  const restores = compositeSteps(raw).filter(unpacksCache).filter((step) => stepTitle(step) !== MAIN_NM_SWITCH);
   assert.deepEqual(restores.map(stepTitle), ['Restore node_modules', 'Restore npm download store', 'Restore turbo cache']);
   for (const step of restores) {
     const parts = conjuncts(stepCondition(step));
@@ -8222,14 +8334,20 @@ test('CI gate names the merge commit a pull request run tested, and the pull req
   assert.deepEqual(steps.map(stepTitle), [
     'Require every gate job to have passed (or been skipped)',
     'Record the tested merge commit (pull request runs)',
+    'Say that the push to main reruns every api spec (affected api tests)',
     'Name the reused pull request run (identical-tree push to main)',
   ]);
-  // Only the first step reads a job result; both new steps run only after it passed.
+  // Only the first step reads a job result; the later steps run only after it passed.
   assert.deepEqual(gateResultReferences(steps.slice(1).join('\n')), []);
-  assert.equal(stepCondition(steps[1]), "github.event_name == 'pull_request'");
+  // A run whose api tests took only the affected specs writes no tested line,
+  // so the push to main that merges it runs every job, the full api suite and
+  // its coverage thresholds included (scripts/ci/api-unit-affected.mjs).
+  assert.equal(stepCondition(steps[1]), "github.event_name == 'pull_request' && needs.api-test.outputs.scope != 'affected'");
   assert.deepEqual(ciStepEnv(steps[1]), { TESTED: '${{ github.sha }}' });
-  assert.equal(stepCondition(steps[2]), "needs.changes.outputs.reuse == 'true'");
-  assert.deepEqual(ciStepEnv(steps[2]), {
+  assert.equal(stepCondition(steps[2]), "github.event_name == 'pull_request' && needs.api-test.outputs.scope == 'affected'");
+  assert.doesNotMatch(steps[2], /Tested commit/, 'the affected note never writes the line a main push reuses');
+  assert.equal(stepCondition(steps[3]), "needs.changes.outputs.reuse == 'true'");
+  assert.deepEqual(ciStepEnv(steps[3]), {
     PR: '${{ needs.changes.outputs.reuse-pr }}',
     CHECK_RUN: '${{ needs.changes.outputs.reuse-check-run }}',
     MERGE_COMMIT: '${{ needs.changes.outputs.reuse-merge-commit }}',
@@ -8244,7 +8362,9 @@ test('CI gate names the merge commit a pull request run tested, and the pull req
       writeFileSync(summary, '');
       const result = spawnSync('bash', ['-c', ciStepScript(ci, 'ci-gate', stepName)], {
         encoding: 'utf8',
-        env: { ...scrubGitEnv(), GITHUB_STEP_SUMMARY: summary, ...env },
+        // The main-cache switch is set here, never inherited: a Depot variable
+        // set to on must not change what this contract test expects.
+        env: { ...scrubGitEnv(), CI_PR_MAIN_NM_CACHE: '', GITHUB_STEP_SUMMARY: summary, ...env },
       });
       return { status: result.status, summary: readFileSync(summary, 'utf8'), out: `${result.stdout}${result.stderr}` };
     };
@@ -8253,6 +8373,17 @@ test('CI gate names the merge commit a pull request run tested, and the pull req
     assert.equal(recorded.status, 0, recorded.out);
     assert.equal(recorded.summary, `${testedCommitLine(RM)}\n`);
     assert.equal(parseTestedCommit(recorded.summary), RM);
+    // With the switch on, the run names its commit but no main push may reuse it.
+    const cached = run('Record the tested merge commit (pull request runs)', { TESTED: RM, CI_PR_MAIN_NM_CACHE: 'on' });
+    assert.equal(cached.status, 0, cached.out);
+    assert.equal(cached.summary, `Tested commit ${RM}, with main's node_modules cache allowed.\n`);
+    assert.equal(parseTestedCommit(cached.summary), null, 'a run that allowed the main cache is never reused');
+    for (const value of ['ON', 'On']) {
+      const upper = run('Record the tested merge commit (pull request runs)', { TESTED: RM, CI_PR_MAIN_NM_CACHE: value });
+      assert.equal(parseTestedCommit(upper.summary), null, `${value} restores main's cache too, so it is never reused`);
+    }
+    const offValue = run('Record the tested merge commit (pull request runs)', { TESTED: RM, CI_PR_MAIN_NM_CACHE: 'off' });
+    assert.equal(offValue.summary, `${testedCommitLine(RM)}\n`, 'only the value on turns the switch on');
     const odd = run('Record the tested merge commit (pull request runs)', { TESTED: 'refs/pull/7001/merge' });
     assert.equal(odd.status, 0, 'an unreadable sha never fails a pull request gate');
     assert.equal(odd.summary, '', 'and is never recorded, so that run is never reused');
