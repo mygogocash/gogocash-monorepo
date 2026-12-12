@@ -334,10 +334,18 @@ describe('HTTP postback retries share the ingest credit fence (#2066)', () => {
 
   // SEC-9 postback-trust lookups: no stored row yet, and a mint with no
   // createdAt (legacy), so the purchase date is not judged against it.
+  // `db.startSession` is the transaction support the service checks for at
+  // boot (#8973). Only a write under a pull job's write fence opens a session,
+  // and a postback has no fence, so it throws if one is ever opened here.
   const conversionModel = {
     findOne: jest.fn(() => queryReturning(null)),
     findOneAndUpdate: jest.fn(),
     updateOne: jest.fn().mockResolvedValue({ acknowledged: true }),
+    db: {
+      startSession: jest.fn(() => {
+        throw new Error('a postback write must not open a session');
+      }),
+    },
   };
   const offerModel = {
     findOne: jest.fn().mockReturnValue({
