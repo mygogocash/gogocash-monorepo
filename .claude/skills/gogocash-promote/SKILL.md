@@ -225,9 +225,11 @@ container deploys"). The workflow tests and builds the image, deploys, and
 checks the live preview API; on a failed check it rolls back to the previous
 Worker version by itself. Then prove it yourself: the header
 `x-gogocash-container-worker-commit` on `https://api-preview.gogocash.co/health`
-must equal the full `origin/preview` SHA ("Prove what runs"), and the
-`postgres-migrate.yml` run on the preview push, if one ran, is green. This is
-the proof that the API runs the commit. Pre-deploy verify is not.
+and `revision` in `https://api-cf-preview.gogocash.co/offer/deployment-proof`
+(the commit the API process started with) must both equal the full
+`origin/preview` SHA ("Prove what runs"), and the `postgres-migrate.yml` run on
+the preview push, if one ran, is green. This is the proof that the API runs the
+commit. Pre-deploy verify is not.
 
 **Step 2 (needs the founder's go, twice). Apply the production migration, only
 when the release adds one.** Run this **before** Promote, so the new Workers
@@ -235,27 +237,55 @@ never run ahead of the schema.
 Migrations stay compatible with the code that is still running (expand, then
 contract), because the old API keeps serving until step 4.
 
-```bash
-depot ci dispatch --org rf185j2sr5 \
-  --repo mygogocash/gogocash-monorepo \
-  --workflow postgres-migrate.yml --ref main \
-  --input lane=production --input mode=dry-run \
-  -o json
-```
+The workflow runs from `main` and applies every migration that is pending in
+`main`'s tree when the run starts. It compares only the database target with
+`confirm_target`, never the commit or the list of files, and an applied
+migration is not undone. So this procedure, not the workflow, binds the apply to
+the release you described:
 
-The dry run reads production with the owner credential, so it needs its own go.
-Read its log: it prints the `target` (`<host>/<database>`) and the migrations
-it would apply, and it fails on any changed or missing record. Show both to the
-founder. Then, on a go that names that exact target:
+1. **`main` holds no migration the release lacks.** This must print nothing. A
+   file listed here would reach production although it is not in the release:
 
-```bash
-depot ci dispatch --org rf185j2sr5 \
-  --repo mygogocash/gogocash-monorepo \
-  --workflow postgres-migrate.yml --ref main \
-  --input lane=production --input mode=apply \
-  --input confirm_target=<host>/<database-from-the-dry-run> \
-  -o json
-```
+   ```bash
+   git fetch origin main
+   git diff --name-only <preview-sha> origin/main -- apps/api/src/data-access/postgres/migrations
+   ```
+
+   If it prints a file, stop and tell the founder: those commits either go
+   through preview first (restart from step 1) or the release waits.
+2. **Dry run.** Note `git rev-parse origin/main` as `<main-sha>`, then:
+
+   ```bash
+   depot ci dispatch --org rf185j2sr5 \
+     --repo mygogocash/gogocash-monorepo \
+     --workflow postgres-migrate.yml --ref main \
+     --input lane=production --input mode=dry-run \
+     -o json
+   ```
+
+   The dry run reads production with the owner credential, so it needs its own
+   go. Confirm the run is on `<main-sha>` ("Dispatching container deploys").
+   Read its log: it prints the `target` (`<host>/<database>`) and the migrations
+   it would apply, and it fails on any changed or missing record. Show both to
+   the founder.
+3. **Apply**, on a go that names that exact target. The check is chained to the
+   dispatch, so the apply cannot run on a `main` that moved after the dry run:
+
+   ```bash
+   git fetch origin main \
+     && test "$(git rev-parse origin/main)" = <main-sha> \
+     && depot ci dispatch --org rf185j2sr5 \
+          --repo mygogocash/gogocash-monorepo \
+          --workflow postgres-migrate.yml --ref main \
+          --input lane=production --input mode=apply \
+          --input confirm_target=<host>/<database-from-the-dry-run> \
+          -o json
+   ```
+
+   If the test fails, nothing is dispatched: the dry run no longer describes
+   what an apply would do, so go back to 1. Confirm the apply run is on
+   `<main-sha>`, and when it finishes check that its log applied exactly the
+   files the dry run listed.
 
 The workflow runs only from `main`, refuses `apply` when `confirm_target` is not
 the dry run's target, and re-runs the dry run after applying: pending, changed
@@ -315,8 +345,10 @@ After dispatching, prove each step yourself:
    failures: `pre-deploy-verify.yml`, `production-smoke.yml`, `devsecops.yml`,
    and `cloudflare-workers.yml`, `images.yml` and `postgres-migrate.yml` when
    their paths changed. Count only check runs from the apps in
-   `.depot/check-run-apps.json`. A migration drift check that fails here means
-   step 2 was skipped or did not finish.
+   `.depot/check-run-apps.json`. The SHA now has a `Pre-deploy verify` run from
+   the preview push and one from the production push: wait for both, as
+   "Status" explains. A migration drift check that fails here means step 2 was
+   skipped or did not finish.
 3. If the promoted range touched web or admin paths, confirm a
    `cloudflare-workers.yml` run exists for the production SHA. How Depot
    evaluates `on.push.paths` for a multi-commit fast-forward is not documented
@@ -328,38 +360,42 @@ After dispatching, prove each step yourself:
 
 **Step 4 (needs the founder's go, once per container). Deploy the production
 API container, then the worker container.** Two dispatches, each with its own
-go. Both run from `main` (why: "Watch-outs"), so before each one check that the
-two refs match:
-
-```bash
-git fetch origin main production
-test "$(git rev-parse origin/main)" = "$(git rev-parse origin/production)" && echo main equals production
-```
-
-If they differ, stop: `--ref main` would ship commits nobody promoted.
+go. Both run from `main` (why: "Watch-outs"), and the workflow checks only the
+name of the ref: a run on `main` deploys whatever `main` holds when it starts.
+So each dispatch is chained to a check that `main` still equals `production`, in
+one command, so that no merge can land between the check and the dispatch. Ask
+for no merges to `main` until both deploys are proved.
 
 The API first:
 
 ```bash
-depot ci dispatch --org rf185j2sr5 \
-  --repo mygogocash/gogocash-monorepo \
-  --workflow cloudflare-api-container.yml --ref main \
-  --input lane=production --input keep_warm=true \
-  -o json
+git fetch origin main production \
+  && test "$(git rev-parse origin/main)" = "$(git rev-parse origin/production)" \
+  && depot ci dispatch --org rf185j2sr5 \
+       --repo mygogocash/gogocash-monorepo \
+       --workflow cloudflare-api-container.yml --ref main \
+       --input lane=production --input keep_warm=true \
+       -o json
 ```
+
+If the test fails, nothing is dispatched: `--ref main` would ship commits nobody
+promoted. Stop and tell the founder. After a dispatch, confirm the run's SHA as
+"Dispatching container deploys" describes.
 
 `keep_warm=true` is required. Without it the deploy empties the 4-minute
 keep-warm cron and the API container goes cold.
 
 Then, only after that run has finished, its checks and your proof pass, and the
-founder has given the second go, the worker:
+founder has given the second go, the worker, chained to the same check:
 
 ```bash
-depot ci dispatch --org rf185j2sr5 \
-  --repo mygogocash/gogocash-monorepo \
-  --workflow cloudflare-api-container.yml --ref main \
-  --input lane=worker --input enable_crons=true \
-  -o json
+git fetch origin main production \
+  && test "$(git rev-parse origin/main)" = "$(git rev-parse origin/production)" \
+  && depot ci dispatch --org rf185j2sr5 \
+       --repo mygogocash/gogocash-monorepo \
+       --workflow cloudflare-api-container.yml --ref main \
+       --input lane=worker --input enable_crons=true \
+       -o json
 ```
 
 `enable_crons=true` is required. Without it the deploy pins `CRON_ENABLED=false`
@@ -371,8 +407,9 @@ since #9046, the rewarded-ad settlement sweep (every 10 minutes). Say so when
 you ask for that go.
 
 **Step 5. Health and smoke checks (read-only, no go needed).** Run the commands
-in "Prove what runs" for the API, the worker and the web Worker, and read the
-result of Pre-deploy verify and `production-smoke.yml` on the production SHA.
+in "Prove what runs" for the API, the worker (after its first keep-warm tick) and
+the web Worker, and read the result of Pre-deploy verify and
+`production-smoke.yml` on the production SHA.
 Report each check as PASS, FAIL or SKIPPED, with the command, as in the repo's
 handoff format.
 
@@ -390,12 +427,18 @@ The one workflow, `cloudflare-api-container.yml`, covers all three lanes.
   from `main` or the lane's own branch. Runs of one lane share a concurrency
   group and never cancel each other. The deploy builds the tip of the ref it
   runs on at dispatch time.
-- **Confirm the run's SHA right after dispatch.** The dispatch prints a run id.
-  Then
+- **Confirm the run's SHA right after dispatch** (the same read works for a
+  migration run). `cloudflare-api-container.yml` and `postgres-migrate.yml`
+  check the name of the ref, never the commit it points at, so this read is a
+  safeguard and not a guard. The dispatch prints a run id. Then
   `depot ci run list --org rf185j2sr5 --repo mygogocash/gogocash-monorepo --trigger workflow_dispatch --sha <first 12 hex of the approved SHA>`
   must list that run while it is queued or running. If the run shows up only
   without `--sha`, it is on another commit: cancel it at once
-  (`depot ci cancel <run_id> --org rf185j2sr5`) and tell the founder.
+  (`depot ci cancel <run_id> --org rf185j2sr5`) and tell the founder. The deploy
+  (or the SQL) starts only after the tests, the image build or the dependency
+  install, so an early cancel stops it before anything changes. A run that was
+  already past that point may have deployed: read "Prove what runs" and report
+  what is live.
 - **What it does.** Tests `@gogocash/api-container`, builds
   `apps/api/Dockerfile` on Depot, pushes the image to the Cloudflare registry,
   records the previous Worker version and deploys. Then it checks the live
@@ -404,7 +447,8 @@ The one workflow, `cloudflare-api-container.yml`, covers all three lanes.
   `/offer/deployment-proof` (200 on preview, 503 on production). The worker
   must report `role: worker` and `running: true`, and refuse public HTTP with
   `404 WORKER_HTTP_DISABLED`. A failed check rolls back to the recorded version
-  (only when one existed).
+  (only when one existed). The worker check can pass before the old worker
+  process is replaced ("Prove what runs").
 - **A missing secret** stops the first step with `Missing required Cloudflare
   secret: ... (scoped to cloudflare-api-container.yml)`. It is a Depot setting
   and the founder's: do not work around it.
@@ -437,21 +481,44 @@ workflow is not proof, the live response is. `<sha>` is the full 40-hex SHA.
 | Part | Read | Expect |
 | --- | --- | --- |
 | Production API container | header `x-gogocash-container-worker-commit` on `https://api.gogocash.co/health` | `<sha>` |
-| Preview API container | the same header on `https://api-preview.gogocash.co/health` | the preview SHA, after step 1 |
-| Worker container | `GET https://worker-cf-prod.gogocash.co/__container/status` | `role` `worker`, `running` true, `workerCommit` `<sha>` |
+| Preview API container | the same header on `https://api-preview.gogocash.co/health`, and `revision` on `https://api-cf-preview.gogocash.co/offer/deployment-proof` | both the preview SHA, after step 1 |
+| Worker container | `GET https://worker-cf-prod.gogocash.co/__container/status`, read after the first keep-warm tick that follows the deploy (below) | `role` `worker`, `running` true, `workerCommit` `<sha>`, and `lastStartedAt` later than the end of the deploy step |
 | Customer web Worker | header `x-gogocash-worker-commit` on `https://app.gogocash.co/`, and `commit` in `/env-manifest.json` | the tip, or an older commit with no watched path changed |
 | Admin Worker | `commit` in `/env-manifest.json`; from outside it is a 302 to Cloudflare Access | read it from the `cloudflare-workers.yml` run, which checks it with the Access service token |
 
 ```bash
 curl -sS -D - -o /dev/null https://api.gogocash.co/health | grep -i '^x-gogocash-container-worker-commit:'
-curl -sS "https://worker-cf-prod.gogocash.co/__container/status?cb=$(date -u +%s)" | jq '{role, running, workerCommit}'
+curl -sS "https://worker-cf-prod.gogocash.co/__container/status?cb=$(date -u +%s)" | jq '{role, running, workerCommit, bootCount, lastStartedAt}'
 curl -sS -D - -o /dev/null https://app.gogocash.co/ | grep -i '^x-gogocash-worker-commit:'
 curl -sS https://app.gogocash.co/env-manifest.json | jq -r .commit
 ```
 
-- The API commit header comes from the `WORKER_COMMIT` value the deploy sets,
-  and every response from the container Worker carries it. A status read does
-  not start a stopped container.
+- **What the commit proof shows.** The header and `workerCommit` both come from
+  the `WORKER_COMMIT` the deploy set on the Worker, so they name the deployed
+  Worker version, not the process inside the container. The controller
+  (`packages/api-container/src/container-controller.ts`) decides when the
+  process catches up:
+  - A request proxied to the API container (`/health`, any API route) first runs
+    `ensureReady`. It compares the container's fingerprint (image digest,
+    commit and forwarded env) with the new one, and destroys and restarts a
+    stale container before the request is served. So the header on a proxied
+    read after the deploy comes from a current process. The deploy pins
+    `API_CONTAINER_POOL_SIZE` to 1, so there is one API instance to reach.
+  - `GET /__container/status` never starts or replaces a container, and the
+    worker container refuses public HTTP, so only its keep-warm tick (every 4
+    minutes) runs `ensureReady`. Until the first tick after the deploy, the
+    status can read `running: true` with the new `workerCommit` while the old
+    process still runs, and the deploy workflow's own check can pass in that
+    window. Wait for the next tick and a minute to boot, read the status again,
+    and require `lastStartedAt` later than the end of the run's deploy step. A
+    `lastStartedAt` that is null or older means the old process may still run:
+    read again after the next tick, and report it if it has not moved after two
+    ticks. (Redeploying a commit that is already live replaces nothing, so
+    there `lastStartedAt` may stay as it was.)
+  - `revision` in `/offer/deployment-proof` is the commit the API process was
+    started with, so it is process-level proof. The API serves it on preview
+    only: production answers 503 by design, so production has the header read
+    above and nothing finer.
 - `GET https://api.gogocash.co/offer/deployment-proof` is **503 on production by
   design**. The preview API answers 200 with `gogocash.deployment-revision.v1`.
   The container direct hosts, `https://api-cf-prod.gogocash.co` and
@@ -513,13 +580,18 @@ pushed commit.
   step 1 deploy already proves the API runs the commit.
 - **Container deploys run from `main`, and only while `main` equals
   `production`.** The workflow's own guard allows `--ref production`, and that is
-  the intended ref. It failed on 12 Dec 2026 at its first step (run
+  the safe ref: `production` moves only by Promote, so a run on it can only build
+  a promoted commit. It failed on 12 Dec 2026 at its first step (run
   `fszhr4t3g2`), because the Depot secret variant that holds
   `CLOUDFLARE_CONTAINERS_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` for this workflow
   was scoped to `main` and `preview` (the workflows README says `main`,
   `preview` and `production`). The 11 Dec release also deployed the API from
-  `main`. Use `--ref production` once the founder widens that scope; do not
-  change Depot settings yourself.
+  `main`. Until the founder widens that scope, a run on `main` is the only
+  option, and nothing in the workflow checks that `main` is promoted: it
+  compares the name of the ref, never the commit. The chained check in step 4,
+  the run-SHA read after the dispatch and a quiet `main` are then the only
+  guards, so ask the founder to widen the scope. Do not change Depot settings
+  yourself.
 - **Hourly promote.** `promote.yml` moves preview at :17 UTC. Promote refuses a
   SHA preview has moved past: restart from step 1 for the new tip, or ask the
   founder. Keep `main` quiet from about :12 past the hour until that run's
@@ -550,11 +622,30 @@ git rev-parse origin/main origin/preview origin/production
 git rev-list --left-right --count origin/production...origin/preview
 node scripts/release-readiness.mjs --strict --commit <sha>
 gh api "repos/mygogocash/gogocash-monorepo/commits/<sha>/check-runs?filter=all" --paginate \
-  --jq '.check_runs[] | select(.name | test("Pre-deploy verify|CI gate|Release readiness")) | [.app.id, .name, .status, .conclusion] | @tsv'
+  --jq '.check_runs[] | select(.name | test("Pre-deploy verify|CI gate|Release readiness")) | [.id, .app.id, .name, .status, .conclusion, .started_at, .details_url] | @tsv'
 ```
 
 `filter=all` keeps an earlier failed attempt visible; `latest` hides it. Keep
 only rows whose app id is in `.depot/check-run-apps.json`.
+
+**A row does not say which push made it.** A SHA that went to `preview` and then
+to `production` has a `Pre-deploy verify` run from each push, with the same name
+from the same app. A passing preview run is no evidence about the production
+push, and a running production run beside a passing one is still running. So
+count runs, not names: after a Promote, production evidence needs at least two
+`Pre-deploy verify` rows on the SHA, none queued or in progress, all
+successful. To see which run is which, list them:
+
+```bash
+depot ci run list --org rf185j2sr5 --repo mygogocash/gogocash-monorepo \
+  --sha <first 12 hex> --trigger push \
+  --status queued --status running --status finished --status failed -o json
+```
+
+The JSON gives each run's trigger, ref and status
+([lesson](../../../docs/agents/lessons/CI/2026-11-26-recount-a-lane-from-depot-ci-run-list.md)).
+Note the id of the run whose ref is `production` and read that run with
+`depot ci status <run_id> --org rf185j2sr5 -o json`.
 
 - `images.yml` is path-filtered: read its `on.push.paths` before calling an
   absent Images run legitimate; a lockfile-only SHA does get one.
