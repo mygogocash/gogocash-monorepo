@@ -321,14 +321,14 @@ export default function UsersTable() {
 
   const cardList = useAdminCardList();
 
+  // Only the member ID and fixed words go in the address, never a name or an
+  // email (redesign/ui/useAddressView.ts). The detail page's header reads the
+  // name from the member record it loads by that ID.
   const navigateToUserInfo = (
     user: RegularUser,
     opts?: { editUser?: boolean },
   ) => {
-    const params = new URLSearchParams({
-      from: "users",
-      name: user.username || user.email || "User",
-    });
+    const params = new URLSearchParams({ from: "users" });
     if (opts?.editUser) params.set("editUser", "1");
     router.push(`/withdraw/${user._id}?${params.toString()}`);
   };
