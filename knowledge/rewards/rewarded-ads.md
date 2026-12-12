@@ -115,6 +115,21 @@ consumed permit that paid nothing, and Google's retry was answered
   logging `rewarded_ads_ssv_refusal_stands reason=<reason>` without ids.
   Points already written under the permit's key still replay as paid. A
   member reopened that way gets those points only through an admin grant.
+- A closure can be undone, so the callback answers a closed refusal as final
+  only once its mark is stored (#9095 review). When the mark cannot be stored
+  (a store error, or a Postgres database before migration 0067), it answers
+  503 `REWARDED_ADS_REFUSAL_UNRECORDED` instead and logs
+  `rewarded_ads_ssv_refusal_unrecorded reason=member_closed` with the error
+  class and code only, and Google retries. No refusal was made then: a later
+  delivery decides again, as a first delivery arriving then would, so a member
+  who cancelled the deletion by then is paid. A merge or a missing member
+  cannot be undone and a retry refuses it again, so that mark stays best
+  effort. The sweep reads the stored refusal again just before its write: a
+  refusal a retried callback stored after the run read the permit stands, is
+  counted `final` and logged
+  `rewarded_ads_settlement_refusal_stands reason=<reason>` (the callback
+  logged the refusal already). What remains is a deletion cancelled in the
+  milliseconds between that read and the locked write.
 - Only an ad whose points were written reads as granted (founder's
   server-only rule, 12 Dec 2026, #9095). The status's `lastGrantAt` is the
   last consumed permit with a settle mark and no reason (or
@@ -208,7 +223,10 @@ sweep's partial index. Only the mark and the sweep's read use them, so the
 code may reach a database before the migration: callbacks still pay (each
 logs `rewarded_ads_settle_mark_failed`) and every sweep run fails with
 `rewarded_ads_settlement_run_failed` until 0067 is applied. The first run
-after it replays the permits consumed in between, as above. On MongoDB the
+after it replays the permits consumed in between, as above. Since #9095 a
+closed member's callback also answers 503 there (no refusal can be stored),
+and the status counts every consumed permit as granted, a refused one too. So
+apply 0067 to a database before #9095's code serves it. On MongoDB the
 permit schema declares the same read's index
 (`idx_rewarded_ad_permit_unsettled`: status, settle time, then the read's
 order), which Mongoose builds at boot.

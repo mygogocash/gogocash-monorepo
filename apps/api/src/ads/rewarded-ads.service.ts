@@ -641,15 +641,50 @@ export class RewardedAdsService {
    * merged into another account, closed (anonymized, or a deletion
    * scheduled), or gone. Nothing is paid, now or by the sweep: the permit is
    * marked so the sweep leaves it, and the refusal is logged without ids.
+   *
+   * A closure can be undone (a cancelled deletion), so a closed refusal is
+   * answered as final only once its mark is stored (#9095 review): a retry
+   * and the sweep read it back. A merge or a missing member cannot be undone
+   * and a retry refuses it again, so that mark stays best effort.
    */
   private async refusedCallback(
     permitId: string,
     reason: Exclude<LockedCredit, 'paid'>,
     now: Date,
   ): Promise<RewardedAdSsvResult> {
-    await this.markSettled(permitId, now, reason);
+    if (reason === 'member_closed') {
+      await this.storeRefusal(permitId, reason, now);
+    } else {
+      await this.markSettled(permitId, now, reason);
+    }
     this.logger.error(`rewarded_ads_ssv_unpaid reason=${reason}`);
     return { ok: true, minted: false, reason };
+  }
+
+  /**
+   * Store a refusal the callback is about to answer as final. When it cannot
+   * be stored (a store error, or a Postgres database that migration 0067 has
+   * not reached), answer an error instead, logged without ids, so Google
+   * retries: never a final refusal that no retry or sweep can read back. No
+   * refusal was made then, so a later delivery decides again, as a first
+   * delivery arriving then would.
+   */
+  private async storeRefusal(
+    permitId: string,
+    reason: Exclude<LockedCredit, 'paid'>,
+    now: Date,
+  ): Promise<void> {
+    try {
+      await this.permits.markSettled(permitId, now, reason);
+    } catch (error) {
+      this.logger.error(
+        `rewarded_ads_ssv_refusal_unrecorded reason=${reason} ${describeError(error)}`,
+      );
+      throw new ServiceUnavailableException({
+        code: 'REWARDED_ADS_REFUSAL_UNRECORDED',
+        message: 'Rewarded ads are temporarily unavailable.',
+      });
+    }
   }
 
   /**
@@ -831,12 +866,22 @@ export class RewardedAdsService {
    * replays first. A quest double paid here whose member was merged before
    * its reversal check could be trusted is marked final too
    * (`double_reversal_unverified`): its points stand, logged for review.
+   * A refusal a retried callback stored after the run read the permit stands
+   * (#9095 review): nothing is written over it, even for a member open again
+   * by then, and the callback has logged it already.
    */
   private async settlePermit(
     permit: StoredRewardedAdPermit,
     todaysRate: number,
     now: Date,
   ): Promise<'settled' | 'final'> {
+    const stored = await this.permits.findSettledReason(permit.permit_id);
+    if (isRefusalReason(stored)) {
+      this.logger.warn(
+        `rewarded_ads_settlement_refusal_stands reason=${stored}`,
+      );
+      return 'final';
+    }
     const userId = String(permit.user_id);
     let reason: PermitSettledReason | null = null;
     try {

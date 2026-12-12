@@ -81,14 +81,14 @@ describePostgres(
       Object.assign(process.env, previous);
     });
 
-    function harness() {
+    function harness(onSchema: string = schema) {
       const db = toPgExecutor(pool);
-      const usersTable = pgTable('users', schema);
-      const pointsTable = pgTable('points', schema);
-      const permitsTable = pgTable('rewarded_ad_permits', schema);
-      const permits = new PostgresRewardedAdPermitAdapter(pool, schema);
+      const usersTable = pgTable('users', onSchema);
+      const pointsTable = pgTable('points', onSchema);
+      const permitsTable = pgTable('rewarded_ad_permits', onSchema);
+      const permits = new PostgresRewardedAdPermitAdapter(pool, onSchema);
       const pointService = new PointService(
-        new PostgresPointStoreAdapter(pool, schema),
+        new PostgresPointStoreAdapter(pool, onSchema),
         { capture: jest.fn(async () => undefined) } as never,
         {} as never,
         {} as never,
@@ -103,7 +103,7 @@ describePostgres(
           verify: jest.fn(async (query: string) => JSON.parse(query)),
         } as never,
         new RewardedAdsDoubleService(
-          new PostgresAdDoubleLedgerAdapter(pool, { schema }),
+          new PostgresAdDoubleLedgerAdapter(pool, { schema: onSchema }),
           permits,
         ),
       );
@@ -321,6 +321,54 @@ describePostgres(
       expect(status.lastGrantAt).toBe(
         (await h.permitOf(paidPermit))?.updated_at.toISOString(),
       );
+    });
+
+    // CodeRabbit on #9095 (review of 73a0aca0e): a closed refusal is final
+    // only once stored. A database migration 0067 has not reached can store
+    // none, so there the callback answers a closed member an error, and
+    // Google retries, instead of a final refusal no retry can read back.
+    it('answers a closed member an error, not a final refusal, on a database before migration 0067, writes nothing, and still pays an open member', async () => {
+      const error = jest
+        .spyOn(Logger.prototype, 'error')
+        .mockImplementation(() => undefined);
+      jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+      const pre0067 = await server.createSchema('rewardedadcallbackpre0067');
+      await applyAllMigrations(pool, pre0067);
+      await pool.query(
+        `ALTER TABLE "${pre0067}".rewarded_ad_permits
+           DROP COLUMN points_settled_at,
+           DROP COLUMN points_settled_reason`,
+      );
+      const h = harness(pre0067);
+      const closedId = newHexId();
+      await h.addMember(closedId, 'pre0067-closed@example.com');
+      const closedPermit = await h.issued(closedId);
+      await h.scheduleDeletion(closedId);
+
+      // The first delivery and Google's retry: neither is answered final.
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        await expect(
+          h.ssv(closedId, closedPermit, 'pg-tx-pre0067-closed'),
+        ).rejects.toMatchObject({
+          response: { code: 'REWARDED_ADS_REFUSAL_UNRECORDED' },
+        });
+      }
+      expect(await h.rowsUnder('ssv:pg-tx-pre0067-closed')).toBe(0);
+      expect(await h.lockSeq(closedId)).toBe(1);
+      // undefined_column (42703): the settle columns are not there yet.
+      expect(error).toHaveBeenCalledWith(
+        expect.stringMatching(
+          /^rewarded_ads_ssv_refusal_unrecorded reason=member_closed name=\w+ code=42703$/,
+        ),
+      );
+
+      const openId = newHexId();
+      await h.addMember(openId, 'pre0067-open@example.com');
+      const openPermit = await h.issued(openId);
+      await expect(
+        h.ssv(openId, openPermit, 'pg-tx-pre0067-open'),
+      ).resolves.toEqual({ ok: true, minted: true });
+      expect(await h.rowsUnder('ssv:pg-tx-pre0067-open')).toBe(1);
     });
   },
 );
