@@ -223,13 +223,13 @@ Do this only when `origin/preview` is the SHA you mean to release; the run
 deploys the tip of the ref it runs on. Confirm the run's SHA (see "Dispatching
 container deploys"). The workflow tests and builds the image, deploys, and
 checks the live preview API; on a failed check it rolls back to the previous
-Worker version by itself. Then prove it yourself: the header
-`x-gogocash-container-worker-commit` on `https://api-preview.gogocash.co/health`
-and `revision` in `https://api-cf-preview.gogocash.co/offer/deployment-proof`
-(the commit the API process started with) must both equal the full
-`origin/preview` SHA ("Prove what runs"), and the `postgres-migrate.yml` run on
-the preview push, if one ran, is green. This is the proof that the API runs the
-commit. Pre-deploy verify is not.
+Worker version by itself. Then prove it yourself:
+`https://api-preview.gogocash.co/health` must answer `200`, and its header
+`x-gogocash-container-worker-commit` and `revision` in
+`https://api-cf-preview.gogocash.co/offer/deployment-proof` (the commit the API
+process started with) must both equal the full `origin/preview` SHA ("Prove what
+runs"), and the `postgres-migrate.yml` run on the preview push, if one ran, is
+green. This is the proof that the API runs the commit. Pre-deploy verify is not.
 
 **Step 2 (needs the founder's go, twice). Apply the production migration, only
 when the release adds one.** Run this **before** Promote, so the new Workers
@@ -412,7 +412,9 @@ you ask for that go.
 **Step 5. Health and smoke checks (read-only, no go needed).** Run the commands
 in "Prove what runs" for the API, the worker (after its first keep-warm tick) and
 the web Worker, and read the result of Pre-deploy verify and
-`production-smoke.yml` on the production SHA.
+`production-smoke.yml` on the production SHA. The API and the web Worker pass
+only with HTTP `200` as well as the SHA in the header: the API controller answers
+`503` with the same header when it cannot start the container.
 Report each check as PASS, FAIL or SKIPPED, with the command, as in the repo's
 handoff format. The worker status read proves the Worker version and a started
 container, not worker health or the process version: report those two as
@@ -495,16 +497,16 @@ workflow is not proof, the live response is. `<sha>` is the full 40-hex SHA.
 
 | Part | Read | Expect |
 | --- | --- | --- |
-| Production API container | header `x-gogocash-container-worker-commit` on `https://api.gogocash.co/health` | `<sha>` |
-| Preview API container | the same header on `https://api-preview.gogocash.co/health`, and `revision` on `https://api-cf-preview.gogocash.co/offer/deployment-proof` | both the preview SHA, after step 1 |
+| Production API container | the status line and the header `x-gogocash-container-worker-commit` on `https://api.gogocash.co/health` | `200` and `<sha>` (a `503` carries the same header, below) |
+| Preview API container | the status line and the same header on `https://api-preview.gogocash.co/health`, and `revision` on `https://api-cf-preview.gogocash.co/offer/deployment-proof` | `200` with the preview SHA in the header, and the preview SHA in `revision`, after step 1 |
 | Worker container | `GET https://worker-cf-prod.gogocash.co/__container/status`, read after the first keep-warm tick that follows the deploy (below) | `role` `worker`, `running` true and `workerCommit` `<sha>`: a started container on the deployed Worker version, not proof of health or of the process (below) |
-| Customer web Worker | header `x-gogocash-worker-commit` on `https://app.gogocash.co/`, and `commit` in `/env-manifest.json` | the tip, or an older commit with no watched path changed |
+| Customer web Worker | the status line and the header `x-gogocash-worker-commit` on `https://app.gogocash.co/`, and `commit` in `/env-manifest.json` | `200` and the tip, or an older commit with no watched path changed (the Worker adds the header to error responses too) |
 | Admin Worker | `commit` in `/env-manifest.json`; from outside it is a 302 to Cloudflare Access | read it from the `cloudflare-workers.yml` run, which checks it with the Access service token |
 
 ```bash
-curl -sS -D - -o /dev/null https://api.gogocash.co/health | grep -i '^x-gogocash-container-worker-commit:'
+curl -sS -D - -o /dev/null https://api.gogocash.co/health | grep -iE '^(HTTP/|x-gogocash-container-worker-commit:)'
 curl -sS "https://worker-cf-prod.gogocash.co/__container/status?cb=$(date -u +%s)" | jq '{role, running, workerCommit, bootCount, lastStartedAt}'
-curl -sS -D - -o /dev/null https://app.gogocash.co/ | grep -i '^x-gogocash-worker-commit:'
+curl -sS -D - -o /dev/null https://app.gogocash.co/ | grep -iE '^(HTTP/|x-gogocash-worker-commit:)'
 curl -sS https://app.gogocash.co/env-manifest.json | jq -r .commit
 ```
 
@@ -516,9 +518,14 @@ curl -sS https://app.gogocash.co/env-manifest.json | jq -r .commit
   - A request proxied to the API container (`/health`, any API route) first runs
     `ensureReady`. It compares the container's fingerprint (image digest,
     commit and forwarded env) with the new one, and destroys and restarts a
-    stale container before the request is served. So the header on a proxied
-    read after the deploy comes from a current process. The deploy pins
-    `API_CONTAINER_POOL_SIZE` to 1, so there is one API instance to reach.
+    stale container before the request is served. So a `200` with the header on
+    a proxied read after the deploy comes from a current process. If
+    `ensureReady` fails, or the container's environment is incomplete, the
+    controller answers `503` (`CONTAINER_UNAVAILABLE`, or
+    `CONTAINER_ENV_INCOMPLETE` with the missing keys) and still sets the same
+    header, so a header without a `200` proves only the Worker version: report
+    the API check as FAIL. The deploy pins `API_CONTAINER_POOL_SIZE` to 1, so
+    there is one API instance to reach.
   - `GET /__container/status` never starts or replaces a container, and the
     worker container refuses public HTTP, so only its keep-warm tick (every 4
     minutes) runs `ensureReady`. That is where a stale worker process is
