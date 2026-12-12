@@ -286,12 +286,19 @@ opens PRs — gated by Depot CI + git hooks. See
 **1,213 test files**: `apps/api` 466 · `apps/app` 518 · `apps/admin` 229.
 
 ```bash
-npm install          # all workspaces
-npm run build        # turbo run build
+rm -f bun.lock bun.lockb   # only if one is left over: Bun reads it instead of package-lock.json
+bun install                # all workspaces (npm ci also works; package-lock.json stays the lockfile)
+npm run build              # turbo run build
 npm run lint
 npm run typecheck
 npm run test
 ```
+
+On a branch that changes `package-lock.json` or the `trustedDependencies` or
+`allowScripts` list in the root `package.json`, install with `npm ci` instead: Bun runs
+install scripts by package name, npm by exact version (see
+[`knowledge/platform/workspaces.md`](knowledge/platform/workspaces.md)).
+`node scripts/agent-doctor.mjs` prints the command that fits the checkout it runs in.
 
 `.githooks/` is where enforcement actually lives:
 
