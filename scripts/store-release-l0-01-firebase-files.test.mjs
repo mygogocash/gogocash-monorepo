@@ -144,6 +144,12 @@ test("L0-01 firebase files > given production pair > then ok and prints eas uplo
   assert.match(commands, /ANDROID_APP_SIGNING_CERT_SHA1/);
   assert.match(commands, /IOS_FIREBASE_API_FINGERPRINT_SHA256/);
   assert.match(commands, /EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID/);
+  assert.ok(
+    commands.includes(
+      `--name EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID --value ${result.ios.iosOAuthClientId} `,
+    ),
+    "the iOS client id command carries the supplied client id",
+  );
   assert.doesNotMatch(commands, /android-native-api-key|ios-native-api-key/);
 });
 
