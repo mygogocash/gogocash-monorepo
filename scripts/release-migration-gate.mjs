@@ -52,6 +52,7 @@ import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { scrubGitEnv } from "./lib/scrub-git-env.mjs";
 
 export const MIGRATIONS_DIR = "apps/api/src/data-access/postgres/migrations";
 
@@ -62,9 +63,12 @@ const USAGE =
   "[--evidence-dir <dir>] [--github-output <file>] [--summary <file>]";
 
 // git with an argument list, never a shell. Blob bytes come back as a Buffer.
+// scrubGitEnv drops every inherited GIT_* key: under a git hook, GIT_DIR
+// would point these reads at the hook's repository instead of cwd's.
 function runGit(cwd, args, { binary = false } = {}) {
   const result = spawnSync("git", args, {
     cwd,
+    env: scrubGitEnv(),
     encoding: binary ? "buffer" : "utf8",
     maxBuffer: 64 * 1024 * 1024,
   });

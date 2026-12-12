@@ -200,10 +200,14 @@ function fixtureRepository() {
   return { root, base, docs, release, renamed };
 }
 
-function runGate(root, args) {
+function runGate(root, args, extraEnv = {}) {
   const output = join(root, `github-output-${roots.length}-${Math.random().toString(36).slice(2)}`);
   writeFileSync(output, "");
-  const result = spawnSync(process.execPath, [script, ...args, "--github-output", output], { cwd: root, env, encoding: "utf8" });
+  const result = spawnSync(process.execPath, [script, ...args, "--github-output", output], {
+    cwd: root,
+    env: { ...env, ...extraEnv },
+    encoding: "utf8",
+  });
   return { status: result.status, out: `${result.stdout}${result.stderr}`, outputs: readFileSync(output, "utf8") };
 }
 
@@ -229,6 +233,21 @@ test("scope says whether the migration folder differs, and counts a rename on bo
   const moved = runGate(root, ["scope", "--base", release, "--release", renamed]);
   assert.equal(moved.outputs, "schema_change=true\n");
   assert.match(moved.out, /2 migration file\(s\) differ .*: 0002_order_rows\.sql, 0002_orders\.sql\./);
+});
+
+test("an inherited GIT_DIR does not point the gate at another repository", () => {
+  // A git hook (the pre-push gate runs these tests) exports GIT_DIR. The
+  // script must still read the repository it runs in.
+  const { root, base, release } = fixtureRepository();
+  const other = mkdtempSync(join(tmpdir(), "release-migration-gate-other-"));
+  roots.push(other);
+  git(other, "init", "--quiet", "--initial-branch=main");
+  writeFileSync(join(other, "other.txt"), "another repository\n");
+  commitAll(other, "another repository");
+
+  const result = runGate(root, ["scope", "--base", base, "--release", release], { GIT_DIR: join(other, ".git") });
+  assert.equal(result.status, 0, result.out);
+  assert.equal(result.outputs, "schema_change=true\n");
 });
 
 test("check passes a docs-only release, and decides a schema change from the evidence folder", () => {
