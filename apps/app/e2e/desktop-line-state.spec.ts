@@ -53,32 +53,33 @@ test.describe("the same node on both sides of a line", () => {
   }
 
   // #9012: the account page shell used to wrap its page in a different element
-  // once the profile rail showed (768 wide with 600 of height).
+  // once the profile rail showed (768 wide with 600 of height). Quest and
+  // Personal information show no rail there and were never rebuilt, so they are
+  // not listed. The rail's own test id came with the fix, so the rail is found
+  // by its Profile row, which is there with and without the fix.
+  const railRow = (page: Page) =>
+    page.getByRole("button", { exact: true, name: "Profile" });
   const railLine = [
-    { name: "Profile", route: "/profile", node: "guide-profile-name", rail: true },
-    { name: "Wallet", route: "/wallet", node: "guide-wallet-title", rail: true },
-    { name: "MyCashback", route: "/profile/mycashback", node: "mycashback-setup-content", rail: true },
-    { name: "Quest", route: "/quest", node: "guide-quest-title", rail: false },
-    { name: "Personal information", route: "/profile/info", node: "profile-info-guide-screen", rail: false },
+    { name: "Profile", route: "/profile", node: "guide-profile-name" },
+    { name: "Wallet", route: "/wallet", node: "guide-wallet-title" },
+    { name: "MyCashback", route: "/profile/mycashback", node: "mycashback-setup-content" },
   ];
-  for (const { name, node, rail, route } of railLine) {
+  for (const { name, node, route } of railLine) {
     test(`${name} is not rebuilt when the profile rail comes and goes (#9012)`, async ({
       page,
     }) => {
       await openAt(page, route, SIZES.w767);
       const body = page.getByTestId(node);
       await expect(body).toBeVisible();
-      await expect(page.getByTestId("account-profile-rail")).toHaveCount(0);
+      await expect(railRow(page)).toHaveCount(0);
       await tagNode(body, "rail-line");
 
       await resizeTo(page, SIZES.w802);
-      if (rail) {
-        await expect(page.getByTestId("account-profile-rail")).toHaveCount(1);
-      }
+      await expect(railRow(page)).toHaveCount(1);
       expect(await nodeKeepsTag(body, "rail-line")).toBe(true);
 
       await resizeTo(page, SIZES.w767);
-      await expect(page.getByTestId("account-profile-rail")).toHaveCount(0);
+      await expect(railRow(page)).toHaveCount(0);
       expect(await nodeKeepsTag(body, "rail-line")).toBe(true);
     });
   }
@@ -186,6 +187,7 @@ test.describe("directory guides keep an open sort sheet (#9072, #9076)", () => {
       await expect(page.getByTestId("shops-sort-sheet")).toBeVisible();
     });
 
+    // A guard: this also held before #9072. The sheet must not come back open.
     test(`${name}: a sort picked closes the sheet for good`, async ({ page }) => {
       await openAt(page, route, BELOW);
       await page.getByTestId("shops-sort-button").click();
@@ -497,6 +499,9 @@ test.describe("forms keep what the member typed, and the step they are on", () =
     await expect(page.getByTestId("method-bank-picker")).toHaveCount(0);
   });
 
+  // A guard, not a proof: it also holds without the withdraw frame fixes (#9025,
+  // #9029), whose own cases need a server that asks for proof. It keeps the
+  // money page's amount and account from being lost across the line later.
   test("Withdraw: an amount picked on the phone page is on the wide page, with the same account", async ({
     page,
   }) => {

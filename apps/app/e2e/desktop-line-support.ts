@@ -20,6 +20,10 @@
  *   --project=desktop-line
  *
  * (E2E_API_URL points at a closed port, so nothing reaches a real API.)
+ *
+ * The web server is the Expo dev server, which the config starts: the dual-pane
+ * check in desktop-line-bands.spec.ts uses the dev-only /dev/dual-pane-preview
+ * route, which a production export redirects home.
  */
 import {
   expect,
