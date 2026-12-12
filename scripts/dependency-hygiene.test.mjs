@@ -242,6 +242,104 @@ test("npm policy > dependency install scripts are explicitly reviewed", () => {
   });
 });
 
+// Bun adoption, stage 1. Bun installs packages here, npm stays the lockfile and the CI
+// installer. Bun's install-script allowlist (trustedDependencies) holds names only, so
+// allowScripts remains the reviewed record: it pins the versions, and this list may only
+// repeat its names. Setting trustedDependencies also switches off Bun's built-in default
+// list, which would otherwise run the install scripts of esbuild, workerd and @scarf/scarf
+// (all denied above) and skip @swc/core, @sentry/cli, fsevents and unrs-resolver (allowed).
+function packageNameOfAllowScriptsKey(key) {
+  // "@sentry/cli@2.58.6 || 3.8.0" -> "@sentry/cli"; "core-js" -> "core-js".
+  const at = key.indexOf("@", 1);
+  return at === -1 ? key : key.slice(0, at);
+}
+
+test("bun policy > trustedDependencies names exactly the packages allowScripts lets run", () => {
+  const allowed = Object.entries(manifest.allowScripts)
+    .filter(([, run]) => run === true)
+    .map(([key]) => packageNameOfAllowScriptsKey(key))
+    .sort();
+  assert.ok(
+    Array.isArray(manifest.trustedDependencies),
+    "trustedDependencies must be an explicit list: leaving it out makes Bun fall back to its default list",
+  );
+  assert.deepEqual([...manifest.trustedDependencies].sort(), allowed);
+});
+
+test("bun policy > every package allowed to run install scripts is pinned to a reviewed version", () => {
+  // Bun cannot pin, so the pin has to live in allowScripts. An unpinned `true` there would
+  // let any future version of the package run its scripts under both installers.
+  for (const [key, run] of Object.entries(manifest.allowScripts)) {
+    if (run !== true) continue;
+    assert.notEqual(
+      packageNameOfAllowScriptsKey(key),
+      key,
+      `allowScripts "${key}" must pin the reviewed version(s), as "${key}@<version>"`,
+    );
+  }
+});
+
+test("bun policy > every locked copy of a package that may run install scripts is a version allowScripts approved", () => {
+  // trustedDependencies holds names only, so Bun runs the install script of ANY locked version
+  // of these packages, where npm runs only the versions allowScripts pins. Keeping every locked
+  // copy inside the pinned set closes that difference for everything that reaches main: a bump,
+  // or a second copy at another version, cannot land unless allowScripts moves in the same commit.
+  const installed = installedVersions();
+  const unapproved = [];
+  for (const [key, run] of Object.entries(manifest.allowScripts)) {
+    if (run !== true) continue;
+    const name = packageNameOfAllowScriptsKey(key);
+    const approved = new Set(
+      key
+        .slice(name.length + 1)
+        .split("||")
+        .map((version) => version.trim()),
+    );
+    for (const version of installed.get(name) ?? []) {
+      if (!approved.has(version)) unapproved.push(`${name}@${version}`);
+    }
+  }
+  assert.deepEqual(
+    unapproved,
+    [],
+    "package-lock.json locks a version of a trusted package that allowScripts does not approve: Bun would run its install script. Review the new version's scripts, then move the allowScripts key in the same commit",
+  );
+});
+
+function bunfigSection(bunfig, header) {
+  // The text of one [table], up to the next table header.
+  const start = bunfig.search(new RegExp(`^\\[${header.replace(".", "\\.")}\\]\\s*$`, "m"));
+  assert.notEqual(start, -1, `bunfig.toml must have a [${header}] table`);
+  const rest = bunfig.slice(start).split("\n").slice(1).join("\n");
+  const next = rest.search(/^\[/m);
+  return next === -1 ? rest : rest.slice(0, next);
+}
+
+test("bun policy > bunfig.toml keeps the npm release hold, the flat layout, a frozen lockfile and no second lockfile", () => {
+  const bunfig = readFileSync(resolve(repoRoot, "bunfig.toml"), "utf8");
+  const npmrc = readFileSync(resolve(repoRoot, ".npmrc"), "utf8");
+  const install = bunfigSection(bunfig, "install");
+  const days = Number(/^min-release-age\s*=\s*(\d+)\s*$/m.exec(npmrc)?.[1]);
+  assert.ok(days > 0, ".npmrc must keep min-release-age");
+  const seconds = Number(/^minimumReleaseAge\s*=\s*(\d+)/m.exec(install)?.[1]);
+  assert.equal(
+    seconds,
+    days * 24 * 60 * 60,
+    "bunfig.toml minimumReleaseAge is in seconds and must equal .npmrc min-release-age in days",
+  );
+  assert.match(install, /^linker\s*=\s*"hoisted"\s*$/m);
+  assert.match(
+    install,
+    /^frozenLockfile\s*=\s*true\s*$/m,
+    "without frozenLockfile a dependency added to package.json alone installs under Bun and is only rejected later by CI's npm ci",
+  );
+  assert.match(
+    bunfigSection(bunfig, "install.lockfile"),
+    /^save\s*=\s*false\s*$/m,
+    "with a bun.lock on disk, a worktree keeps an old lock after main moves package-lock.json",
+  );
+});
+
 function parseVersion(raw) {
   const match = /^(\d+)\.(\d+)\.(\d+)/.exec(raw ?? "");
   assert.ok(match, `unparseable version ${JSON.stringify(raw)}`);

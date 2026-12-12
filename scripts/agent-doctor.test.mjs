@@ -9,9 +9,11 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import {
+  BUN_LOCKFILES,
   LOCK_HASH_STAMP,
   WATCHED_PACKAGES,
   diagnose,
+  installFix,
   lockfilePackageVersion,
   needsNpmCi,
   sha256Hex,
@@ -133,6 +135,75 @@ test("diagnose treats a missing installed package as drift", () => {
   assert.equal(problems.length, 1);
   assert.equal(problems[0].id, "knip");
   assert.equal(problems[0].fix, "npm ci");
+});
+
+test("diagnose names bun install as the fix when Bun is on PATH", () => {
+  const lock = {
+    packages: {
+      "node_modules/knip": { version: "6.41.0" },
+      "node_modules/expo": { version: "58.0.7" },
+      "node_modules/turbo": { version: "2.11.9" },
+    },
+  };
+  const problems = diagnose({
+    nodeVersion: "v24.10.0",
+    enginesNode: ">=24",
+    lockfile: lock,
+    installed: { knip: "6.34.0", expo: "58.0.7", turbo: null },
+    gitleaksOnPath: true,
+    bunOnPath: true,
+  });
+  assert.deepEqual(problems.map((p) => p.id).sort(), ["knip", "turbo"]);
+  for (const problem of problems) assert.equal(problem.fix, "bun install");
+});
+
+test("installFix keeps npm ci for a machine without Bun, such as a Cursor cloud VM", () => {
+  assert.equal(installFix(false), "npm ci");
+  assert.equal(installFix(true), "bun install");
+});
+
+const cleanInstall = {
+  nodeVersion: "v24.10.0",
+  enginesNode: ">=24",
+  lockfile: { packages: { "node_modules/knip": { version: "6.41.0" } } },
+  installed: { knip: "6.41.0" },
+  gitleaksOnPath: true,
+};
+
+test("diagnose refuses a Bun lockfile, because Bun would install from it instead of package-lock.json", () => {
+  const problems = diagnose({
+    ...cleanInstall,
+    bunOnPath: true,
+    bunLockfiles: ["bun.lock"],
+  });
+  assert.deepEqual(
+    problems.map((p) => [p.id, p.fix]),
+    [["bun-lockfile", "rm bun.lock && bun install"]],
+  );
+  assert.match(problems[0].message, /bun\.lock exists/);
+});
+
+test("diagnose lists every Bun lockfile it finds in the one fix", () => {
+  const problems = diagnose({
+    ...cleanInstall,
+    bunOnPath: true,
+    bunLockfiles: BUN_LOCKFILES,
+  });
+  assert.equal(problems[0].fix, "rm bun.lock bun.lockb && bun install");
+});
+
+test("diagnose ignores a Bun lockfile on a machine without Bun, where npm never reads it", () => {
+  assert.deepEqual(
+    diagnose({ ...cleanInstall, bunOnPath: false, bunLockfiles: ["bun.lock"] }),
+    [],
+  );
+});
+
+test("diagnose is clean for a Bun machine with no Bun lockfile", () => {
+  assert.deepEqual(
+    diagnose({ ...cleanInstall, bunOnPath: true, bunLockfiles: [] }),
+    [],
+  );
 });
 
 test("WATCHED_PACKAGES covers knip, turbo, and expo", () => {

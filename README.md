@@ -274,7 +274,7 @@ opens PRs — gated by Depot CI + git hooks. See
 **1,213 test files**: `apps/api` 466 · `apps/app` 518 · `apps/admin` 229.
 
 ```bash
-npm install          # all workspaces
+bun install          # all workspaces (npm ci also works; package-lock.json stays the lockfile)
 npm run build        # turbo run build
 npm run lint
 npm run typecheck

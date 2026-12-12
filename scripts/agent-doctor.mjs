@@ -6,7 +6,7 @@
  * package-lock.json moves (knip 6.41, expo 58, …) but node_modules stays on the
  * snapshot, `npm exec -- knip` in pre-push fails for the wrong reason and agents
  * push with `--no-verify`. This script names the drift and prints one fix per
- * problem (`npm ci`, install gitleaks, switch Node).
+ * problem (`bun install` or `npm ci`, remove a stray bun.lock, install gitleaks, switch Node).
  *
  * Exit 0 clean, 1 drift / missing tool, 2 usage error.
  */
@@ -62,14 +62,38 @@ function nodeSatisfiesEngines(nodeVersion, enginesNode) {
 /**
  * @returns {{ id: string, message: string, fix: string }[]}
  */
+/**
+ * The command that makes node_modules match package-lock.json. Local checkouts install with
+ * Bun (stage 1 of the Bun adoption; bunfig.toml rebuilds Bun's lock from package-lock.json on
+ * every run). A machine without Bun, such as a Cursor cloud VM, keeps `npm ci`.
+ */
+export function installFix(bunOnPath) {
+  return bunOnPath ? "bun install" : "npm ci";
+}
+
+// Bun's own lockfiles. bunfig.toml never writes one, and a Bun that finds one reads it INSTEAD
+// of package-lock.json (it migrates package-lock.json only when none exists), so a leftover
+// keeps installing the versions it was written for after package-lock.json has moved on.
+export const BUN_LOCKFILES = Object.freeze(["bun.lock", "bun.lockb"]);
+
 export function diagnose({
   nodeVersion,
   enginesNode,
   lockfile,
   installed,
   gitleaksOnPath,
+  bunOnPath = false,
+  bunLockfiles = [],
 }) {
   const problems = [];
+
+  if (bunOnPath && bunLockfiles.length > 0) {
+    problems.push({
+      id: "bun-lockfile",
+      message: `${bunLockfiles.join(" and ")} exists, so Bun installs from it and not from package-lock.json.`,
+      fix: `rm ${bunLockfiles.join(" ")} && ${installFix(bunOnPath)}`,
+    });
+  }
 
   if (!nodeSatisfiesEngines(nodeVersion, enginesNode)) {
     problems.push({
@@ -90,7 +114,7 @@ export function diagnose({
           actual == null
             ? `${name} is missing from node_modules (lockfile pins ${expected}).`
             : `${name} is ${actual} but package-lock.json pins ${expected}.`,
-        fix: "npm ci",
+        fix: installFix(bunOnPath),
       });
     }
   }
@@ -132,6 +156,15 @@ function gitleaksPresent() {
   }
 }
 
+function bunPresent() {
+  try {
+    execFileSync("bun", ["--version"], { stdio: "ignore", timeout: 5_000 });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function readLockfileHash(root = repoRootFromHere) {
   const lockPath = resolve(root, "package-lock.json");
   return sha256Hex(readFileSync(lockPath));
@@ -162,6 +195,8 @@ function collectLiveDiagnosis(root = repoRootFromHere) {
     lockfile,
     installed,
     gitleaksOnPath: gitleaksPresent(),
+    bunOnPath: bunPresent(),
+    bunLockfiles: BUN_LOCKFILES.filter((name) => existsSync(resolve(root, name))),
   });
 }
 
