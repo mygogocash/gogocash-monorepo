@@ -14,6 +14,7 @@ import { useCustomerAccountResource } from "@mobile/account/customerAccountResou
 import { resolveMobileSessionAccountScope } from "@mobile/auth/session";
 import { isDesignMixOn } from "@mobile/design/designMix";
 import { ProfileInfoGuideRoute, ProfileInfoSheetHost } from "@mobile/screens/guide/profileInfo/ProfileInfoGuideRoute";
+import { useProfileInfoEditDraft } from "@mobile/screens/guide/profileInfo/profileInfoEditDraft";
 import { mobileShellLayout, profileHubSubNavItems } from "@mobile/design/webDesignParity";
 import type { ThemeColors } from "@mobile/theme/colorPalettes";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
@@ -122,6 +123,8 @@ export function CustomerProfileDetailScreen({ mode }: { mode: ProfileDetailMode 
   });
   const model = models[mode];
   const { width } = useWindowDimensions();
+  // D3: Personal Information's open edit, kept here above the page switch below.
+  const profileEdit = useProfileInfoEditDraft(resolveMobileSessionAccountScope(session));
 
   if (mode === "info") {
     const todaysPage = (
@@ -152,10 +155,10 @@ export function CustomerProfileDetailScreen({ mode }: { mode: ProfileDetailMode 
     return (
       <>
         {drawn ? null : todaysPage}
-        {/* D3 (the founder, 12 Dec 2026): the pop-ups sit above the switch between the
-            two pages, so a fold or a rotation across the desktop line keeps an open one
-            and what is typed in it. A new account starts afresh: nothing typed for one
-            account carries over. */}
+        {/* D3 (the founder, 12 Dec 2026): the pop-ups and the open edit sit above the
+            switch between the two pages, so a fold or a rotation across the desktop line
+            keeps an open one and what is typed in it. A new account starts afresh:
+            nothing typed for one account carries over. */}
         <ProfileInfoSheetHost
           drawn={drawn}
           key={resolveMobileSessionAccountScope(session) ?? "signed-out"}
@@ -164,6 +167,7 @@ export function CustomerProfileDetailScreen({ mode }: { mode: ProfileDetailMode 
           {(sheets) =>
             drawn ? (
               <ProfileInfoGuideRoute
+                edit={profileEdit}
                 profileResource={profileResource}
                 session={session ?? {}}
                 sheets={sheets}

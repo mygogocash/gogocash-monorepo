@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 
 import { MotionPressable } from "@mobile/components/MotionPressable";
@@ -18,6 +18,7 @@ import { PROFILE_INFO_GUIDE_COPY as COPY } from "./profileInfoGuideCopy";
 import type { ProfileInfoEmailChangeActions } from "./ProfileInfoEmailChangeSheet";
 import { AddressEditCard, MyInfoEditCard, type AddressDraft, type MyInfoDraft } from "./ProfileInfoGuideEdit";
 import { ProfileInfoGuideHeader, type ProfileInfoPhoto } from "./ProfileInfoGuideHeader";
+import { draftedValues, useProfileInfoEditDraft, type ProfileInfoEditCard, type ProfileInfoEditDraftControl } from "./profileInfoEditDraft";
 import { PROFILE_INFO_CHANGE_READY, birthdayWords, contactAction, countryWords, genderLabel, placeNames, profileAddressLines } from "./profileInfoGuideModel";
 import { GuideSwitch, InfoCard, LinkRow, ListDivider, ReadRow, TextAction } from "./ProfileInfoGuideParts";
 import type { ProfileInfoPasswordActions } from "./ProfileInfoPasswordSheet";
@@ -69,6 +70,12 @@ export type ProfileInfoGuideProps = {
    * and draws its own pop-ups, as before.
    */
   onOpenSheet?(sheet: ProfileInfoSheetName): void;
+  /**
+   * The open edit, which the screen keeps above its desktop-line switch (D3),
+   * so a fold or a rotation across that line keeps the open card and what is
+   * typed in it. Left out, the page keeps its own.
+   */
+  edit?: ProfileInfoEditDraftControl;
   signIn: readonly ProfileInfoSignInRow[];
   onToggleSignIn(provider: SocialLinkProvider): void;
   onPrivacy(): void;
@@ -138,7 +145,10 @@ export function ProfileInfoGuide(props: ProfileInfoGuideProps) {
   const { address, myInfo, onNeedPostcodeLookup, postcodeLookup } = props;
   const tc = useCopy();
   const locale = useActiveLocale();
-  const [editing, setEditing] = useState<"info" | "address" | null>(null);
+  const ownEdit = useProfileInfoEditDraft();
+  const edit = props.edit ?? ownEdit;
+  const editing = edit.draft?.card ?? null;
+  const changes = edit.draft?.changes ?? {};
   const ownSheets = useProfileInfoSheetState();
   const openSheet = props.onOpenSheet ?? ownSheets.setOpen;
 
@@ -154,8 +164,8 @@ export function ProfileInfoGuide(props: ProfileInfoGuideProps) {
   const emailAction = contactAction(props.email, PROFILE_INFO_CHANGE_READY.email);
   const phoneAction = contactAction(props.phone, PROFILE_INFO_CHANGE_READY.phone);
 
-  const save = async <T,>(draft: T, persist: (draft: T) => Promise<boolean>) => {
-    if (await persist(draft)) setEditing(null);
+  const save = async <T,>(card: ProfileInfoEditCard, draft: T, persist: (draft: T) => Promise<boolean>) => {
+    if (await persist(draft)) edit.settle(card);
   };
 
   return (
@@ -172,9 +182,15 @@ export function ProfileInfoGuide(props: ProfileInfoGuideProps) {
       <View style={styles.body}>
         {props.notice}
         {editing === "info" ? (
-          <MyInfoEditCard busy={props.saving} initial={myInfo} onCancel={() => setEditing(null)} onSave={(draft) => void save(draft, props.onSaveMyInfo)} />
+          <MyInfoEditCard
+            busy={props.saving}
+            draft={draftedValues("info", myInfo, changes)}
+            onCancel={() => edit.settle("info")}
+            onChange={(change) => edit.change("info", myInfo, change)}
+            onSave={(draft) => void save("info", draft, props.onSaveMyInfo)}
+          />
         ) : (
-          <InfoCard onEdit={() => setEditing("info")} testID="profile-info-my-info" title={tc(COPY.myInfoTitle)}>
+          <InfoCard onEdit={() => edit.open("info")} testID="profile-info-my-info" title={tc(COPY.myInfoTitle)}>
             <ReadRow icon={User} label={tc(COPY.nameLabel)} quiet={!myInfo.username} value={myInfo.username || tc(COPY.notAdded)} />
             <ReadRow icon={Cake} label={tc(COPY.birthLabel)} quiet={!birthday} value={birthday || tc(COPY.notAdded)} />
             <ReadRow icon={GenderIntersex} label={tc(COPY.genderLabel)} quiet={!myInfo.gender} testID="profile-info-gender-row" value={tc(genderLabel(myInfo.gender))} />
@@ -183,14 +199,15 @@ export function ProfileInfoGuide(props: ProfileInfoGuideProps) {
         {editing === "address" ? (
           <AddressEditCard
             busy={props.saving}
-            initial={address}
+            draft={draftedValues("address", address, changes)}
             lookup={postcodeLookup}
-            onCancel={() => setEditing(null)}
+            onCancel={() => edit.settle("address")}
+            onChange={(change) => edit.change("address", address, change)}
             onNeedLookup={onNeedPostcodeLookup}
-            onSave={(draft) => void save(draft, props.onSaveAddress)}
+            onSave={(draft) => void save("address", draft, props.onSaveAddress)}
           />
         ) : (
-          <InfoCard onEdit={() => setEditing("address")} testID="profile-info-address" title={tc(COPY.addressTitle)}>
+          <InfoCard onEdit={() => edit.open("address")} testID="profile-info-address" title={tc(COPY.addressTitle)}>
             <ReadRow icon={MapPin} label={tc(COPY.addressLabel)} quiet={addressLines.length === 0} testID="profile-info-address-row" value={addressLines.join("\n") || tc(COPY.notAdded)} />
           </InfoCard>
         )}

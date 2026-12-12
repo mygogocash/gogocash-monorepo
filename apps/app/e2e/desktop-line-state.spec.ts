@@ -579,3 +579,41 @@ test.describe("forms keep what the member typed, and the step they are on", () =
     await expect(wideAccount).toBeVisible();
   });
 });
+
+test.describe("Personal information keeps an open edit and its typing (D3)", () => {
+  // Design H's page below 1024 holds no copy of its own: the screen holds the
+  // open card and each changed field above its width switch. From 1024 today's
+  // page shows and does not open in edit mode, so the edit waits above the
+  // switch for the way back. Nothing here presses Save.
+  test("a name typed in My information on the phone page is still typed in the open card", async ({
+    page,
+  }) => {
+    await openAt(page, "/profile/info", BELOW);
+    await page.getByRole("button", { exact: true, name: "Edit My information" }).click();
+    const card = page.getByTestId("profile-info-my-info-edit");
+    await expect(card).toBeVisible();
+    const name = card.getByTestId("profile-info-name-input");
+    await name.fill("Somchai J.");
+
+    await resizeTo(page, DESKTOP);
+    await expect(page.getByTestId("desktop-route-chrome")).toBeVisible();
+    await expect(card).toHaveCount(0);
+
+    await resizeTo(page, BELOW);
+    await expect(card).toBeVisible();
+    await expect(name).toHaveValue("Somchai J.");
+
+    // Memory only: the typing is in neither browser store after the crossing.
+    const stored = await page.evaluate(() =>
+      [window.localStorage, window.sessionStorage]
+        .flatMap((store) =>
+          Array.from({ length: store.length }, (_, index) => {
+            const key = store.key(index) ?? "";
+            return `${key}=${store.getItem(key) ?? ""}`;
+          }),
+        )
+        .join("\n"),
+    );
+    expect(stored).not.toContain("Somchai J.");
+  });
+});
