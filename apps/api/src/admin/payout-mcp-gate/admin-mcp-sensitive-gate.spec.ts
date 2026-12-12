@@ -7,6 +7,7 @@ import {
   ADMIN_MCP_ACTION_PRODUCTION_CODE,
   ADMIN_MCP_ACTION_UNAPPROVED_CODE,
   ADMIN_MCP_APPROVAL_HEADER,
+  adminMcpBodyAmount,
   adminMcpBodyHash,
   assertAdminMcpSensitiveAllowed,
   canonicalJson,
@@ -214,6 +215,38 @@ describe('Admin MCP sensitive-action gate', () => {
         { ...previewEnv, ADMIN_MCP_ACTION_MAX_WALLET_ADJUST: undefined },
       ),
     ).toBe(ADMIN_MCP_ACTION_OVER_LIMIT_CODE);
+  });
+
+  it('reads the amount each capped route moves', () => {
+    const post = (path: string) => ({ method: 'POST', path });
+    expect(
+      adminMcpBodyAmount(post('/point/admin-create-point'), {
+        point_amount: 30,
+        amount: 1,
+      }),
+    ).toEqual({ kind: 'amount', value: 30 });
+    expect(
+      adminMcpBodyAmount(post('/admin/add-conversion'), { sale_amount: 12 }),
+    ).toEqual({ kind: 'amount', value: 12 });
+    expect(
+      adminMcpBodyAmount(post('/admin/rewards/give'), {
+        rows: [{ amount: 10 }, { amount: -5 }],
+      }),
+    ).toEqual({ kind: 'amount', value: 15 });
+    expect(
+      adminMcpBodyAmount(post('/admin/rewards/give'), {
+        rows: [{ amount: 10 }, { note: 'x' }],
+      }),
+    ).toEqual({ kind: 'missing' });
+    for (const path of [
+      '/admin/rewards/key-release',
+      '/admin/rewards/scheduled/:id/cancel',
+    ]) {
+      expect(adminMcpBodyAmount(post(path), {})).toEqual({ kind: 'none' });
+    }
+    expect(
+      adminMcpBodyAmount(post('/point/admin-point-grants/:id/approve'), {}),
+    ).toEqual({ kind: 'missing' });
   });
 
   it('hashes bodies the same whatever the key order', () => {

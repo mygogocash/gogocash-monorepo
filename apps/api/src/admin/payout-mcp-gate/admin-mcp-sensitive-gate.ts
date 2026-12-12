@@ -51,13 +51,18 @@ const ADMIN_MCP_ACTION_ENVIRONMENTS: ReadonlySet<string> = new Set([
   'staging',
 ]);
 
-/** Actions whose body carries the amount the cap applies to, and its field. */
-const ADMIN_MCP_AMOUNT_FIELDS: Readonly<Record<string, string>> = {
-  wallet_adjust: 'amount',
-  conversion_add: 'amount',
-  points_grant: 'amount',
-  rewards_give: 'amount',
-};
+/** Actions whose calls must carry an amount under the action's cap. */
+const ADMIN_MCP_CAPPED_ACTIONS: ReadonlySet<string> = new Set([
+  'wallet_adjust',
+  'conversion_add',
+  'points_grant',
+  'rewards_give',
+]);
+
+type BodyAmount =
+  | { kind: 'none' }
+  | { kind: 'amount'; value: number }
+  | { kind: 'missing' };
 
 const APPROVAL_MAX_AGE_SECONDS = 600;
 const MIN_SECRET_LENGTH = 32;
@@ -179,11 +184,57 @@ function requestPath(request: GateRequest): string {
   return raw.split('?')[0] ?? '';
 }
 
-function amountOf(body: unknown, field: string): number | null {
-  if (!body || typeof body !== 'object') return null;
-  const value = (body as Record<string, unknown>)[field];
+function finiteAmount(value: unknown): number | null {
   const amount = typeof value === 'string' ? Number(value) : value;
   return typeof amount === 'number' && Number.isFinite(amount) ? amount : null;
+}
+
+/**
+ * The amount a capped call moves, read per route (the Worker reads the same,
+ * packages/admin-mcp/src/actions.ts bodyAmount). A route that moves no money
+ * (reward cancel, key release) has none; a route whose amount is not in its
+ * body (approving a stored grant) is missing and stays closed. A reward batch
+ * is capped on its total, the stricter reading.
+ */
+export function adminMcpBodyAmount(
+  route: Pick<AdminMcpCatalogRoute, 'method' | 'path'>,
+  body: unknown,
+): BodyAmount {
+  const record =
+    body && typeof body === 'object' ? (body as Record<string, unknown>) : {};
+  const single = (value: unknown): BodyAmount => {
+    const amount = finiteAmount(value);
+    return amount === null
+      ? { kind: 'missing' }
+      : { kind: 'amount', value: amount };
+  };
+  switch (`${route.method} ${route.path}`) {
+    case 'POST /admin/wallets/:userId/adjust':
+      return single(record.amount);
+    case 'POST /admin/add-conversion':
+      return single(record.sale_amount);
+    case 'POST /point/admin-create-point':
+      return single(record.point_amount);
+    case 'POST /admin/rewards/give': {
+      const rows = record.rows;
+      if (!Array.isArray(rows) || rows.length === 0) return { kind: 'missing' };
+      let total = 0;
+      for (const row of rows) {
+        const amount =
+          row && typeof row === 'object'
+            ? finiteAmount((row as Record<string, unknown>).amount)
+            : null;
+        if (amount === null) return { kind: 'missing' };
+        total += Math.abs(amount);
+      }
+      return { kind: 'amount', value: total };
+    }
+    case 'POST /admin/rewards/key-release':
+    case 'POST /admin/rewards/scheduled/:id/cancel':
+      return { kind: 'none' };
+    default:
+      return { kind: 'missing' };
+  }
 }
 
 /**
@@ -266,17 +317,18 @@ export function assertAdminMcpSensitiveAllowed(input: {
     });
   }
 
-  const amountField = ADMIN_MCP_AMOUNT_FIELDS[action];
-  if (amountField) {
+  const amount = ADMIN_MCP_CAPPED_ACTIONS.has(action)
+    ? adminMcpBodyAmount(route, body)
+    : ({ kind: 'none' } as const);
+  if (amount.kind !== 'none') {
     const cap = Number(env[adminMcpActionMaxFlag(action)] ?? '');
-    const amount = amountOf(body, amountField);
     if (!Number.isFinite(cap) || cap <= 0) {
       refuse({
         code: ADMIN_MCP_ACTION_OVER_LIMIT_CODE,
         message: `The ${action} action has no amount limit set, so it stays closed.`,
       });
     }
-    if (amount === null || Math.abs(amount) > cap) {
+    if (amount.kind === 'missing' || Math.abs(amount.value) > cap) {
       refuse({
         code: ADMIN_MCP_ACTION_OVER_LIMIT_CODE,
         message: `The amount is over the admin MCP limit for ${action}.`,
@@ -289,7 +341,6 @@ export function assertAdminMcpSensitiveAllowed(input: {
     JSON.stringify({
       event: 'admin_mcp.sensitive_call',
       admin_id: String(request.user?.sub ?? ''),
-      admin_email: adminEmail,
       action,
       kind: route.kind,
       method: claims.m,

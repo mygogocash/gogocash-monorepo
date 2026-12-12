@@ -14,6 +14,7 @@ import {
   type ApprovalKv,
   type ApprovalRecord,
 } from "./actions.js";
+
 import {
   cookieValue,
   escapeHtml,
@@ -21,7 +22,20 @@ import {
   sameSecret,
 } from "./consent.js";
 
-const APPROVAL_COOKIE = "__Host-admin-mcp-approve";
+/**
+ * One cookie per approval (the id's first 16 hex), so opening a second
+ * approval in another tab does not break the first one's form.
+ */
+function approvalCookie(approvalId: string): string {
+  return `__Host-admin-mcp-approve-${approvalId.slice(0, 16)}`;
+}
+
+/**
+ * The page's form token lives beside the approval, never in it: a page load
+ * that read the record before someone answered must not write it back.
+ */
+const PAGE_TOKEN_PREFIX = "admin-mcp-approval-page:";
+const PAGE_TOKEN_TTL_SECONDS = 600;
 
 const ACTION_LABELS: Record<string, string> = {
   withdraw_approve: "Approve a withdrawal",
@@ -42,8 +56,8 @@ const ACTION_LABELS: Record<string, string> = {
   legal_publish: "Publish or withdraw a legal document",
 };
 
-function nowSeconds(): number {
-  return Math.floor(Date.now() / 1000);
+function nowSeconds(now: () => number): number {
+  return Math.floor(now() / 1000);
 }
 
 function randomHex(bytes: number): string {
@@ -61,9 +75,9 @@ const HEADERS: Record<string, string> = {
   "referrer-policy": "no-referrer",
 };
 
-function approvalHtml(record: ApprovalRecord, csrf: string): string {
+function approvalHtml(record: ApprovalRecord, csrf: string, now: number): string {
   const label = ACTION_LABELS[record.action] ?? record.action;
-  const minutes = Math.max(1, Math.round((record.expires_at - nowSeconds()) / 60));
+  const minutes = Math.max(1, Math.round((record.expires_at - now) / 60));
   const summary = escapeHtml(JSON.stringify(record.summary, null, 2));
   const body = escapeHtml(JSON.stringify(record.body, null, 2));
   return `<!doctype html>
@@ -109,9 +123,10 @@ export async function approvalPageAfterSignIn(
   kv: ApprovalKv,
   approvalId: string,
   email: string,
+  clock: () => number = Date.now,
 ): Promise<Response> {
   const record = await loadApproval(kv, approvalId);
-  const now = nowSeconds();
+  const now = nowSeconds(clock);
   if (!record || record.status !== "pending" || record.expires_at <= now) {
     return messagePageResponse(
       404,
@@ -127,12 +142,14 @@ export async function approvalPageAfterSignIn(
     );
   }
   const csrf = randomHex(32);
-  await saveApproval(kv, { ...record, csrf }, now);
-  return new Response(approvalHtml(record, csrf), {
+  await kv.put(`${PAGE_TOKEN_PREFIX}${record.id}`, csrf, {
+    expirationTtl: PAGE_TOKEN_TTL_SECONDS,
+  });
+  return new Response(approvalHtml(record, csrf, now), {
     status: 200,
     headers: {
       ...HEADERS,
-      "set-cookie": `${APPROVAL_COOKIE}=${csrf}; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=600`,
+      "set-cookie": `${approvalCookie(record.id)}=${csrf}; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=${PAGE_TOKEN_TTL_SECONDS}`,
     },
   });
 }
@@ -140,6 +157,7 @@ export async function approvalPageAfterSignIn(
 export async function handleApprovalDecision(
   request: Request,
   kv: ApprovalKv,
+  clock: () => number = Date.now,
 ): Promise<Response> {
   const origin = request.headers.get("origin");
   if (origin !== null && origin !== new URL(request.url).origin) {
@@ -154,7 +172,7 @@ export async function handleApprovalDecision(
   }
   const form = new URLSearchParams(raw);
   const record = await loadApproval(kv, form.get("approval_id"));
-  const now = nowSeconds();
+  const now = nowSeconds(clock);
   if (!record || record.status !== "pending" || record.expires_at <= now) {
     return messagePageResponse(
       400,
@@ -163,8 +181,9 @@ export async function handleApprovalDecision(
     );
   }
   const csrf = form.get("csrf") ?? "";
-  const cookie = cookieValue(request, APPROVAL_COOKIE) ?? "";
-  if (!record.csrf || !sameSecret(record.csrf, csrf) || !sameSecret(record.csrf, cookie)) {
+  const cookie = cookieValue(request, approvalCookie(record.id)) ?? "";
+  const pageToken = await kv.get(`${PAGE_TOKEN_PREFIX}${record.id}`);
+  if (!pageToken || !sameSecret(pageToken, csrf) || !sameSecret(pageToken, cookie)) {
     return messagePageResponse(
       403,
       "Not allowed",
@@ -178,7 +197,6 @@ export async function handleApprovalDecision(
       ...record,
       status: approved ? "approved" : "rejected",
       decided_at: now,
-      csrf: undefined,
     },
     now,
   );

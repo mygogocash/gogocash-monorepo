@@ -37,6 +37,9 @@ import { scrubPersonalData } from "./scrub.js";
 export const APPROVAL_PREFIX = "admin-mcp-approval:";
 const APPROVAL_TTL_SECONDS = 600;
 export const APPROVAL_HEADER = "x-admin-mcp-approval";
+/** The reviewed-actor header the reward and money-grant routes check. */
+const EXPECTED_ADMIN_HEADER = "x-expected-admin-id";
+const ADMIN_ID = /^[A-Za-z0-9_-]{1,128}$/;
 export const APPROVAL_SECRET_MIN_LENGTH = 32;
 
 const APPROVAL_ID = /^[a-f0-9]{64}$/;
@@ -46,6 +49,64 @@ const WITHDRAWAL_AMOUNT_ACTIONS: ReadonlySet<string> = new Set([
   "withdraw_approve",
   "withdraw_mark_paid",
 ]);
+
+/** Actions whose call must carry an amount under the action's cap. */
+const CAPPED_BODY_ACTIONS: ReadonlySet<string> = new Set([
+  "wallet_adjust",
+  "conversion_add",
+  "points_grant",
+  "rewards_give",
+]);
+
+type BodyAmount =
+  | { kind: "none" }
+  | { kind: "amount"; value: number }
+  | { kind: "missing" };
+
+/**
+ * The amount a capped call moves, read per route (the API's gate reads the
+ * same). A route that moves no money (cancel, key release) has none; a route
+ * whose amount is not in its body (approving a stored grant) is missing and
+ * stays closed. A reward batch is capped on its total, the stricter reading.
+ */
+export function bodyAmount(
+  route: Pick<AdminRoute, "method" | "path">,
+  body: Record<string, unknown>,
+): BodyAmount {
+  const finite = (value: unknown): BodyAmount =>
+    typeof value === "number" && Number.isFinite(value)
+      ? { kind: "amount", value }
+      : { kind: "missing" };
+  switch (`${route.method} ${route.path}`) {
+    case "POST /admin/wallets/:userId/adjust":
+      return finite(body.amount);
+    case "POST /admin/add-conversion":
+      return finite(body.sale_amount);
+    case "POST /point/admin-create-point":
+      return finite(body.point_amount);
+    case "POST /admin/rewards/give": {
+      const rows = body.rows;
+      if (!Array.isArray(rows) || rows.length === 0) return { kind: "missing" };
+      let total = 0;
+      for (const row of rows) {
+        const amount =
+          row && typeof row === "object"
+            ? (row as Record<string, unknown>).amount
+            : undefined;
+        if (typeof amount !== "number" || !Number.isFinite(amount)) {
+          return { kind: "missing" };
+        }
+        total += Math.abs(amount);
+      }
+      return { kind: "amount", value: total };
+    }
+    case "POST /admin/rewards/key-release":
+    case "POST /admin/rewards/scheduled/:id/cancel":
+      return { kind: "none" };
+    default:
+      return { kind: "missing" };
+  }
+}
 
 export type ApprovalStatus = "pending" | "approved" | "rejected" | "used";
 
@@ -63,8 +124,10 @@ export type ApprovalRecord = {
   created_at: number;
   expires_at: number;
   decided_at?: number;
-  /** Set when the approval page is shown; binds the Approve form to that browser. */
-  csrf?: string;
+  /** The API admin id that prepared the call, sent as X-Expected-Admin-Id. */
+  admin_id?: string;
+  /** Random value written by the execute call that used this approval. */
+  claim?: string;
 };
 
 export type ApprovalKv = {
@@ -179,7 +242,9 @@ async function signApproval(
     h: await sha256Hex(canonicalJson(record.body)),
     e: record.email,
     x: Math.min(record.expires_at, nowSeconds + APPROVAL_TTL_SECONDS),
-    n: randomHex(16),
+    // The approval's own id: every token for one approval carries the same
+    // nonce, so the API refuses a second use of it.
+    n: record.id,
   };
   const payload = base64Url(new TextEncoder().encode(JSON.stringify(claims)));
   const key = await crypto.subtle.importKey(
@@ -291,9 +356,44 @@ async function summarize(
     };
     summary.limit = cap;
   }
-  const amount = money(body.amount);
-  if (amount !== null) summary.amount = amount;
+  if (CAPPED_BODY_ACTIONS.has(action)) {
+    const amount = bodyAmount(route, body);
+    if (amount.kind === "missing") {
+      throw new CatalogInputError(
+        `This ${action} call has no amount the admin MCP limit can check. Do it in the admin panel.`,
+      );
+    }
+    if (amount.kind === "amount") {
+      const cap = caps[action];
+      if (cap === undefined) {
+        throw new CatalogInputError(
+          `${action} has no amount limit set (GOGOCASH_ADMIN_MCP_MAX_${action.toUpperCase()}), so it stays closed.`,
+        );
+      }
+      if (Math.abs(amount.value) > cap) {
+        throw new CatalogInputError(
+          `The amount is over the admin MCP limit for ${action}. Do it in the admin panel.`,
+        );
+      }
+      summary.amount = amount.value;
+      summary.limit = cap;
+    }
+  }
   return summary;
+}
+
+/** The signed-in admin's API id, from the profile the API returns. */
+async function readAdminId(client: AdminMcpClient): Promise<string> {
+  const profile = (await client.request("/admin/profile")) as Record<string, unknown> | null;
+  const inner =
+    profile && typeof profile.data === "object" && profile.data !== null
+      ? (profile.data as Record<string, unknown>)
+      : profile;
+  const id = inner?.id ?? inner?._id;
+  if (typeof id !== "string" || !ADMIN_ID.test(id)) {
+    throw new CatalogInputError("Could not read your admin id, so the action cannot be prepared.");
+  }
+  return id;
 }
 
 export async function prepareAction(
@@ -321,10 +421,11 @@ export async function prepareAction(
   }
   const path = buildPath(route, parsed.path_params);
   const body = parsed.body ?? {};
-  if (JSON.stringify(body).length > CATALOG_LIMITS.bodyBytes) {
+  if (new TextEncoder().encode(JSON.stringify(body)).length > CATALOG_LIMITS.bodyBytes) {
     throw new CatalogInputError("The request body is too large.");
   }
   const summary = await summarize(client, route, parsed.path_params, body, runtime.caps);
+  const adminId = await readAdminId(client);
   const now = nowSeconds(runtime);
   const record: ApprovalRecord = {
     id: randomHex(32),
@@ -339,6 +440,7 @@ export async function prepareAction(
     status: "pending",
     created_at: now,
     expires_at: now + APPROVAL_TTL_SECONDS,
+    admin_id: adminId,
   };
   await saveApproval(runtime.kv, record, now);
   return {
@@ -386,12 +488,30 @@ export async function executeAction(
   if (!runtime.enabled.has(record.action)) {
     throw new CatalogInputError(`The ${record.action} action is switched off.`);
   }
-  await saveApproval(runtime.kv, { ...record, status: "used", decided_at: now }, now);
+  // Claim the approval, then read it back: of two overlapping calls only the
+  // one whose claim is stored goes on. KV has no compare-and-set, so the API
+  // also refuses a second token for the same approval id (its nonce).
+  const claim = randomHex(16);
+  await saveApproval(
+    runtime.kv,
+    { ...record, status: "used", decided_at: now, claim },
+    now,
+  );
+  const claimed = await loadApproval(runtime.kv, approval_id);
+  if (!claimed || claimed.status !== "used" || claimed.claim !== claim) {
+    throw new CatalogInputError("This approval was already used.");
+  }
   const token = await signApproval(record, runtime.secret, now);
   const response = await client.request(record.path, {
     method: record.method,
     body: JSON.stringify(record.body),
-    headers: { [APPROVAL_HEADER]: token },
+    headers: {
+      [APPROVAL_HEADER]: token,
+      // Routes that take one (wallet adjust) make a retry of this approval a
+      // no-op; the reward and grant routes check the reviewed admin.
+      "idempotency-key": record.id,
+      ...(record.admin_id ? { [EXPECTED_ADMIN_HEADER]: record.admin_id } : {}),
+    },
   });
   const { data } = scrubPersonalData(response);
   return { approval_id, action: record.action, done: true, data };

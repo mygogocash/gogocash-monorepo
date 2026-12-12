@@ -109,15 +109,19 @@ How a call runs:
 
 A model cannot approve. Text injected into a tool result can at most prepare a call that a person then sees and rejects.
 
+Each approval runs once: execute marks it used and reads its own claim back, every token for one approval carries the approval id as its nonce (the API refuses a second one in the same instance), and the call carries `Idempotency-Key: <approval id>` and `X-Expected-Admin-Id` (the admin who prepared it), which the wallet and reward routes check. KV has no compare-and-set, so two execute calls at the same instant on different API instances are stopped only by the route's own idempotency.
+
 | Where | Setting | Meaning |
 | --- | --- | --- |
 | Worker var | `GOGOCASH_ADMIN_MCP_WRITES=1` | Writes at all (already exists) |
 | Worker var | `GOGOCASH_ADMIN_MCP_ACTIONS=withdraw_approve,wallet_adjust` | Which actions the Worker offers |
-| Worker var | `GOGOCASH_ADMIN_MCP_MAX_WITHDRAW_APPROVE=2000` | Cap for withdrawal approve / mark-paid (in the withdrawal's currency) |
+| Worker var | `GOGOCASH_ADMIN_MCP_MAX_WITHDRAW_APPROVE=2000` | Cap for withdrawal approve (in the withdrawal's currency) |
+| Worker var | `GOGOCASH_ADMIN_MCP_MAX_WITHDRAW_MARK_PAID=2000` | Cap for withdrawal mark-paid; each action has its own cap |
+| Worker var | `GOGOCASH_ADMIN_MCP_MAX_<ACTION>` | Cap for `wallet_adjust`, `conversion_add`, `points_grant`, `rewards_give`, the same value as the API's |
 | Worker secret | `ADMIN_MCP_APPROVAL_SECRET` | 32+ characters, same value as the API |
 | API env | `ADMIN_MCP_WRITES_ENABLED=true` | Writes at all (already exists) |
 | API env | `ADMIN_MCP_ACTION_<ACTION>=true` | One per action, e.g. `ADMIN_MCP_ACTION_WITHDRAW_APPROVE` |
-| API env | `ADMIN_MCP_ACTION_MAX_<ACTION>` | Required cap for `wallet_adjust`, `conversion_add`, `points_grant`, `rewards_give` (body `amount`) |
+| API env | `ADMIN_MCP_ACTION_MAX_<ACTION>` | Required cap for `wallet_adjust` (body `amount`), `conversion_add` (`sale_amount`), `points_grant` (`point_amount`; approving a stored grant stays closed), `rewards_give` (the total of `rows[].amount`; cancel and key release carry no amount) |
 | API env | `ADMIN_MCP_APPROVAL_SECRET` | Same value as the Worker |
 
 Action keys: run `admin_catalog` with `kind` money, access or outreach, or read `src/route-catalog.ts`.
