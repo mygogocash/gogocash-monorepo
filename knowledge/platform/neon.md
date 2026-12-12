@@ -58,7 +58,11 @@ behind the data-access layer:
    runs a dry-run drift gate on `production` pushes and requires explicit
    `main`-only manual `apply` with exact `confirm_target=<host>/<database>`.
 4. **No child branch of `production`** holding member data, except by the
-   founder for a restore.
+   founder for a restore. `preview` is a child of `production` and is allowed
+   because it holds no member data. As of 12 Dec 2026 it holds one test user
+   (created that day, with no email) and no wallet adjustment, points or
+   withdrawal rows. Never reset `preview` from `production`, because that
+   copies member data into it.
 5. **Schema reaches `preview` and `production` through the migration runner**
    (see "The migration runner" below). Never through a branch reset or a
    restore.
