@@ -1,0 +1,11 @@
+# Admin image sources. safeMediaSrc (apps/admin/src/lib/securityPrimitives.ts)
+# returns only a rebuilt https, http, blob, same-site relative or base64 raster
+# data:image URL, or null, so its result cannot carry HTML or script into an
+# <img src>. Imported as "@/lib/securityPrimitives", the module name CodeQL
+# sees. Clears js/xss-through-dom on the five admin image previews.
+extensions:
+  - addsTo:
+      pack: codeql/javascript-all
+      extensible: barrierModel
+    data:
+      - ["@/lib/securityPrimitives", "Member[safeMediaSrc].ReturnValue", "html-injection"]
