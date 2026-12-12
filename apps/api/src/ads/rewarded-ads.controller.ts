@@ -130,8 +130,14 @@ export class RewardedAdsController {
       });
     } catch (error) {
       if (error instanceof RewardedAdsSsvError) {
-        // The code only: the message can carry callback text (a key_id).
-        this.logger.warn(`rewarded_ads_ssv_refused code=${error.code}`);
+        // The code, and for a refused field the name Google documents for
+        // it (`other` for any name it does not): never the message, which
+        // can carry callback text (a key_id), and never a value.
+        this.logger.warn(
+          `rewarded_ads_ssv_refused code=${error.code}${
+            error.field === null ? '' : ` field=${error.field}`
+          }`,
+        );
         throw new BadRequestException({
           code: 'REWARDED_ADS_SSV_INVALID',
           message: 'Invalid rewarded-ad callback.',

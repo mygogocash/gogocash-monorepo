@@ -1,10 +1,15 @@
-import { Injectable, ServiceUnavailableException } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 
 import {
   ADMOB_SSV_KEYS_URL,
   RewardedAdsSsvError,
   parseAdMobVerifierKeys,
   verifyRewardedSsvCallback,
+  type RewardedSsvSignedForm,
   type VerifiedRewardedSsv,
 } from './rewarded-ads-ssv';
 
@@ -15,14 +20,20 @@ type KeyCache = { at: number; keys: Map<string, string> };
 
 @Injectable()
 export class RewardedAdsSsvVerifier {
+  private readonly logger = new Logger(RewardedAdsSsvVerifier.name);
   private cache: KeyCache | null = null;
 
   async verify(queryString: string): Promise<VerifiedRewardedSsv> {
     const keys = await this.loadKeys();
+    // Which text the signature covered: the query as sent, or its decoded
+    // form as Google's reference verifier reads it. Never a field's value.
+    const onSignatureVerified = (form: RewardedSsvSignedForm) =>
+      this.logger.log(`rewarded_ads_ssv_verified form=${form}`);
     try {
       return verifyRewardedSsvCallback({
         queryString,
         publicKeyPemForKeyId: (keyId) => keys.get(keyId) ?? null,
+        onSignatureVerified,
       });
     } catch (error) {
       if (
@@ -33,6 +44,7 @@ export class RewardedAdsSsvVerifier {
         return verifyRewardedSsvCallback({
           queryString,
           publicKeyPemForKeyId: (keyId) => refreshed.get(keyId) ?? null,
+          onSignatureVerified,
         });
       }
       throw error;

@@ -14,8 +14,29 @@ refresh hint only.
 ## Authority
 
 Google SSV (`GET|POST /ads/rewarded/ssv`) is the mint. Verify ECDSA P-256
-SHA256 DER over the raw query string before `&signature=`, using keys from
-https://www.gstatic.com/admob/reward/verifier-keys.json (cache ≤ 24h).
+SHA256 DER over the query string before `&signature=`, using keys from
+https://www.gstatic.com/admob/reward/verifier-keys.json (cache ≤ 24h). The
+signature is checked over the text as it arrived first. When that fails and
+the text holds a `%XX` escape, it is checked over the percent-decoded text
+(UTF-8, a `+` stays a plus), which is what Google's reference verifier
+checks: Tink's `RewardedAdsVerifier` reads `java.net.URI.getQuery()`.
+`rewarded_ads_ssv_verified form=raw|decoded` logs which text verified. The
+fields are split on the text as it arrived, each name and value then
+percent-decoded the same way. A field refusal answers the same 400 as a bad
+signature (`code: REWARDED_ADS_SSV_INVALID`, no field name); its own code
+and the field are only in the log line (below):
+
+- `ambiguous_field`: the decoded text verified, and a decoded name or value
+  holds an `&` or an `=`, so the decoded text would split into other fields.
+  When the text as it arrived verified, such a value is read as it decodes:
+  its fields already split on the bytes Google signed.
+- `undecodable_field`: a name or value does not percent-decode.
+- `repeated_field`: a name comes twice, in either form. Google never repeats
+  one, and a callback signed over its decoded text and sent back un-escaped
+  would otherwise read a field a client put inside `custom_data`.
+
+Google publishes no complete signed callback; the specs sign its documented
+format with a local key.
 `custom_data` is the permit id; `user_id` must match the permit; ledger
 `idempotency_key` is `ssv:{transaction_id}`.
 
@@ -25,8 +46,9 @@ retry-storm (five retries at one-second intervals). A signed callback with no
 `custom_data` or `user_id` is also 200 with no mint (`reason: "no_permit"`):
 that is the shape of the AdMob console's Verify URL check, which must pass
 before SSV setup can finish. Every refused callback logs
-`rewarded_ads_ssv_refused code=<code>`; a permit-less one logs
-`rewarded_ads_ssv_no_permit`.
+`rewarded_ads_ssv_refused code=<code>`, plus `field=<name>` when one field was
+refused: its name when Google documents it, else `other`, never a value. A
+permit-less one logs `rewarded_ads_ssv_no_permit`.
 
 `ADMOB_REWARDED_AD_UNIT_IDS` (#3550) limits the mint to our ad units, because a
 valid signature proves only that Google sent the callback: another publisher
@@ -337,6 +359,12 @@ verify callback URL", Verify URL (leave User ID and Custom data empty), "Use
 verified URL", Save (support.google.com/admob/answer/9603226). Without it
 Google never calls the API: the ad plays to the end, the permit holds one of
 the day's slots until it expires after 15 minutes, and nothing mints.
+
+The reward item name on each rewarded ad unit (its reward settings in the
+AdMob console) must not contain `&` or `=`. When Google signs the decoded
+text, every callback for that unit is then refused (400,
+`rewarded_ads_ssv_refused code=ambiguous_field field=reward_item`) and
+nothing mints until the name is changed.
 
 ## Kill switch
 
