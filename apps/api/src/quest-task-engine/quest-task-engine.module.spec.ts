@@ -2,7 +2,7 @@ jest.mock('src/auth/firebase-admin.provider', () => ({
   getAdminAuth: jest.fn(),
 }));
 
-import { type Provider } from '@nestjs/common';
+import { type Provider, type Type } from '@nestjs/common';
 import {
   MODULE_METADATA,
   OPTIONAL_DEPS_METADATA,
@@ -11,7 +11,7 @@ import {
 import { JwtModule } from '@nestjs/jwt';
 import { Test } from '@nestjs/testing';
 import { getConnectionToken, getModelToken } from '@nestjs/mongoose';
-import { Types } from 'mongoose';
+import { type Connection, Types } from 'mongoose';
 import type { Pool } from 'pg';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
 import {
@@ -982,6 +982,111 @@ describe('QuestTaskEngineModule TransactionPort & QuestTaskTransactionPort DI (#
       );
     } finally {
       await mongoRef.close();
+    }
+  });
+});
+
+// #8973: on 8 Dec the module lost its TransactionPort provider. Nest resolved
+// the optional port to undefined and the API still booted, so every postback
+// save, and very likely every sign-up, answered 503 until #8977 restored the
+// provider. The two services now check at boot, so the same mistake fails the
+// deploy.
+describe('Quest lifecycle and registration refuse to boot without transaction support (#8973)', () => {
+  const previousDataStore = process.env.DATA_STORE;
+
+  afterEach(() => {
+    if (previousDataStore === undefined) delete process.env.DATA_STORE;
+    else process.env.DATA_STORE = previousDataStore;
+  });
+
+  const services: Array<[string, Type<unknown>]> = [
+    ['QuestConversionLifecycleService', QuestConversionLifecycleService],
+    ['AccountRegistrationService', AccountRegistrationService],
+  ];
+
+  // The services' other dependencies are stand-ins: only the transaction
+  // wiring is under test. DATA_STORE is unset, so the module's own
+  // TransactionPort provider builds the Mongo adapter.
+  const standIns: Provider[] = [
+    { provide: getConnectionToken(), useValue: {} },
+    { provide: ConversionLifecyclePort, useValue: {} },
+    { provide: AccountRegistrationPort, useValue: {} },
+    { provide: QuestTaskTransactionService, useValue: {} },
+    { provide: QuestRevisionFenceService, useValue: {} },
+    { provide: MarketAvailabilityService, useValue: {} },
+  ];
+
+  const moduleTransactionPort = (): Provider => {
+    const providers = Reflect.getMetadata(
+      MODULE_METADATA.PROVIDERS,
+      QuestTaskEngineModule,
+    ) as Provider[];
+    return findFactoryProvider(providers, TransactionPort)!;
+  };
+
+  it.each(services)(
+    '%s: the boot fails with a clear error when no TransactionPort is provided',
+    async (name, service) => {
+      delete process.env.DATA_STORE;
+      const moduleRef = await Test.createTestingModule({
+        providers: [...standIns, service],
+      }).compile();
+
+      await expect(moduleRef.init()).rejects.toThrow(
+        `${name} cannot start without transaction support`,
+      );
+    },
+  );
+
+  it.each(services)(
+    '%s: the boot passes with the TransactionPort provider of QuestTaskEngineModule',
+    async (_name, service) => {
+      delete process.env.DATA_STORE;
+      const moduleRef = await Test.createTestingModule({
+        providers: [...standIns, moduleTransactionPort(), service],
+      }).compile();
+      try {
+        await expect(moduleRef.init()).resolves.toBe(moduleRef);
+      } finally {
+        await moduleRef.close();
+      }
+    },
+  );
+
+  // Specs and scripts build these services by hand on a MongoDB connection,
+  // with no TransactionPort. That connection still counts at boot.
+  it('a service built by hand on a MongoDB connection still boots without a TransactionPort', async () => {
+    const connection = {} as Connection;
+    const moduleRef = await Test.createTestingModule({
+      providers: [
+        {
+          provide: QuestConversionLifecycleService,
+          useFactory: () =>
+            new QuestConversionLifecycleService(
+              connection,
+              {} as ConversionLifecyclePort,
+              {} as QuestTaskTransactionService,
+              {} as QuestRevisionFenceService,
+            ),
+        },
+        {
+          provide: AccountRegistrationService,
+          useFactory: () =>
+            new AccountRegistrationService(
+              connection,
+              undefined,
+              {} as AccountRegistrationPort,
+              {} as QuestTaskTransactionService,
+              {} as QuestRevisionFenceService,
+              {} as MarketAvailabilityService,
+            ),
+        },
+      ],
+    }).compile();
+    try {
+      await expect(moduleRef.init()).resolves.toBe(moduleRef);
+    } finally {
+      await moduleRef.close();
     }
   });
 });
