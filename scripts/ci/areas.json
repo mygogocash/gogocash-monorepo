@@ -75,7 +75,7 @@
           "kind": "test"
         }
       ],
-      "ciJobs": ["app"],
+      "ciJobs": ["app", "app-checks"],
       "ciTestJobs": ["app"],
       "shellKey": "APP"
     },
