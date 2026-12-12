@@ -29,6 +29,7 @@ import {
 } from './session/admin-mcp-session';
 import { ADMIN_MCP_READ_KEY, ADMIN_MCP_WRITE_KEY } from './admin-mcp-write';
 import { findAdminMcpCatalogRoute } from './admin-mcp-route-catalog';
+import { assertAdminMcpSensitiveAllowed } from './payout-mcp-gate/admin-mcp-sensitive-gate';
 import { readTrustedDeploymentEnvironment } from '../customer-billing/revenuecat-deployment-environment';
 
 /**
@@ -49,7 +50,7 @@ export const ADMIN_MCP_WRITE_NOT_ALLOWLISTED_CODE =
   'ADMIN_MCP_WRITE_NOT_ALLOWLISTED';
 export const ADMIN_MCP_READ_NOT_ALLOWLISTED_CODE =
   'ADMIN_MCP_READ_NOT_ALLOWLISTED';
-export const ADMIN_MCP_SENSITIVE_ACTION_CLOSED_CODE =
+const ADMIN_MCP_SENSITIVE_ACTION_CLOSED_CODE =
   'ADMIN_MCP_SENSITIVE_ACTION_CLOSED';
 
 /** Marks a non-GET compatibility route as semantically read-only. */
@@ -238,17 +239,19 @@ export class AuthAdminGuard implements CanActivate {
 
     // Admin MCP route catalog (admin-mcp-route-catalog.ts): reads and
     // non-money writes the Worker's catalog tools may reach, on top of the
-    // per-handler decorators. Money, access and outreach routes in it stay
-    // closed here; only their own gate opens them.
+    // per-handler decorators. Money, access and outreach routes in it open
+    // only through their own gate (payout-mcp-gate), which throws unless the
+    // action's switch is on, the API is preview or staging, and the admin
+    // approved this exact call on the Worker's approval page.
     const catalogRoute =
       sessionChannel === ADMIN_MCP_SESSION_CHANNEL
         ? findAdminMcpCatalogRoute(context)
         : null;
-    if (
-      catalogRoute &&
+    const sensitiveRoute =
+      catalogRoute !== null &&
       catalogRoute.kind !== 'read' &&
-      catalogRoute.kind !== 'write'
-    ) {
+      catalogRoute.kind !== 'write';
+    if (sensitiveRoute && readOnly) {
       throw new ForbiddenException({
         statusCode: 403,
         code: ADMIN_MCP_SENSITIVE_ACTION_CLOSED_CODE,
@@ -283,6 +286,13 @@ export class AuthAdminGuard implements CanActivate {
       });
     }
 
+    if (sensitiveRoute && catalogRoute) {
+      assertAdminMcpSensitiveAllowed({
+        route: catalogRoute,
+        request: context.switchToHttp().getRequest(),
+      });
+    }
+
     if (sessionChannel === ADMIN_MCP_SESSION_CHANNEL && !readOnly) {
       const decorated =
         this.reflector.getAllAndOverride<boolean>(ADMIN_MCP_WRITE_KEY, [
@@ -303,7 +313,7 @@ export class AuthAdminGuard implements CanActivate {
           });
         }
       }
-      const allowlisted = decorated || catalogOnly;
+      const allowlisted = decorated || catalogOnly || sensitiveRoute;
       if (allowlisted !== true) {
         throw new ForbiddenException({
           statusCode: 403,

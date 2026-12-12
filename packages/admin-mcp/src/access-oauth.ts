@@ -20,6 +20,11 @@ import {
   sameSecret,
   type PendingConsent,
 } from "./consent.js";
+import { loadApproval } from "./actions.js";
+import {
+  approvalPageAfterSignIn,
+  handleApprovalDecision,
+} from "./approval-page.js";
 import { publicMcpOrigin } from "./tool-schemas.js";
 
 export type AccessOAuthEnv = {
@@ -352,29 +357,40 @@ export async function handleAccessOAuthRequest(
     await env.OAUTH_KV.delete?.(`${STATE_PREFIX}${state}`);
     if (!stored) return new Response("Invalid state", { status: 400 });
 
-    let oauthReqInfo: { clientId: string; scope: string[] };
+    let oauthReqInfo: { clientId: string; scope: string[] } | null = null;
+    let approvalId: string | null = null;
     let codeVerifier: string;
     try {
       const parsed = JSON.parse(stored) as {
+        purpose?: unknown;
+        approvalId?: unknown;
         oauthReqInfo?: {
           clientId?: unknown;
           scope?: unknown;
         };
         codeVerifier?: unknown;
       };
-      if (
-        typeof parsed.oauthReqInfo?.clientId !== "string" ||
-        !parsed.oauthReqInfo.clientId ||
-        typeof parsed.codeVerifier !== "string" ||
-        !parsed.codeVerifier ||
-        !Array.isArray(parsed.oauthReqInfo.scope)
-      ) {
+      if (typeof parsed.codeVerifier !== "string" || !parsed.codeVerifier) {
         return new Response("Invalid state", { status: 400 });
       }
-      oauthReqInfo = parsed.oauthReqInfo as {
-        clientId: string;
-        scope: string[];
-      };
+      if (parsed.purpose === "approval") {
+        if (typeof parsed.approvalId !== "string" || !parsed.approvalId) {
+          return new Response("Invalid state", { status: 400 });
+        }
+        approvalId = parsed.approvalId;
+      } else {
+        if (
+          typeof parsed.oauthReqInfo?.clientId !== "string" ||
+          !parsed.oauthReqInfo.clientId ||
+          !Array.isArray(parsed.oauthReqInfo.scope)
+        ) {
+          return new Response("Invalid state", { status: 400 });
+        }
+        oauthReqInfo = parsed.oauthReqInfo as {
+          clientId: string;
+          scope: string[];
+        };
+      }
       codeVerifier = parsed.codeVerifier;
     } catch {
       return new Response("Invalid state", { status: 400 });
@@ -444,6 +460,12 @@ export async function handleAccessOAuthRequest(
       return new Response("Access token verification failed", { status: 401 });
     }
 
+    if (approvalId !== null) {
+      return approvalPageAfterSignIn(env.OAUTH_KV, approvalId, email);
+    }
+    if (!oauthReqInfo) {
+      return new Response("Invalid state", { status: 400 });
+    }
     const fullReqInfo = oauthReqInfo as PendingConsent["oauthReqInfo"];
     let registeredName: unknown;
     try {
@@ -482,6 +504,48 @@ export async function handleAccessOAuthRequest(
 
   if (request.method === "POST" && url.pathname === "/consent") {
     return handleConsentDecision(request, env);
+  }
+
+  // Approval of one money, access or outreach call (actions.ts): sign the
+  // operator in with Access again, then show the exact call.
+  const approveMatch = /^\/approve\/([a-f0-9]{64})$/.exec(url.pathname);
+  if (request.method === "GET" && approveMatch) {
+    const record = await loadApproval(env.OAUTH_KV, approveMatch[1]);
+    if (!record || record.status !== "pending") {
+      return messagePageResponse(
+        404,
+        "Nothing to approve",
+        "This approval link has expired or was already answered.",
+      );
+    }
+    const state = randomToken();
+    const codeVerifier = randomToken();
+    const codeChallenge = await sha256Base64Url(codeVerifier);
+    await env.OAUTH_KV.put(
+      `${STATE_PREFIX}${state}`,
+      JSON.stringify({
+        purpose: "approval",
+        approvalId: record.id,
+        codeVerifier,
+      }),
+      { expirationTtl: STATE_TTL_SECONDS },
+    );
+    return new Response(null, {
+      status: 302,
+      headers: {
+        location: accessAuthorizeUrl({
+          authorizationUrl: env.ACCESS_AUTHORIZATION_URL,
+          clientId: env.ACCESS_CLIENT_ID,
+          redirectUri,
+          state,
+          codeChallenge,
+        }),
+      },
+    });
+  }
+
+  if (request.method === "POST" && url.pathname === "/approve") {
+    return handleApprovalDecision(request, env.OAUTH_KV);
   }
 
   return new Response("Not found", { status: 404 });

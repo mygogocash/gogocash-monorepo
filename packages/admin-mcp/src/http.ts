@@ -7,12 +7,19 @@
  * Railway session cache or exchange, then runs the allowlisted tools.
  */
 import {
+  emailFromAccessPayload,
   hasAccessOAuthConfig,
   verifyPresentedAccessJwt,
   type AccessOAuthEnv,
 } from "./access-oauth.js";
 import { createAdminMcpClient, exchangeMcpSession } from "./client.js";
 import { adminMcpWritesAllowed, isAllowedAdminMcpApiUrl } from "./config.js";
+import {
+  APPROVAL_SECRET_MIN_LENGTH,
+  parseActionCaps,
+  parseEnabledActions,
+  type ActionRuntime,
+} from "./actions.js";
 import { ALLOWED_WRITE_TOOLS } from "./deny.js";
 import {
   SERVER_INSTRUCTIONS,
@@ -22,6 +29,7 @@ import {
   toolAnnotations,
 } from "./tool-schemas.js";
 import {
+  ACTION_TOOL_NAMES,
   listRegisteredToolNames,
   runAdminMcpTool,
   type AdminMcpToolContext,
@@ -42,6 +50,11 @@ export type AdminMcpWorkerEnv = AccessOAuthEnv & {
   GOGOCASH_ADMIN_MCP_WRITES?: string;
   GOGOCASH_ADMIN_MCP_ALLOW_PRODUCTION?: string;
   MCP_PUBLIC_ORIGIN?: string;
+  /** Comma list of money/access/outreach action keys switched on. Unset: none. */
+  GOGOCASH_ADMIN_MCP_ACTIONS?: string;
+  /** Shared with the API (ADMIN_MCP_APPROVAL_SECRET there). A Worker secret. */
+  ADMIN_MCP_APPROVAL_SECRET?: string;
+  [key: `GOGOCASH_ADMIN_MCP_MAX_${string}`]: string | undefined;
 };
 
 export type CachedAdminSession = { token: string; exp: number };
@@ -50,6 +63,8 @@ export type AdminMcpHttpDeps = {
   env: AdminMcpWorkerEnv;
   /** Access JWT from OAuthProvider props. Wins over the request Authorization. */
   accessJwt?: string;
+  /** Access-verified email from OAuthProvider props, for action approvals. */
+  operatorEmail?: string;
   exchangeSession?: typeof exchangeMcpSession;
   createClient?: typeof createAdminMcpClient;
   now?: () => number;
@@ -176,8 +191,8 @@ async function resolveAdminToken(
   return token;
 }
 
-function advertisedTools(writesEnabled: boolean) {
-  return listRegisteredToolNames(writesEnabled).map((name) => ({
+function advertisedTools(writesEnabled: boolean, actionsEnabled: boolean) {
+  return listRegisteredToolNames(writesEnabled, actionsEnabled).map((name) => ({
     name,
     description: TOOL_DESCRIPTIONS[name] ?? name,
     inputSchema: TOOL_INPUT_SCHEMAS[name] ?? {
@@ -186,7 +201,8 @@ function advertisedTools(writesEnabled: boolean) {
     },
     annotations: toolAnnotations(
       name,
-      (ALLOWED_WRITE_TOOLS as readonly string[]).includes(name),
+      (ALLOWED_WRITE_TOOLS as readonly string[]).includes(name) ||
+        ACTION_TOOL_NAMES.includes(name),
     ),
   }));
 }
@@ -263,7 +279,9 @@ async function dispatchRpc(
       payload: {
         jsonrpc: "2.0",
         id,
-        result: { tools: advertisedTools(ctx.writesEnabled) },
+        result: {
+          tools: advertisedTools(ctx.writesEnabled, Boolean(ctx.actions)),
+        },
       },
     };
   }
@@ -314,6 +332,47 @@ async function dispatchRpc(
 }
 
 const defaultSessionCache = new Map<string, CachedAdminSession>();
+
+/**
+ * Money, access and outreach actions need: Access sign-in on this Worker (so
+ * the approval page can verify the admin), the KV store, an Access-verified
+ * operator email, the approval secret, at least one action switched on, and a
+ * non-production API. Otherwise there is no runtime and the tools are hidden.
+ */
+function actionRuntime(
+  deps: AdminMcpHttpDeps,
+  request: Request,
+  apiUrl: string,
+  verifiedEmail: string | null,
+): ActionRuntime | undefined {
+  const env = deps.env;
+  const enabled = parseEnabledActions(env.GOGOCASH_ADMIN_MCP_ACTIONS);
+  const secret = env.ADMIN_MCP_APPROVAL_SECRET ?? "";
+  // The email from this request's verified Access JWT; the OAuth props'
+  // email, when present, must agree with it.
+  const email = verifiedEmail ?? "";
+  const propsEmail = deps.operatorEmail?.trim().toLowerCase();
+  if (
+    !email ||
+    (propsEmail !== undefined && propsEmail !== email) ||
+    !env.OAUTH_KV ||
+    enabled.size === 0 ||
+    secret.length < APPROVAL_SECRET_MIN_LENGTH
+  ) {
+    return undefined;
+  }
+  return {
+    enabled,
+    operatorEmail: email,
+    kv: env.OAUTH_KV,
+    origin: publicMcpOrigin(env, request.url),
+    secret,
+    caps: parseActionCaps(env as Record<string, unknown>),
+    // Never against production, whatever GOGOCASH_ADMIN_MCP_ALLOW_PRODUCTION says.
+    apiAllowsActions: isAllowedAdminMcpApiUrl(apiUrl, false),
+    now: deps.now,
+  };
+}
 
 export async function handleAdminMcpHttp(
   request: Request,
@@ -417,10 +476,11 @@ export async function handleAdminMcpHttp(
 
   const shouldVerifyAccessJwt =
     Boolean(deps.verifyAccessJwt) || hasAccessOAuthConfig(deps.env);
+  let verifiedEmail: string | null = null;
   if (shouldVerifyAccessJwt) {
     try {
       const verify = deps.verifyAccessJwt ?? verifyPresentedAccessJwt;
-      await verify(accessJwt, deps.env);
+      verifiedEmail = emailFromAccessPayload(await verify(accessJwt, deps.env));
     } catch {
       return unauthorized(request, deps.env, "invalid Access token");
     }
@@ -439,12 +499,16 @@ export async function handleAdminMcpHttp(
   }
 
   const createClient = deps.createClient ?? createAdminMcpClient;
+  const writesEnabled = adminMcpWritesAllowed(
+    apiUrl,
+    deps.env.GOGOCASH_ADMIN_MCP_WRITES,
+  );
   const ctx: AdminMcpToolContext = {
     client: createClient({ apiUrl, accessToken: adminToken }),
-    writesEnabled: adminMcpWritesAllowed(
-      apiUrl,
-      deps.env.GOGOCASH_ADMIN_MCP_WRITES,
-    ),
+    writesEnabled,
+    actions: writesEnabled
+      ? actionRuntime(deps, request, apiUrl, verifiedEmail)
+      : undefined,
   };
   const dispatched = await dispatchRpc(message, ctx);
   if (dispatched.kind === "notification") {

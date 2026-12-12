@@ -61,7 +61,7 @@ Settings → Apps & Connectors → Advanced → Developer mode on → Create →
 
 - Curated reads and writes: `admin_whoami`, `list_offers`, `list_withdrawals`, `get_withdrawal_detail`, … (see `src/tool-schemas.ts`).
 - Route catalog (`src/route-catalog.ts`, 364 routes): `admin_catalog` finds the API route behind any admin page, `admin_read` calls a read route and removes personal data from the result (`src/scrub.ts`), `admin_write` calls a write route (writes switch, `confirm: true`, never against production).
-- Money, admin-access and member-outreach routes are in the catalog but closed: `admin_write` refuses them and so does the API (`ADMIN_MCP_SENSITIVE_ACTION_CLOSED`).
+- Money, admin-access and member-outreach routes (93 in the catalog) run only through `admin_action_prepare` → a person presses Approve → `admin_action_execute`, and only for actions switched on. See "Money, access and outreach actions" below.
 - Every tool carries MCP annotations (`readOnlyHint`, `destructiveHint`), so Claude and ChatGPT ask the person before a write.
 
 The API keeps its own copy of the catalog (`apps/api/src/admin/admin-mcp-route-catalog.ts`); its spec fails when the two differ.
@@ -95,3 +95,33 @@ Do not put Access secrets or `JWT_ADMIN_SECRET` in `wrangler.jsonc`.
 ```bash
 npm run test -w @gogocash/admin-mcp
 ```
+
+## Money, access and outreach actions
+
+Everything here is off until switched on, one action at a time, on **both** the Worker and the API. Production is refused on both sides whatever the switches say.
+
+How a call runs:
+
+1. `admin_action_prepare` (route, path params, body): the Worker checks the action's switch, that the API is preview or staging, and the amount cap where there is one (withdrawals: the withdrawal's own `amount_total`). It stores the exact call for 10 minutes and returns an approval link.
+2. The admin opens the link (`/approve/<id>`). Cloudflare Access signs them in again; only the admin whose session prepared the call may answer. The page shows the action, route, amounts and the exact body, with Approve and Reject, bound to that browser by a `__Host-` cookie (`src/approval-page.ts`).
+3. `admin_action_execute` (approval id): the Worker signs `x-admin-mcp-approval` (HMAC-SHA256 over action, method, path, body hash, email, expiry, nonce) with `ADMIN_MCP_APPROVAL_SECRET` and calls the API once.
+4. The API's gate (`apps/api/src/admin/payout-mcp-gate/`, founder-locked) re-checks the switch, the deployment (platform-attested preview or staging only), the token, single use, and the amount cap, logs `admin_mcp.sensitive_call`, and then the route's own RBAC, Accountant-only, two-person and market rules run as for a person in the panel.
+
+A model cannot approve. Text injected into a tool result can at most prepare a call that a person then sees and rejects.
+
+Each approval runs once: execute marks it used and reads its own claim back, every token for one approval carries the approval id as its nonce (the API refuses a second one in the same instance), and the call carries `Idempotency-Key: <approval id>` and `X-Expected-Admin-Id` (the admin who prepared it), which the wallet and reward routes check. KV has no compare-and-set, so two execute calls at the same instant on different API instances are stopped only by the route's own idempotency.
+
+| Where | Setting | Meaning |
+| --- | --- | --- |
+| Worker var | `GOGOCASH_ADMIN_MCP_WRITES=1` | Writes at all (already exists) |
+| Worker var | `GOGOCASH_ADMIN_MCP_ACTIONS=withdraw_approve,wallet_adjust` | Which actions the Worker offers |
+| Worker var | `GOGOCASH_ADMIN_MCP_MAX_WITHDRAW_APPROVE=2000` | Cap for withdrawal approve (in the withdrawal's currency) |
+| Worker var | `GOGOCASH_ADMIN_MCP_MAX_WITHDRAW_MARK_PAID=2000` | Cap for withdrawal mark-paid; each action has its own cap |
+| Worker var | `GOGOCASH_ADMIN_MCP_MAX_<ACTION>` | Cap for `wallet_adjust`, `conversion_add`, `points_grant`, `rewards_give`, the same value as the API's |
+| Worker secret | `ADMIN_MCP_APPROVAL_SECRET` | 32+ characters, same value as the API |
+| API env | `ADMIN_MCP_WRITES_ENABLED=true` | Writes at all (already exists) |
+| API env | `ADMIN_MCP_ACTION_<ACTION>=true` | One per action, e.g. `ADMIN_MCP_ACTION_WITHDRAW_APPROVE` |
+| API env | `ADMIN_MCP_ACTION_MAX_<ACTION>` | Required cap for `wallet_adjust` (body `amount`), `conversion_add` (`sale_amount`), `points_grant` (`point_amount`; approving a stored grant stays closed), `rewards_give` (the total of `rows[].amount`; cancel and key release carry no amount) |
+| API env | `ADMIN_MCP_APPROVAL_SECRET` | Same value as the Worker |
+
+Action keys: run `admin_catalog` with `kind` money, access or outreach, or read `src/route-catalog.ts`.

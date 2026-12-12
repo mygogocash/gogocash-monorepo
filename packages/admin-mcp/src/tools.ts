@@ -5,6 +5,11 @@ import {
   catalogWrite,
   listCatalog,
 } from "./catalog-tools.ts";
+import {
+  executeAction,
+  prepareAction,
+  type ActionRuntime,
+} from "./actions.ts";
 import { AdminMcpApiError, type AdminMcpClient } from "./client.ts";
 import {
   ALLOWED_WRITE_TOOLS,
@@ -101,7 +106,22 @@ function count(value: unknown): number | undefined {
 export type AdminMcpToolContext = {
   client: AdminMcpClient;
   writesEnabled: boolean;
+  /**
+   * Money, access and outreach actions (actions.ts). Present only on the
+   * hosted Worker with Access sign-in, an approval secret and at least one
+   * action switched on.
+   */
+  actions?: ActionRuntime;
 };
+
+/**
+ * Prepare-approve-execute tools for money, access and outreach routes. They
+ * need the writes switch and an action runtime; a person approves each call.
+ */
+export const ACTION_TOOL_NAMES: readonly string[] = [
+  "admin_action_prepare",
+  "admin_action_execute",
+];
 
 /**
  * Route-catalog tools (catalog-tools.ts). Their results follow whatever route
@@ -369,6 +389,12 @@ const handlers: Record<string, ToolHandler> = {
   admin_write: async (ctx, input) =>
     jsonResult(await catalogWrite(ctx.client, input)),
 
+  admin_action_prepare: async (ctx, input) =>
+    jsonResult(await prepareAction(ctx.client, ctx.actions, input)),
+
+  admin_action_execute: async (ctx, input) =>
+    jsonResult(await executeAction(ctx.client, ctx.actions, input)),
+
   update_offer_tracking: async (ctx, input) => {
     const parsed = z
       .object({
@@ -497,9 +523,13 @@ const handlers: Record<string, ToolHandler> = {
   },
 };
 
-export function listRegisteredToolNames(writesEnabled: boolean): string[] {
+export function listRegisteredToolNames(
+  writesEnabled: boolean,
+  actionsEnabled = false,
+): string[] {
   const names: string[] = [...READ_TOOLS];
   if (writesEnabled) names.push(...ALLOWED_WRITE_TOOLS);
+  if (writesEnabled && actionsEnabled) names.push(...ACTION_TOOL_NAMES);
   for (const name of names) assertToolAllowed(name);
   return names;
 }
@@ -511,6 +541,11 @@ export async function runAdminMcpTool(
 ): Promise<JsonToolResult> {
   if (isDeniedAdminMcpTool(name)) {
     return errorResult(`Admin MCP refuses ${name}.`);
+  }
+  if (ACTION_TOOL_NAMES.includes(name) && (!ctx.writesEnabled || !ctx.actions)) {
+    return errorResult(
+      "Money, access and outreach actions are not set up on this server.",
+    );
   }
   const writeTool = (ALLOWED_WRITE_TOOLS as readonly string[]).includes(name);
   if (writeTool && !ctx.writesEnabled) {
