@@ -119,6 +119,16 @@ async function main() {
       return route.continue();
     });
     const page = await ctx.newPage();
+    // API calls that fail while a screen is captured. The screenshot is still
+    // saved (it is what the member sees), but the run says so, so an error
+    // screen is not mistaken for the design.
+    let failedCalls = new Set();
+    page.on("response", (r) => {
+      const { origin, pathname } = new URL(r.url());
+      if (origin === PREVIEW_API_ORIGIN && r.status() >= 400) {
+        failedCalls.add(`${r.request().method()} ${pathname} ${r.status()}`);
+      }
+    });
     if (process.env.PREVIEW_MEMBER_DEBUG === "1") {
       page.on("requestfailed", (r) => say(`failed ${r.method()} ${new URL(r.url()).host}${new URL(r.url()).pathname} ${r.failure()?.errorText}`));
     }
@@ -157,11 +167,15 @@ async function main() {
     say("signed in");
 
     for (const path of pages) {
+      failedCalls = new Set();
       await page.goto(`${base}${path}`, { waitUntil: "networkidle", timeout: 60_000 });
       await page.waitForTimeout(2_000);
       const file = resolve(out, `member${path === "/" ? "-home" : path.replace(/[^A-Za-z0-9]+/g, "-")}.png`);
       await page.screenshot({ path: file });
       say(`saved ${file}`);
+      if (failedCalls.size > 0) {
+        say(`warn: ${path} loaded with failed calls, so the screenshot may show an error state: ${[...failedCalls].join(", ")}`);
+      }
     }
 
     await page.goto(`${base}/profile`, { waitUntil: "networkidle", timeout: 60_000 });

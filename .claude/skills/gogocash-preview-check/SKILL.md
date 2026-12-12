@@ -530,7 +530,10 @@ file paths and a few status lines, never the password.
   message, the API's answer when the preview database has no fee-rate
   document. It is preview data, not the script, the allowlist or the member,
   and it should clear once a fee rate exists in the preview database. The home
-  and profile screens still load; their balance fields show a dash.
+  and profile screens still load; their balance fields show a dash while those
+  reads fail. The run prints `warn: <page> loaded with failed calls, ...` for
+  any page whose preview API calls answered 400 or above, so a saved error
+  screen is never mistaken for the design.
 - **Do not loop.** A refused sign-in means the keychain or the account is
   wrong. Fix that, do not retry.
 - **Delete the member** (preview only). Signed in as the member, Profile →
