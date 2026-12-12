@@ -11,17 +11,47 @@ export type RewardedAdsSsvErrorCode =
   | 'unknown_key'
   | 'missing_field'
   | 'ambiguous_field'
+  | 'undecodable_field'
+  | 'repeated_field'
   | 'mismatch'
   | 'foreign_ad_unit'
   | 'no_permit';
 
+/** The parameters Google documents before `signature=`. */
+const DOCUMENTED_FIELDS: ReadonlySet<string> = new Set([
+  'ad_network',
+  'ad_unit',
+  'custom_data',
+  'reward_amount',
+  'reward_item',
+  'timestamp',
+  'transaction_id',
+  'user_id',
+]);
+
 export class RewardedAdsSsvError extends Error {
   readonly code: RewardedAdsSsvErrorCode;
-  constructor(code: RewardedAdsSsvErrorCode, message: string) {
+  /**
+   * For the refusal of one field, its name when Google documents it, else
+   * `other` (`fieldLabel`); null otherwise. Never a value, so it is safe to
+   * log.
+   */
+  readonly field: string | null;
+  constructor(
+    code: RewardedAdsSsvErrorCode,
+    message: string,
+    field: string | null = null,
+  ) {
     super(message);
     this.name = 'RewardedAdsSsvError';
     this.code = code;
+    this.field = field;
   }
+}
+
+/** A field's name as a refusal reports it: one Google documents, else `other`. */
+function fieldLabel(name: string | null): string {
+  return name !== null && DOCUMENTED_FIELDS.has(name) ? name : 'other';
 }
 
 export type VerifiedRewardedSsv = {
@@ -93,33 +123,68 @@ function percentDecoded(text: string): string | null {
 }
 
 /**
- * The callback's fields as the text its signature verified reads them:
- * split on '&', then on each pair's first '=', each name and value
- * percent-decoded as UTF-8 with a '+' left a plus. A name or value that
- * does not decode, or that decodes to an '&' or an '=', is refused
- * (`ambiguous_field`), in either form: the text as sent and its decoded
- * form would split into different fields, so the fields read here could
- * differ from the ones the signature covered. Permit ids and member ids
- * never hold one. The first of a repeated name counts.
+ * The callback's fields, split as the text as sent splits: on '&', then on
+ * each pair's first '=', each name and value then percent-decoded as UTF-8
+ * with a '+' left a plus.
+ *
+ * - When the decoded text is the one that verified, a name or value that
+ *   decodes to an '&' or an '=' is refused (`ambiguous_field`): the decoded
+ *   text would split into other fields than the ones read here. Permit ids
+ *   and member ids never hold one. When the text as sent verified, its
+ *   fields already split on the bytes Google signed, so such a value is
+ *   read as it decodes.
+ * - A name or value that does not decode is refused (`undecodable_field`).
+ *   Google sends none, and in the decoded form none can occur.
+ * - A repeated name is refused (`repeated_field`) in either form. Google
+ *   never sends one, and when Google signs the decoded text, a field a
+ *   client put inside custom_data ("%26transaction_id%3D…") shows as a
+ *   second copy once the query is sent back un-escaped, which then
+ *   verifies as sent.
  */
-function signedFields(content: string): Map<string, string> {
+function signedFields(
+  content: string,
+  form: RewardedSsvSignedForm,
+): Map<string, string> {
   const fields = new Map<string, string>();
   for (const pair of content.split('&')) {
     if (!pair) continue;
     const at = pair.indexOf('=');
-    const name = decodedField(at === -1 ? pair : pair.slice(0, at));
-    const value = decodedField(at === -1 ? '' : pair.slice(at + 1));
-    if (!fields.has(name)) fields.set(name, value);
+    const name = fieldText(at === -1 ? pair : pair.slice(0, at), form, null);
+    const value = fieldText(at === -1 ? '' : pair.slice(at + 1), form, name);
+    if (fields.has(name)) {
+      throw new RewardedAdsSsvError(
+        'repeated_field',
+        'SSV callback repeats a field.',
+        fieldLabel(name),
+      );
+    }
+    fields.set(name, value);
   }
   return fields;
 }
 
-function decodedField(text: string): string {
+/**
+ * One name or value of a pair, decoded. `name` is the pair's decoded name
+ * when `text` is its value, and null when `text` is the name itself.
+ */
+function fieldText(
+  text: string,
+  form: RewardedSsvSignedForm,
+  name: string | null,
+): string {
   const decoded = percentDecoded(text);
-  if (decoded === null || decoded.includes('&') || decoded.includes('=')) {
+  if (decoded === null) {
+    throw new RewardedAdsSsvError(
+      'undecodable_field',
+      'SSV callback has a field that does not percent-decode.',
+      fieldLabel(name),
+    );
+  }
+  if (form === 'decoded' && (decoded.includes('&') || decoded.includes('='))) {
     throw new RewardedAdsSsvError(
       'ambiguous_field',
-      'SSV callback has a field that does not read one way.',
+      'SSV callback has a field that splits differently once decoded.',
+      fieldLabel(name),
     );
   }
   return decoded;
@@ -165,8 +230,8 @@ export function parseAdMobVerifierKeys(body: unknown): Map<string, string> {
  * fails and the text holds a %XX escape, over its decoded form, as Google's
  * reference verifier reads it (`RewardedSsvSignedForm`).
  * `onSignatureVerified` is told which form verified, before the fields are
- * read, so a refusal of the fields still shows it. A field that does not
- * read one way is refused in either form (`ambiguous_field`).
+ * read, so a refusal of the fields still shows it. `signedFields` says
+ * which fields are refused in each form.
  */
 export function verifyRewardedSsvCallback(input: {
   queryString: string;
@@ -238,7 +303,7 @@ export function verifyRewardedSsvCallback(input: {
   }
   input.onSignatureVerified?.(form);
 
-  const fields = signedFields(content);
+  const fields = signedFields(content, form);
   if (!fields.get('custom_data') || !fields.get('user_id')) {
     // Signed by Google but carrying no permit: the AdMob console's Verify URL
     // check (its User ID and Custom data fields are optional) or an app that

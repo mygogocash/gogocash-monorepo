@@ -81,6 +81,33 @@ describe('RewardedAdsController', () => {
     }
   });
 
+  it('logs the field a refusal names, so a reward item name can be told apart, and never a value', async () => {
+    process.env.REWARDED_ADS_ENABLED = '1';
+    const warn = jest
+      .spyOn(Logger.prototype, 'warn')
+      .mockImplementation(() => undefined);
+    try {
+      handleSsv.mockRejectedValue(
+        new RewardedAdsSsvError(
+          'ambiguous_field',
+          'SSV callback has a field that splits differently once decoded.',
+          'reward_item',
+        ),
+      );
+      await expect(
+        controller.ssvGet({
+          originalUrl:
+            '/ads/rewarded/ssv?reward_item=a%3Db&signature=s&key_id=1',
+        }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(warn).toHaveBeenCalledWith(
+        'rewarded_ads_ssv_refused code=ambiguous_field field=reward_item',
+      );
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   it('issues a permit when the fail-closed brake is on', async () => {
     process.env.REWARDED_ADS_ENABLED = '1';
     issuePermit.mockResolvedValue({

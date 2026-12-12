@@ -264,20 +264,30 @@ describe("AdMob SSV verification over the decoded query, as Google's reference v
     rewardItem?: string;
     customData?: string;
   }): { query: string; pem: string } {
+    return signedCallback(
+      [
+        'ad_network=5450213213286189855',
+        'ad_unit=9016380623',
+        `custom_data=${input.customData ?? PERMIT}`,
+        'reward_amount=1',
+        `reward_item=${input.rewardItem ?? 'Reward'}`,
+        'timestamp=1765439104000',
+        'transaction_id=0123456789abcdef',
+        `user_id=${MEMBER}`,
+      ].join('&'),
+      input.signs,
+    );
+  }
+
+  /** `content` as sent, signed over itself (`raw`) or its decoded text. */
+  function signedCallback(
+    content: string,
+    signs: 'raw' | 'decoded',
+  ): { query: string; pem: string } {
     const { publicKey, privateKey } = generateP256();
-    const content = [
-      'ad_network=5450213213286189855',
-      'ad_unit=9016380623',
-      `custom_data=${input.customData ?? PERMIT}`,
-      'reward_amount=1',
-      `reward_item=${input.rewardItem ?? 'Reward'}`,
-      'timestamp=1765439104000',
-      'transaction_id=0123456789abcdef',
-      `user_id=${MEMBER}`,
-    ].join('&');
     const signer = createSign('SHA256');
     signer.update(
-      input.signs === 'raw' ? content : decodeURIComponent(content),
+      signs === 'raw' ? content : decodeURIComponent(content),
       'utf8',
     );
     signer.end();
@@ -301,11 +311,16 @@ describe("AdMob SSV verification over the decoded query, as Google's reference v
     });
   }
 
-  function codeOf(run: () => unknown): string {
+  function refusalOf(run: () => unknown): {
+    code: string;
+    field: string | null;
+  } {
     try {
       run();
     } catch (error) {
-      if (error instanceof RewardedAdsSsvError) return error.code;
+      if (error instanceof RewardedAdsSsvError) {
+        return { code: error.code, field: error.field };
+      }
       throw error;
     }
     throw new Error('expected a RewardedAdsSsvError');
@@ -394,73 +409,181 @@ describe("AdMob SSV verification over the decoded query, as Google's reference v
     expect(decoded.mock.calls).toEqual([['decoded']]);
   });
 
-  it("refuses a callback whose decoded name or value carries an '&' or an '=', in either form, though its signature verified", () => {
-    const cases: Array<[{ query: string; pem: string }, 'raw' | 'decoded']> = [
-      // Signed over the decoded text, which then holds a second user_id.
+  it("refuses a callback signed over its decoded text whose decoded name or value carries an '&' or an '=', and names the field", () => {
+    const cases: Array<[{ query: string; pem: string }, string]> = [
+      // The decoded text Google signed holds a second user_id.
       [
         googleCallback({
           signs: 'decoded',
           customData: `${PERMIT}%26user_id%3D6571f0e2a1b2c3d4e5f60799`,
         }),
-        'decoded',
+        'custom_data',
       ],
-      // Signed as sent: its decoded form would split into other fields.
-      [googleCallback({ signs: 'raw', rewardItem: 'a%3Db' }), 'raw'],
-      [googleCallback({ signs: 'raw', rewardItem: 'a%26b' }), 'raw'],
-      [googleCallback({ signs: 'raw', rewardItem: 'a=b' }), 'raw'],
+      // A reward item name with an '=' or an '&' in it.
+      [
+        googleCallback({ signs: 'decoded', rewardItem: 'a%3Db' }),
+        'reward_item',
+      ],
+      [
+        googleCallback({ signs: 'decoded', rewardItem: 'a%26b' }),
+        'reward_item',
+      ],
+      // A name Google does not document is reported as other, as is the
+      // value of one: the name can be text a client put in custom_data.
+      [
+        signedCallback(
+          `custom_data=${PERMIT}&note%3Dx=1&transaction_id=tx-1&user_id=${MEMBER}`,
+          'decoded',
+        ),
+        'other',
+      ],
+      [
+        signedCallback(
+          `custom_data=${PERMIT}&note=a%26b&transaction_id=tx-1&user_id=${MEMBER}`,
+          'decoded',
+        ),
+        'other',
+      ],
     ];
-    for (const [callback, form] of cases) {
+    for (const [callback, field] of cases) {
       const onSignatureVerified = jest.fn();
-      expect(codeOf(() => verify(callback, onSignatureVerified))).toBe(
-        'ambiguous_field',
+      expect(refusalOf(() => verify(callback, onSignatureVerified))).toEqual({
+        code: 'ambiguous_field',
+        field,
+      });
+      expect(onSignatureVerified.mock.calls).toEqual([['decoded']]);
+    }
+  });
+
+  it("reads the '&' or '=' a value decodes to when the query as sent verified, as its fields split on the bytes Google signed", () => {
+    const cases: Array<[string, string]> = [
+      ['a%3Db', 'a=b'],
+      ['a%26b', 'a&b'],
+      ['a=b', 'a=b'],
+    ];
+    for (const [rewardItem, read] of cases) {
+      const onSignatureVerified = jest.fn();
+      const verified = verify(
+        googleCallback({ signs: 'raw', rewardItem }),
+        onSignatureVerified,
       );
-      expect(onSignatureVerified.mock.calls).toEqual([[form]]);
+      expect(verified.reward_item).toBe(read);
+      expect(verified.custom_data).toBe(PERMIT);
+      expect(verified.user_id).toBe(MEMBER);
+      expect(onSignatureVerified.mock.calls).toEqual([['raw']]);
     }
 
-    // A name, too.
-    const { publicKey, privateKey } = generateP256();
-    const pem = publicKey.export({ type: 'spki', format: 'pem' }).toString();
-    const query = signRewardedSsvQueryForTests({
-      privateKey,
-      keyId: KEY_ID,
-      params: {
-        custom_data: PERMIT,
-        'note%3Dx': '1',
-        transaction_id: 'tx-1',
-        user_id: MEMBER,
-      },
-    });
-    expect(codeOf(() => verify({ query, pem }))).toBe('ambiguous_field');
+    // A custom_data carrying "&user_id=" stays custom_data's text; the
+    // user_id read is the one Google set.
+    const smuggled = verify(
+      googleCallback({
+        signs: 'raw',
+        customData: `${PERMIT}%26user_id%3D6571f0e2a1b2c3d4e5f60799`,
+      }),
+    );
+    expect(smuggled.custom_data).toBe(
+      `${PERMIT}&user_id=6571f0e2a1b2c3d4e5f60799`,
+    );
+    expect(smuggled.user_id).toBe(MEMBER);
+
+    // A name with an '=' in it, too.
+    const named = verify(
+      signedCallback(
+        `custom_data=${PERMIT}&note%3Dx=1&transaction_id=tx-1&user_id=${MEMBER}`,
+        'raw',
+      ),
+    );
+    expect(named.custom_data).toBe(PERMIT);
+    expect(named.transaction_id).toBe('tx-1');
   });
 
-  it("refuses a value that does not percent-decode, which Google's verifier could not read", () => {
-    const onSignatureVerified = jest.fn();
+  it("refuses a name or value that does not percent-decode, which Google's verifier could not read, and names the field", () => {
+    const value = jest.fn();
     expect(
-      codeOf(() =>
+      refusalOf(() =>
+        verify(googleCallback({ signs: 'raw', rewardItem: '100%' }), value),
+      ),
+    ).toEqual({ code: 'undecodable_field', field: 'reward_item' });
+    expect(value.mock.calls).toEqual([['raw']]);
+
+    const name = jest.fn();
+    expect(
+      refusalOf(() =>
         verify(
-          googleCallback({ signs: 'raw', rewardItem: '100%' }),
-          onSignatureVerified,
+          signedCallback(
+            `custom_data=${PERMIT}&note%=1&transaction_id=tx-1&user_id=${MEMBER}`,
+            'raw',
+          ),
+          name,
         ),
       ),
-    ).toBe('ambiguous_field');
-    expect(onSignatureVerified.mock.calls).toEqual([['raw']]);
+    ).toEqual({ code: 'undecodable_field', field: 'other' });
+    expect(name.mock.calls).toEqual([['raw']]);
+
+    // The value of a name Google does not document.
+    expect(
+      refusalOf(() =>
+        verify(
+          signedCallback(
+            `custom_data=${PERMIT}&note=100%&transaction_id=tx-1&user_id=${MEMBER}`,
+            'raw',
+          ),
+        ),
+      ),
+    ).toEqual({ code: 'undecodable_field', field: 'other' });
   });
 
-  it('reads the first of a repeated name, as it did before', () => {
-    const { publicKey, privateKey } = generateP256();
-    const content = `custom_data=${PERMIT}&transaction_id=tx-1&user_id=${MEMBER}&user_id=6571f0e2a1b2c3d4e5f60799`;
-    const signer = createSign('SHA256');
-    signer.update(content, 'utf8');
-    signer.end();
-    const signature = signer
-      .sign({ key: privateKey, dsaEncoding: 'der' })
-      .toString('base64url');
+  it('refuses a repeated name in either form, which Google never sends: a callback signed over its decoded text, sent back un-escaped, would otherwise read a second field put inside custom_data', () => {
+    // Google signs the decoded text, in which custom_data's "%26" and "%3D"
+    // became a second transaction_id. Those bytes, sent as they are, verify
+    // as sent.
+    const signedDecoded = googleCallback({
+      signs: 'decoded',
+      customData: `${PERMIT}%26transaction_id%3D0000`,
+    });
+    const at = signedDecoded.query.indexOf('&signature=');
+    const unescaped = {
+      ...signedDecoded,
+      query:
+        decodeURIComponent(signedDecoded.query.slice(0, at)) +
+        signedDecoded.query.slice(at),
+    };
+    const sentUnescaped = jest.fn();
+    expect(refusalOf(() => verify(unescaped, sentUnescaped))).toEqual({
+      code: 'repeated_field',
+      field: 'transaction_id',
+    });
+    expect(sentUnescaped.mock.calls).toEqual([['raw']]);
+
+    // A name repeated in a text signed as sent, and in one signed decoded.
+    const repeated = `custom_data=${PERMIT}&transaction_id=tx-1&user_id=${MEMBER}&user_id=6571f0e2a1b2c3d4e5f60799`;
+    const raw = jest.fn();
     expect(
-      verify({
-        query: `${content}&signature=${signature}&key_id=${KEY_ID}`,
-        pem: publicKey.export({ type: 'spki', format: 'pem' }).toString(),
-      }).user_id,
-    ).toBe(MEMBER);
+      refusalOf(() => verify(signedCallback(repeated, 'raw'), raw)),
+    ).toEqual({ code: 'repeated_field', field: 'user_id' });
+    expect(raw.mock.calls).toEqual([['raw']]);
+    const decoded = jest.fn();
+    expect(
+      refusalOf(() =>
+        verify(
+          signedCallback(`${repeated}&reward_item=Bonus%20Points`, 'decoded'),
+          decoded,
+        ),
+      ),
+    ).toEqual({ code: 'repeated_field', field: 'user_id' });
+    expect(decoded.mock.calls).toEqual([['decoded']]);
+
+    // A name Google does not document is reported as other.
+    expect(
+      refusalOf(() =>
+        verify(
+          signedCallback(
+            `custom_data=${PERMIT}&note=1&note=2&transaction_id=tx-1&user_id=${MEMBER}`,
+            'raw',
+          ),
+        ),
+      ),
+    ).toEqual({ code: 'repeated_field', field: 'other' });
   });
 
   it('refuses a tampered value under either form, and reports no form', () => {
@@ -486,9 +609,10 @@ describe("AdMob SSV verification over the decoded query, as Google's reference v
     ];
     for (const callback of tampered) {
       const onSignatureVerified = jest.fn();
-      expect(codeOf(() => verify(callback, onSignatureVerified))).toBe(
-        'invalid_signature',
-      );
+      expect(refusalOf(() => verify(callback, onSignatureVerified))).toEqual({
+        code: 'invalid_signature',
+        field: null,
+      });
       expect(onSignatureVerified).not.toHaveBeenCalled();
     }
   });
