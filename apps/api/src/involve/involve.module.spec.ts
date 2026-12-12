@@ -1,4 +1,5 @@
 import { CACHE_MANAGER } from '@nestjs/cache-manager';
+import { type Provider } from '@nestjs/common';
 import {
   MODULE_METADATA,
   OPTIONAL_DEPS_METADATA,
@@ -517,4 +518,133 @@ describe('InvolveModule wiring', () => {
       }
     });
   });
+});
+
+// #8973: #8491 moved the fenced cashback lock from the injected conversion
+// model to an optional TransactionPort, but InvolveModule provided no port
+// until #8977. Nest resolved the port to undefined and the API still booted.
+// The last cashback lock of each write made under the write fence then
+// returned without a lock and without a log line. The service now checks at
+// boot, so the same mistake fails the deploy.
+describe('ConversionIngestService refuses to boot without transaction support (#8973)', () => {
+  const previousDataStore = process.env.DATA_STORE;
+  const previousPostgresUrl = process.env.POSTGRES_URL;
+
+  afterEach(() => {
+    if (previousDataStore === undefined) delete process.env.DATA_STORE;
+    else process.env.DATA_STORE = previousDataStore;
+    if (previousPostgresUrl === undefined) delete process.env.POSTGRES_URL;
+    else process.env.POSTGRES_URL = previousPostgresUrl;
+  });
+
+  const bootError =
+    'ConversionIngestService cannot start without transaction support';
+
+  // The service's other dependencies are stand-ins: only the transaction
+  // wiring is under test.
+  const standIns: Provider[] = [
+    { provide: getConnectionToken(), useValue: {} },
+    { provide: ConversionIngestPort, useValue: {} },
+    { provide: UserReadPort, useValue: {} },
+  ];
+
+  const moduleTransactionPort = (): Provider => {
+    const provider = (
+      (Reflect.getMetadata(MODULE_METADATA.PROVIDERS, InvolveModule) as
+        Provider[] | undefined) ?? []
+    ).find(
+      (p) =>
+        typeof p === 'object' &&
+        p !== null &&
+        (p as { provide?: unknown }).provide === TransactionPort,
+    );
+    if (!provider) throw new Error('InvolveModule provides no TransactionPort');
+    return provider;
+  };
+
+  // Built by hand, as specs and scripts build it: a conversion model, no offer
+  // model, the store, and no TransactionPort.
+  const builtByHand = (conversionModel: unknown): Provider => ({
+    provide: ConversionIngestService,
+    useFactory: () =>
+      new ConversionIngestService(
+        conversionModel,
+        undefined,
+        {} as ConversionIngestPort,
+      ),
+  });
+
+  it('the boot fails with a clear error when no TransactionPort is provided', async () => {
+    delete process.env.DATA_STORE;
+    const moduleRef = await Test.createTestingModule({
+      providers: [...standIns, ConversionIngestService],
+    }).compile();
+
+    await expect(moduleRef.init()).rejects.toThrow(bootError);
+  });
+
+  it.each([
+    ['MongoDB', undefined],
+    ['PostgreSQL', 'postgres'],
+  ])(
+    'the boot passes with the TransactionPort provider of InvolveModule on %s',
+    async (_label, store) => {
+      if (store === undefined) {
+        delete process.env.DATA_STORE;
+      } else {
+        process.env.DATA_STORE = store;
+        process.env.POSTGRES_URL =
+          'postgresql://user:pass@localhost:5432/gogocash?sslmode=require';
+      }
+      const moduleRef = await Test.createTestingModule({
+        providers: [
+          ...standIns,
+          {
+            provide: POSTGRES_POOL,
+            useValue: { query: jest.fn(), connect: jest.fn(), end: jest.fn() },
+          },
+          moduleTransactionPort(),
+          ConversionIngestService,
+        ],
+      }).compile();
+      try {
+        await expect(moduleRef.init()).resolves.toBe(moduleRef);
+      } finally {
+        await moduleRef.close();
+      }
+    },
+  );
+
+  // The fenced lock opens its own session on the conversion model's
+  // connection when there is no port, so a model that can open one counts at
+  // boot. Booting must not open a session.
+  it('a service built by hand on a conversion model that opens sessions still boots without a TransactionPort', async () => {
+    const startSession = jest.fn();
+    const moduleRef = await Test.createTestingModule({
+      providers: [builtByHand({ db: { startSession } })],
+    }).compile();
+    try {
+      await expect(moduleRef.init()).resolves.toBe(moduleRef);
+      expect(startSession).not.toHaveBeenCalled();
+    } finally {
+      await moduleRef.close();
+    }
+  });
+
+  // The same test the fenced lock makes: a stand-in model with no connection,
+  // or with one that cannot open a session, is no transaction support, and the
+  // lock would skip on it.
+  it.each([
+    ['no connection', { findOne: jest.fn() }],
+    ['a connection that cannot open a session', { db: {} }],
+  ])(
+    'a service built by hand on a model with %s refuses to boot',
+    async (_label, conversionModel) => {
+      const moduleRef = await Test.createTestingModule({
+        providers: [builtByHand(conversionModel)],
+      }).compile();
+
+      await expect(moduleRef.init()).rejects.toThrow(bootError);
+    },
+  );
 });

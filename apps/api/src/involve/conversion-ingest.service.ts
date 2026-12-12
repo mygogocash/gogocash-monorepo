@@ -3,6 +3,7 @@ import {
   Inject,
   Injectable,
   Logger,
+  type OnModuleInit,
   Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
@@ -1271,7 +1272,7 @@ async function releaseReceiptFor(
 }
 
 @Injectable()
-export class ConversionIngestService {
+export class ConversionIngestService implements OnModuleInit {
   private readonly logger = new Logger(ConversionIngestService.name);
 
   constructor(
@@ -1317,6 +1318,25 @@ export class ConversionIngestService {
 
   /** The member reads (#6466 Part 8). Never undefined: see the constructor. */
   private readonly users: UserReadPort;
+
+  /**
+   * #8973: the last cashback lock of a write made under the write fence runs
+   * in a transaction from the TransactionPort or, for a service built by hand,
+   * in a session on the conversion model's connection (`lockCashbackUnderFence`,
+   * which makes the same test). With neither, that lock returns without
+   * locking and logs nothing, so the boot fails here instead. Nest never
+   * injects the conversion model, so a service Nest builds needs the port.
+   */
+  onModuleInit(): void {
+    const legacyDb = (
+      this.legacyConversionModel as { db?: { startSession?: unknown } } | null
+    )?.db;
+    if (!this.tx && !legacyDb?.startSession) {
+      throw new Error(
+        'ConversionIngestService cannot start without transaction support: the module that builds it must provide TransactionPort (TRANSACTION_PORT_PROVIDER).',
+      );
+    }
+  }
 
   /**
    * #1874 used to dispatch an ops alert from HERE, the moment an attributed
