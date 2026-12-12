@@ -134,7 +134,7 @@ flowchart LR
     subgraph cloudflare["☁️ Cloudflare Workers + Containers"]
         NGX["Worker gogocash-customer-web<br/>apps/app shell<br/>+ /ingest proxy"]
         API["Container gogocash-api<br/>NestJS · Singapore"]
-        WRK["Container gogocash-worker<br/>all crons · no public HTTP"]
+        WRK["Container gogocash-worker<br/>gated crons · no public HTTP"]
         ADM["Worker gogocash-admin<br/>Next.js (OpenNext)"]
     end
 
@@ -223,9 +223,11 @@ mint — a bad write here isn't recoverable without the offsite backup.
 ### ⚠️ One owner for the money crons
 
 The same API image runs twice: `gogocash-api` serves HTTP, and
-`gogocash-worker` runs every schedule. `gogocash-api` always deploys with `CRON_ENABLED=false`. `gogocash-worker` gets `CRON_ENABLED=true` only when its deploy passes `enable_crons=true`; a worker deploy with default inputs writes `CRON_ENABLED=false` and the scheduled jobs stop without an error. `.depot/workflows/cloudflare-api-container.yml` pins `SCHEDULER_LOCK_ENABLED=1` on every API container deploy.
+`gogocash-worker` runs the legacy schedules behind the cron gate. (The Involve
+token prewarm is not gated and runs in the API container too; quest task-v2
+jobs follow `QUEST_TASK_V2_ENABLED`.) `gogocash-api` always deploys with `CRON_ENABLED=false`. `gogocash-worker` gets `CRON_ENABLED=true` only when its deploy passes `enable_crons=true`; a worker deploy with default inputs writes `CRON_ENABLED=false` and the scheduled jobs stop without an error. `.depot/workflows/cloudflare-api-container.yml` pins `SCHEDULER_LOCK_ENABLED=1` on every API container deploy.
 So redeploy the worker with `enable_crons=true`, after confirming no other
-stack owns the schedules. The
+stack owns the schedules. On Cloudflare, `.depot/workflows/cloudflare-api-container.yml` pins `TELEGRAM_POLLER_ENABLED=false` on every API container deploy, the worker included, and `enable_crons=true` does not change it, so as deployed no container runs the poller (read from the workflow on 2026-12-12). Which service should own it is an open decision. The
 `@Cron` decorators still register against `ScheduleModule.forRoot()` in both;
 the switches decide which process runs them. Exactly one process may own the
 crons, so never run schedulers on two stacks or two workers at once (see

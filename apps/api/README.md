@@ -106,7 +106,7 @@ _Checked against the code on 2026-12-12; the full picture is in [`docs/TECH_STAC
 - **Runtime**: Node.js 26 (`engines.node >= 24`; Docker image `node:26.5.1-alpine`, digest-pinned), run on Cloudflare Containers in Singapore (`gogocash-api` for HTTP, `gogocash-worker` for schedules; see `packages/api-container`)
 - **Language**: TypeScript 7
 - **DB**: Neon PostgreSQL 19 through `pg` 8.23.1 behind the data-access ports (`src/data-access/`), selected with `DATA_STORE=postgres` (production and preview since the 9 Dec 2026 cutover). The Mongo adapters (Mongoose 9) stay in the code for local dev; `DATA_STORE` unset means `mongo`. The Railway Mongo copy stopped at cutover and is not a rollback target without a reconciliation procedure. Schema changes are numbered SQL files in `src/data-access/postgres/migrations/` (`npm run pg:migrate:dry`); see [Neon](../../knowledge/platform/neon.md)
-- **Scheduler**: `@nestjs/schedule` cron jobs, run only where `CRON_ENABLED=true` with the scheduler lock. That is `gogocash-worker`, and only when its deploy passes `enable_crons=true`; a default worker deploy writes `CRON_ENABLED=false`
+- **Scheduler**: `@nestjs/schedule` jobs. The legacy jobs behind the cron gate run unless `CRON_ENABLED` is the literal `false` (unset means on), and with `SCHEDULER_LOCK_ENABLED=1` only in the process that holds the scheduler lock. On Cloudflare that is `gogocash-worker`, and only when its deploy passes `enable_crons=true`; a default worker deploy writes `CRON_ENABLED=false`. Exceptions: the Involve token prewarm (`involve/involve-token-prewarm.cron.ts`) is not gated and runs in the API container too, and the quest task-v2 jobs follow `QUEST_TASK_V2_ENABLED`, not `CRON_ENABLED`
 - **Media**: Cloudflare R2 (S3 SDK)
 - **Notifications**: Expo push (`expo-server-sdk`), email (Resend) and LINE
 - **Auth**: backend JWT, Firebase Admin SDK, Telegram, LINE, email OTP, and MiniPay SIWE
@@ -170,7 +170,7 @@ Core imports:
 - `DataAccessModule` (the shared Postgres pool) and `PostgresExpirySweepModule` (replaces Mongo TTL indexes)
 - Platform modules: `AnalyticsModule`, `PolicyModule`, `GototrackModule`, `CustomerBillingModule`
 - Domain modules: `AuthModule`, `AdminModule`, `UserModule`, `OfferModule`, `BrandModule`, `WithdrawModule`, `GoogleDriveModule`, `PointModule`, `InvolveModule`, `TasksModule`
-- `TelegramBotModule` is registered conditionally — only when `TELEGRAM_BOT_TOKEN` is a real token (trimmed, not `'PLACEHOLDER'`) AND `TELEGRAM_POLLER_ENABLED` is not the literal `'false'` (`src/common/telegram-poller-gate.ts`). The web service keeps the token for Mini App initData verification with the poller gate off; the worker service runs the poller.
+- `TelegramBotModule` is registered conditionally — only when `TELEGRAM_BOT_TOKEN` is a real token (trimmed, not `'PLACEHOLDER'`) AND `TELEGRAM_POLLER_ENABLED` is not the literal `'false'` (`src/common/telegram-poller-gate.ts`). The web service keeps the token for Mini App initData verification with the poller gate off. On Railway the worker service ran the poller. On Cloudflare, `.depot/workflows/cloudflare-api-container.yml` pins `TELEGRAM_POLLER_ENABLED=false` on every API container deploy, the worker included, and `enable_crons=true` does not change it, so as deployed no container runs the poller (read from the workflow on 2026-12-12). Which service should own it is an open decision.
 
 ### 4.3 Request Flow Pattern
 

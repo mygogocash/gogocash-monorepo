@@ -1,7 +1,7 @@
 ---
 type: Policy
 title: Media storage
-description: Every upload goes to Cloudflare R2 (no local write fallback), old local-media refs still stream, and uploads fail without R2 settings.
+description: Stored media uploads go to Cloudflare R2 (no local write fallback), old local-media refs still stream, and uploads fail without R2 settings.
 tags: [audience:internal, content]
 timestamp: 2026-12-12T00:00:00Z
 ---
@@ -16,9 +16,10 @@ prefix names still start with `GCS_` from that time.
 
 ## Every environment needs R2 settings
 
-`StoredMediaService.upload` writes to R2 in every environment, local dev
-included (checked 2026-12-12): nothing in the upload path writes to local disk
-any more. Without the R2 settings (`R2_BUCKET`, `R2_ENDPOINT`,
+`StoredMediaService` writes to R2 in every environment, local dev included
+(checked 2026-12-12): nothing in its upload path writes to local disk any more.
+One route skips it: a superadmin's `POST /google-drive/upload` writes straight
+to Google Drive. Without the R2 settings (`R2_BUCKET`, `R2_ENDPOINT`,
 `R2_PUBLIC_BASE_URL`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`) uploads fail.
 
 ## Old local refs
@@ -29,8 +30,10 @@ still streams them via `/admin/stored-media/stream`.
 
 ## Original archive
 
-After the R2 write, the original full-resolution image of a public upload is
-archived to Google Drive (best effort). Without Drive credentials the upload
+After the R2 write in `StoredMediaService.upload`, the original
+full-resolution image of a public upload is archived to Google Drive (best
+effort). Uploads that go through `putCommandOwned`, such as a category default
+banner, are not archived. Without Drive credentials the upload
 still succeeds, the original is not archived, and a warning is logged.
 
 ## Profile avatars

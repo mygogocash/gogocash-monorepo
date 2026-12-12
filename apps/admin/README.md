@@ -252,7 +252,7 @@ npm start
 
 Run `npm run setup:local` to create `.env.local` with a generated `NEXTAUTH_SECRET`, or copy `.env.example` manually.
 
-This build is **internal-only** and uses **mock data only**. The app always calls `/api/mock`; no real backend or `NEXT_PUBLIC_API_URL` is used.
+This build is **internal-only**. Without `NEXT_PUBLIC_API_URL` the app calls the in-memory `/api/mock`. With it set, the browser calls the `/api/backend` proxy and the server calls the real API (`resolveAdminApiBaseURL` in `src/lib/backendProxy.ts`), so writes are real.
 
 ```bash
 # ─── Required ───
@@ -394,7 +394,7 @@ interface Session {
 
 ### ApiClient Singleton (`src/lib/api.ts`)
 
-Base URL: **`/api/mock`** only (internal build; all data is mock).
+Base URL: **`/api/backend`** in the browser (proxied to `NEXT_PUBLIC_API_URL`) when a real API URL is set, otherwise **`/api/mock`**.
 
 All requests include `Authorization: Bearer {token}` from the NextAuth session.
 
@@ -644,8 +644,9 @@ interface Pagination { page, limit, total, totalPages }
 with `wrangler dev`. On the Worker runtime the origin enforces Cloudflare
 Access: without `CF_ACCESS_AUD` (absent from the checked-in `wrangler.jsonc`)
 `/signin` answers 503, and with it every request needs a valid Access token,
-so the local preview is mainly a build check. Deploys run only in `.depot/workflows/cloudflare-workers.yml` on
-pushes to `preview` / `production`, which writes a temporary wrangler config
+so the local preview is mainly a build check. Deploys run only in `.depot/workflows/cloudflare-workers.yml`, on
+pushes to `preview` / `production` or by a manual run (`workflow_dispatch`
+with a lane and the `admin` target), which writes a temporary wrangler config
 (the checked-in `wrangler.jsonc` stays route-free and secret-free). See
 [production cutover status](../../knowledge/delivery/production-cutover-status.md).
 

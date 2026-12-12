@@ -21,7 +21,7 @@ flowchart TB
     W_WEB["Worker gogocash-customer-web<br/>app.gogocash.co · gogocash.co · www"]
     W_ADMIN["Worker gogocash-admin (OpenNext)<br/>admin.gogocash.co · behind Cloudflare Access"]
     C_API["Container gogocash-api<br/>api.gogocash.co · Singapore"]
-    C_WORKER["Container gogocash-worker<br/>all schedules · no public HTTP"]
+    C_WORKER["Container gogocash-worker<br/>gated schedules · no public HTTP"]
     R2["R2<br/>media + encrypted pg_dump backups"]
   end
 
@@ -183,7 +183,7 @@ Source of truth: [production cutover status](../knowledge/delivery/production-cu
 | Customer web | `https://app.gogocash.co`, `gogocash.co`, `www`   | Cloudflare Worker `gogocash-customer-web`                                |
 | Admin        | `https://admin.gogocash.co`                       | Cloudflare Worker `gogocash-admin` (OpenNext, behind Cloudflare Access)   |
 | API          | `https://api.gogocash.co`                         | Cloudflare Container `gogocash-api` (Singapore, `CRON_ENABLED=false`)     |
-| Worker       | no public HTTP                                    | Cloudflare Container `gogocash-worker` (owns every schedule; deploy with `enable_crons=true`) |
+| Worker       | no public HTTP                                    | Cloudflare Container `gogocash-worker` (owns the cron-gated schedules; deploy with `enable_crons=true`) |
 | Database     | —                                                 | Neon PostgreSQL 19, branch `production` (AWS Singapore `ap-southeast-1`) |
 
 Containers use `scheduling_policy: "durable_object"` with `locationHint: "apac-se"`
@@ -352,7 +352,7 @@ Guards: **AuthAdminGuard** (`jwt-auth-admin.guard.ts`), **RolesGuard**, **RateLi
 
 ### 6.4 Background jobs
 
-- **Cron** via `@nestjs/schedule` in `withdraw/cronjob/` and elsewhere (conversion sync, points, offer updates). Only the `gogocash-worker` container runs them. `gogocash-api` always deploys with `CRON_ENABLED=false`. `gogocash-worker` gets `CRON_ENABLED=true` only when its deploy passes `enable_crons=true`; a worker deploy with default inputs writes `CRON_ENABLED=false` and the scheduled jobs stop without an error. `.depot/workflows/cloudflare-api-container.yml` pins `SCHEDULER_LOCK_ENABLED=1` on every API container deploy. See [kill switches](../knowledge/delivery/kill-switches.md)
+- **Cron** via `@nestjs/schedule` in `withdraw/cronjob/` and elsewhere (conversion sync, points, offer updates). The legacy cron gate runs them unless `CRON_ENABLED` is the literal `false` (unset means on). Only the `gogocash-worker` container should run them. `gogocash-api` always deploys with `CRON_ENABLED=false`. `gogocash-worker` gets `CRON_ENABLED=true` only when its deploy passes `enable_crons=true`; a worker deploy with default inputs writes `CRON_ENABLED=false` and the scheduled jobs stop without an error. `.depot/workflows/cloudflare-api-container.yml` pins `SCHEDULER_LOCK_ENABLED=1` on every API container deploy. See [kill switches](../knowledge/delivery/kill-switches.md)
 - **Quest auto-close cron** (`point/quest-auto-close.cron.ts`) — runs every
   minute and stores `status: 'close'` on quests whose end date has passed,
   applying the same date-derived rule (`deriveQuestStatus`) the admin renders
@@ -360,6 +360,8 @@ Guards: **AuthAdminGuard** (`jwt-auth-admin.guard.ts`), **RolesGuard**, **RateLi
   with it. Gated by `QUEST_AUTO_CLOSE_ENABLED` (only the literal string `false`
   disables) on top of the `CRON_ENABLED` legacy-cron gate. Disabling it
   re-strands every month-end until an operator closes the quest by hand.
+- **Not behind the cron gate:** the Involve token prewarm (`involve/involve-token-prewarm.cron.ts`) runs in every API process, the API container included; quest task-v2 jobs follow `QUEST_TASK_V2_ENABLED`.
+- **Telegram poller:** On Cloudflare, `.depot/workflows/cloudflare-api-container.yml` pins `TELEGRAM_POLLER_ENABLED=false` on every API container deploy, the worker included, and `enable_crons=true` does not change it, so as deployed no container runs the poller (read from the workflow on 2026-12-12). Which service should own it is an open decision.
 - **HTTP triggers** via `TasksController` for admin break-glass (protected by admin auth)
 - **Quest task-v2 outbox consumer** — drains `affiliate_conversion` outbox
   rows and credits quests transactionally; gated by `QUEST_TASK_V2_ENABLED`.
