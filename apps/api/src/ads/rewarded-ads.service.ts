@@ -200,12 +200,12 @@ type LockedCredit =
   'paid' | 'member_merged' | 'member_closed' | 'member_missing';
 
 /**
- * The SSV callback's refusals (#9046 review): a merged or missing member is
- * paid nothing, while a closed member (anonymized, or a deletion scheduled)
- * is still paid, as before the callback took the member lock. Whether to
- * refuse closed members here too is the founder's rule to make.
+ * The SSV callback's refusals: a merged or missing member is paid nothing
+ * (#9046 review), and a closed member (anonymized, or a deletion scheduled)
+ * neither, as the sweep already refuses one (founder decision, 12 Dec 2026).
+ * A key paid before the member was closed still replays as paid.
  */
-const CALLBACK_REFUSALS: MemberLockedCreditRefusals = { closed: false };
+const CALLBACK_REFUSALS: MemberLockedCreditRefusals = { closed: true };
 /**
  * The sweep's refusals (#9046 brief B, approved 11 Dec 2026): it pays late,
  * so it skips a merged, closed or missing member.
@@ -607,9 +607,9 @@ export class RewardedAdsService {
 
   /**
    * The callback consumed a permit whose member the locked write refused:
-   * merged into another account, or gone (closed too, if the callback ever
-   * refuses closed members). Nothing is paid, now or by the sweep: the permit
-   * is marked so the sweep leaves it, and the refusal is logged without ids.
+   * merged into another account, closed (anonymized, or a deletion
+   * scheduled), or gone. Nothing is paid, now or by the sweep: the permit is
+   * marked so the sweep leaves it, and the refusal is logged without ids.
    */
   private async refusedCallback(
     permitId: string,

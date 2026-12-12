@@ -102,12 +102,15 @@ consumed permit that paid nothing, and Google's retry was answered
   MongoDB `NOT_MERGED` also matches a pointer stored as `[null]`). A merged
   member, one that no longer exists, and one whose account is closed
   (anonymized, or a deletion scheduled) get nothing.
-- The callback writes through the same locked write. A merged or missing
-  member gets nothing: the callback answers `minted: false` with
-  `member_merged` or `member_missing`, marks the permit so the sweep leaves
-  it, and logs `rewarded_ads_ssv_unpaid reason=<reason>` without ids. The
-  callback still pays a closed member: whether it should refuse one too is
-  an open product decision (#9046).
+- The callback writes through the same locked write, with the sweep's
+  refusals. A merged, missing or closed member gets nothing (closed by the
+  founder's decision of 12 Dec 2026, as the sweep already did): the callback
+  answers `minted: false` with `member_merged`, `member_missing` or
+  `member_closed`, marks the permit so the sweep leaves it, and logs
+  `rewarded_ads_ssv_unpaid reason=<reason>` without ids. A key paid before
+  the member was closed still replays as paid. The app is told nothing new:
+  the status read shows no new grant, so the card's existing toast says the
+  points are being checked, as for any grant that never lands.
 - A permit that can never be paid is marked and logged once as
   `rewarded_ads_settlement_final reason=<reason>`: a person has to look at it.
   `key_conflict`: its key is already bound to another amount

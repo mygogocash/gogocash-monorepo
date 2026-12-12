@@ -15,8 +15,8 @@ import { RewardedAdsSsvError } from './rewarded-ads-ssv';
 import { RewardedAdsService } from './rewarded-ads.service';
 
 const USER_ID = '64b000000000000000000001';
-/** The callback still pays a closed member: the founder's rule is pending (#9046). */
-const CALLBACK_REFUSALS = { closed: false };
+/** The callback refuses a closed member, as the sweep does (founder, 12 Dec 2026). */
+const CALLBACK_REFUSALS = { closed: true };
 const OTHER_USER = '64b000000000000000000002';
 const NOW = new Date('2026-09-02T10:00:00.000Z'); // Bangkok 17:00 on 2026-09-02
 const DAY_KEY = '2026-09-02';

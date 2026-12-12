@@ -424,8 +424,11 @@ describe('rewarded-ad points settlement (C1)', () => {
         });
       });
 
-      it('still pays a member whose account is closed, under the member lock: the callback refuses no closed member', async () => {
+      it('pays a member whose account is closed nothing, as the sweep does: answers unminted, leaves the lock as it was, marks the permit, and logs without ids', async () => {
         process.env.REWARDED_ADS_POINTS = '3';
+        const error = jest
+          .spyOn(Logger.prototype, 'error')
+          .mockImplementation(() => undefined);
         const h = makeHarness();
         const { permitId } = await h.service.issuePermit(
           USER,
@@ -434,19 +437,84 @@ describe('rewarded-ad points settlement (C1)', () => {
         );
         h.store.members.closed.add(USER);
 
+        const unpaid = { ok: true, minted: false, reason: 'member_closed' };
+        await expect(h.ssv(permitId, 'tx-1')).resolves.toEqual(unpaid);
+        expect(adRows(h.store)).toEqual([]);
+        expect(h.store.members.lockSeq.get(USER)).toBeUndefined();
+        expect(permitRow(h.store, permitId)).toMatchObject({
+          status: 'consumed',
+          points_settled_at: NOW,
+          points_settled_reason: 'member_closed',
+        });
+        expect(error).toHaveBeenCalledWith(
+          'rewarded_ads_ssv_unpaid reason=member_closed',
+        );
+        expect(logged(error)).not.toContain(USER);
+        expect(logged(error)).not.toContain(permitId);
+
+        // Google's retry gets the same answer, and the sweep leaves the permit.
+        await expect(h.ssv(permitId, 'tx-1')).resolves.toEqual(unpaid);
+        await expect(
+          h.service.settleUnsettledPermits(
+            new Date(NOW.getTime() + 30 * MINUTE),
+          ),
+        ).resolves.toEqual(NONE);
+        expect(adRows(h.store)).toEqual([]);
+      });
+
+      it('answers a key paid before the member was closed as paid: the replay comes before the closed refusal', async () => {
+        process.env.REWARDED_ADS_POINTS = '3';
+        const h = makeHarness();
+        const { permitId } = await h.service.issuePermit(
+          USER,
+          'daily_bonus',
+          NOW,
+        );
         await expect(h.ssv(permitId, 'tx-1')).resolves.toEqual({
           ok: true,
           minted: true,
+        });
+        h.store.members.closed.add(USER);
+
+        await expect(h.ssv(permitId, 'tx-1')).resolves.toEqual({
+          ok: true,
+          minted: true,
+          replay: true,
         });
         expect(adRows(h.store)).toEqual([
           expect.objectContaining({ point: 3, idempotency_key: 'ssv:tx-1' }),
         ]);
         expect(h.store.members.lockSeq.get(USER)).toBe(1);
-        expect(permitRow(h.store, permitId)?.points_settled_at).toEqual(NOW);
         // Paid in full: no reason is stored.
         expect(permitRow(h.store, permitId)).not.toHaveProperty(
           'points_settled_reason',
         );
+      });
+
+      it('pays a double to a closed member nothing, on the first callback and on its retry, and marks the permit', async () => {
+        process.env.REWARDED_ADS_DOUBLE_ENABLED = '1';
+        jest
+          .spyOn(Logger.prototype, 'error')
+          .mockImplementation(() => undefined);
+        const h = makeHarness();
+        seedCheckinPoints(h.store);
+        const { permitId } = await h.service.issuePermit(
+          USER,
+          'double_reward',
+          NOW,
+          { source: 'daily_checkin' },
+        );
+        h.store.members.closed.add(USER);
+
+        const unpaid = { ok: true, minted: false, reason: 'member_closed' };
+        await expect(h.ssv(permitId, 'tx-1')).resolves.toEqual(unpaid);
+        await expect(h.ssv(permitId, 'tx-1')).resolves.toEqual(unpaid);
+        expect(doubleRows(h.store)).toEqual([]);
+        expect(h.store.members.lockSeq.get(USER)).toBeUndefined();
+        expect(permitRow(h.store, permitId)).toMatchObject({
+          points_settled_at: NOW,
+          points_settled_reason: 'member_closed',
+        });
       });
 
       it('pays a double to a merged member nothing, on the first callback and on its retry, and marks the permit', async () => {
