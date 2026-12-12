@@ -1428,7 +1428,7 @@ describe('rewarded-ad points settlement (C1)', () => {
         });
       });
 
-      it("leaves the walk's place as it was, for the run that took over", async () => {
+      it("saves the walk's place through the last permit it tried, so the next run goes on after it (#9046 round 4)", async () => {
         jest
           .spyOn(Logger.prototype, 'warn')
           .mockImplementation(() => undefined);
@@ -1473,12 +1473,201 @@ describe('rewarded-ad points settlement (C1)', () => {
           UNSETTLED_READ_MAX_MS,
         ]);
 
-        // The next run starts where the stopped one did, at the oldest: a
-        // again, not past it.
+        // The next run goes on after b, the last permit the stopped run
+        // tried, and pays c; a waits for the retry from the oldest.
+        await expect(
+          h.service.settleUnsettledPermits(NOW, { pageSize: 1, maxPages: 1 }),
+        ).resolves.toEqual({ ...NONE, scanned: 1, settled: 1 });
+        expect(permitRow(h.store, 'c')?.points_settled_at).toEqual(NOW);
+        expect(permitRow(h.store, 'a')?.points_settled_at).toBeUndefined();
+      });
+
+      it('goes on past a slow stretch it was stopped in, so the next run reaches the permits after it (#9046 round 4)', async () => {
+        jest
+          .spyOn(Logger.prototype, 'warn')
+          .mockImplementation(() => undefined);
+        const h = makeHarness();
+        for (const [id, minutes] of [
+          ['s1', 50],
+          ['s2', 45],
+          ['p', 40],
+        ] as const) {
+          seedConsumedDaily(h.store, {
+            id,
+            tx: `tx-${id}`,
+            at: ago(minutes),
+            points: 1,
+          });
+        }
+        const write = h.store.pointService.addPointsUnderMemberLock;
+        const ledger = write.getMockImplementation();
+        if (!ledger) throw new Error('the fake ledger writes for itself');
+        let stop = new AbortController();
+        // The writes for s1 and s2 never answer, as lock waits with no bound
+        // would, and each run's bound passes while s2's write waits.
+        write.mockImplementation(async (...args) => {
+          if (args[4] === 'ssv:tx-s2') stop.abort();
+          if (args[4] === 'ssv:tx-s1' || args[4] === 'ssv:tx-s2') {
+            return new Promise<never>(() => undefined);
+          }
+          return ledger(...args);
+        });
+        const tick = () => {
+          stop = new AbortController();
+          return h.service.settleUnsettledPermits(NOW, {
+            permitMaxMs: 20,
+            signal: stop.signal,
+          });
+        };
+
+        await expect(tick()).resolves.toEqual({
+          ...NONE,
+          scanned: 2,
+          failed: 2,
+          stopped: 'deadline',
+        });
+        // The second tick goes on after s2 and pays p, instead of waiting on
+        // s1 and s2 again until its own bound passes.
+        await expect(tick()).resolves.toEqual({
+          ...NONE,
+          scanned: 1,
+          settled: 1,
+        });
+        expect(permitRow(h.store, 'p')?.points_settled_at).toEqual(NOW);
+        expect(adRows(h.store)).toEqual([
+          expect.objectContaining({ idempotency_key: 'ssv:tx-p' }),
+        ]);
+      });
+
+      it("counts a stopped run among the resumed ones, and a stopped retry from the oldest keeps the walk's place (#9046 round 4)", async () => {
+        jest
+          .spyOn(Logger.prototype, 'warn')
+          .mockImplementation(() => undefined);
+        const h = makeHarness();
+        // Two old permits whose writes keep failing, then six that pay.
+        for (const [id, minutes] of [
+          ['o1', 60],
+          ['o2', 59],
+          ['n1', 50],
+          ['n2', 49],
+          ['n3', 48],
+          ['n4', 47],
+          ['n5', 46],
+          ['n6', 45],
+        ] as const) {
+          seedConsumedDaily(h.store, {
+            id,
+            tx: `tx-${id}`,
+            at: ago(minutes),
+            points: 1,
+          });
+        }
+        const write = h.store.pointService.addPointsUnderMemberLock;
+        const ledger = write.getMockImplementation();
+        if (!ledger) throw new Error('the fake ledger writes for itself');
+        let stop = new AbortController();
+        // Every run's bound passes during its write.
+        write.mockImplementation(async (...args) => {
+          stop.abort();
+          if (args[4] === 'ssv:tx-o1' || args[4] === 'ssv:tx-o2') {
+            throw new Error('write failed');
+          }
+          return ledger(...args);
+        });
+        const tried: string[] = [];
+
+        for (let run = 1; run <= 8; run += 1) {
+          stop = new AbortController();
+          const earlier = write.mock.calls.length;
+          const result = await h.service.settleUnsettledPermits(NOW, {
+            pageSize: 1,
+            maxPages: 1,
+            signal: stop.signal,
+          });
+          expect(result.stopped).toBe('deadline');
+          tried.push(
+            ...write.mock.calls
+              .slice(earlier)
+              .map((call) => String(call[4]).replace('ssv:tx-', '')),
+          );
+        }
+
+        // Each stopped run goes on after the one before. Run 7, the sixth
+        // since the walk began at the oldest, retries from the oldest; run 8
+        // goes on from where run 6 stopped, not from the retry's place.
+        expect(tried).toEqual(['o1', 'o2', 'n1', 'n2', 'n3', 'n4', 'o1', 'n5']);
+      });
+
+      it("leaves the walk's place alone when a later run started before it stopped: that run owns it (#9046 round 4)", async () => {
+        jest
+          .spyOn(Logger.prototype, 'warn')
+          .mockImplementation(() => undefined);
+        const h = makeHarness();
+        seedConsumedDaily(h.store, {
+          id: 'a',
+          tx: 'tx-a',
+          at: ago(50),
+          points: 1,
+        });
+        seedConsumedDaily(h.store, {
+          id: 'b',
+          tx: 'tx-b',
+          at: ago(40),
+          points: 1,
+        });
+        const write = h.store.pointService.addPointsUnderMemberLock;
+        const ledger = write.getMockImplementation();
+        if (!ledger) throw new Error('the fake ledger writes for itself');
+        let release: () => void = () => undefined;
+        const held = new Promise<void>((resolve) => {
+          release = () => resolve();
+        });
+        let entered: () => void = () => undefined;
+        const writing = new Promise<void>((resolve) => {
+          entered = () => resolve();
+        });
+        let aWrites = 0;
+        // a's write keeps failing; the first one waits until released.
+        write.mockImplementation(async (...args) => {
+          if (args[4] !== 'ssv:tx-a') return ledger(...args);
+          aWrites += 1;
+          if (aWrites === 1) {
+            entered();
+            await held;
+          }
+          throw new Error('write failed');
+        });
+        const stop = new AbortController();
+        const stopping = h.service.settleUnsettledPermits(NOW, {
+          pageSize: 1,
+          signal: stop.signal,
+        });
+        await writing;
+
+        // The bound passes while a's write waits, and the next tick's run
+        // starts and reaches the end of the walk, which sends the walk back
+        // to the oldest.
+        stop.abort();
+        await expect(h.service.settleUnsettledPermits(NOW)).resolves.toEqual({
+          ...NONE,
+          scanned: 2,
+          settled: 1,
+          failed: 1,
+        });
+        release();
+        await expect(stopping).resolves.toEqual({
+          ...NONE,
+          scanned: 1,
+          failed: 1,
+          stopped: 'deadline',
+        });
+
+        // The stopped run left that place alone: the next run starts from
+        // the oldest, at a, not after it.
         await expect(
           h.service.settleUnsettledPermits(NOW, { pageSize: 1, maxPages: 1 }),
         ).resolves.toEqual({ ...NONE, scanned: 1, failed: 1 });
-        expect(permitRow(h.store, 'c')?.points_settled_at).toBeUndefined();
+        expect(aWrites).toBe(3);
       });
     });
   });

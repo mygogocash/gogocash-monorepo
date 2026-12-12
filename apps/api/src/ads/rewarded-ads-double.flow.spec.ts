@@ -1003,8 +1003,16 @@ describe('rewarded-ad double reward', () => {
         NOW,
         QUEST_REF,
       );
-      // The merge lands between the paying write and the reversal check.
-      h.store.pointService.memberMergeState.mockResolvedValueOnce('merged');
+      // The member is open when the double pays; the merge lands once the
+      // reversal check has started (#9046 round 4), so a merge state read
+      // before the check would still find the member open.
+      const check = h.double.reverseDoubleIfAwardReversed.bind(h.double);
+      jest
+        .spyOn(h.double, 'reverseDoubleIfAwardReversed')
+        .mockImplementation(async (...args) => {
+          h.store.members.merged.add(USER);
+          return check(...args);
+        });
 
       await expect(
         h.ssv({ permitId: permit.permitId, tx: 'tx-1' }),

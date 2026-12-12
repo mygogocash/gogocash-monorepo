@@ -200,15 +200,19 @@ type LockedCredit =
   'paid' | 'member_merged' | 'member_closed' | 'member_missing';
 
 /**
- * The SSV callback's refusals (#9046 review): a merged or missing member is
- * paid nothing, while a closed member (anonymized, or a deletion scheduled)
- * is still paid, as before the callback took the member lock. Whether to
- * refuse closed members here too is the founder's rule to make.
+ * The rule (founder decision, 12 Dec 2026, recorded in #9046): no rewarded-ad
+ * points to an account that is merged away, missing or closed (anonymized, or
+ * a deletion scheduled).
+ *
+ * The SSV callback's refusals under it: a merged or missing member is paid
+ * nothing. A closed member is still paid here, as before the callback took
+ * the member lock, until #9095 applies the closed part to the callback too.
  */
 const CALLBACK_REFUSALS: MemberLockedCreditRefusals = { closed: false };
 /**
- * The sweep's refusals (#9046 brief B, approved 11 Dec 2026): it pays late,
- * so it skips a merged, closed or missing member.
+ * The sweep's refusals, under the same rule (founder decision, 12 Dec 2026,
+ * recorded in #9046; first approved for the sweep in #9046 brief B, 11 Dec
+ * 2026): it pays late, so it skips a merged, closed or missing member.
  */
 const SWEEP_REFUSALS: MemberLockedCreditRefusals = { closed: true };
 
@@ -293,13 +297,18 @@ export class RewardedAdsService {
   private readonly logger = new Logger(RewardedAdsService.name);
   /**
    * The settlement walk's place: after the last permit a run read when it
-   * spent its page budget, or null (the oldest) once a run reached the end.
-   * In memory only: a restart starts from the oldest, which is safe (each
-   * write is keyed), and each worker keeps its own.
+   * spent its page budget or was told to stop, or null (the oldest) once a
+   * run reached the end. In memory only: a restart starts from the oldest,
+   * which is safe (each write is keyed), and each worker keeps its own.
    */
   private settleResumeAfter: UnsettledCursor | null = null;
   /** Runs since the last one that started from the oldest. */
   private settleResumedRuns = 0;
+  /**
+   * Runs started, so a run told to stop can tell whether a later run has
+   * started and taken over the walk's place (#9046 round 4).
+   */
+  private settleWalkRuns = 0;
 
   constructor(
     private readonly permits: RewardedAdPermitPort,
@@ -629,9 +638,11 @@ export class RewardedAdsService {
    * under its own key and amount (no change where the points landed), then
    * marked. Ads off or misconfigured: nothing runs. Double off: doubles wait.
    * An aborted `signal` (the cron's bound passed) stops the run before its
-   * next page read or permit, and leaves the walk's place as it was. A
-   * permit with no answer within `permitMaxMs` counts as failed, and the
-   * run goes on to the next.
+   * next page read or permit. Unless a later run has started by then, the
+   * stopped run keeps the walk's place after the last permit it tried, as a
+   * run that spent its budget does, so the next run goes on past a slow
+   * stretch instead of starting it again. A permit with no answer within
+   * `permitMaxMs` counts as failed, and the run goes on to the next.
    */
   async settleUnsettledPermits(
     now: Date = new Date(),
@@ -656,6 +667,8 @@ export class RewardedAdsService {
     } catch {
       return { ...result, skipped: 'misconfigured' };
     }
+    this.settleWalkRuns += 1;
+    const walkRun = this.settleWalkRuns;
     const pageSize = limits.pageSize ?? SETTLE_PAGE_SIZE;
     const maxPages = limits.maxPages ?? SETTLE_MAX_PAGES;
     const permitMaxMs = limits.permitMaxMs ?? SETTLE_PERMIT_MAX_MS;
@@ -671,6 +684,7 @@ export class RewardedAdsService {
       this.settleResumedRuns >= SETTLE_RESUMES_BEFORE_RETRY;
     const resumeFrom = retry ? null : this.settleResumeAfter;
     let cursor = resumeFrom ?? SETTLE_FROM_OLDEST;
+    let lastTried: UnsettledCursor | null = null;
     let reachedEnd = false;
     let stopped = false;
     const { signal } = limits;
@@ -687,6 +701,12 @@ export class RewardedAdsService {
       for (const permit of permits) {
         if (signal?.aborted) break;
         result.scanned += 1;
+        if (permit.updatedAt instanceof Date) {
+          lastTried = {
+            updatedAt: permit.updatedAt,
+            permitId: permit.permit_id,
+          };
+        }
         if (
           permit.placement_id === AD_REWARD_PLACEMENT_DOUBLE_REWARD &&
           !doubleOn
@@ -720,8 +740,18 @@ export class RewardedAdsService {
       cursor = { updatedAt: last.updatedAt, permitId: last.permit_id };
     }
     if (stopped) {
-      // The cron gave up on this run and freed its guard, so a later run may
-      // own the walk's place by now: this one leaves it alone (#9046 review).
+      // The cron gave up on this run and freed its guard. Until a later run
+      // starts, this one still owns the walk's place: it keeps it after the
+      // last permit it tried (a retry run keeps it where it was) and counts
+      // itself, so a run that is always stopped never sends every next run
+      // back to the same slow stretch, and the retry from the oldest still
+      // comes round. A later run that has started owns the place, so this
+      // one leaves it alone (#9046 round 4).
+      if (walkRun === this.settleWalkRuns) {
+        if (!retry && lastTried !== null) this.settleResumeAfter = lastTried;
+        this.settleResumedRuns =
+          resumeFrom === null ? 0 : this.settleResumedRuns + 1;
+      }
       result.stopped = 'deadline';
       this.logger.warn(
         `rewarded_ads_settlement_stopped scanned=${result.scanned} settled=${result.settled} final=${result.final} failed=${result.failed} deferred=${result.deferred}`,

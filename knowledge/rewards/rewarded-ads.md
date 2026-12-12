@@ -136,8 +136,12 @@ consumed permit that paid nothing, and Google's retry was answered
   `rewarded_ads_settlement_run_timed_out bound_ms=300000`, and the next tick
   starts a new run. The run is also told to stop: it reads no further page
   and starts no further permit, logs `rewarded_ads_settlement_stopped` with
-  its counts, and leaves the walk's place as it was, for the run that took
-  over. A write already under way is not cancelled; if it lands, it lands
+  its counts, and keeps the walk's place after the last permit it tried, so
+  the next run goes on past a slow stretch instead of starting it again. A
+  stopped run counts among the five resumed runs before a retry from the
+  oldest, and a stopped retry run keeps the place where it was. If the next
+  run has already started, the stopped run leaves the place to it. A write
+  already under way is not cancelled; if it lands, it lands
   under its key, so the next run adds no row. Each page read is also bounded
   on the database at 20 seconds (`UNSETTLED_READ_MAX_MS`: MongoDB
   `maxTimeMS`, PostgreSQL `statement_timeout`), so a read with no answer
