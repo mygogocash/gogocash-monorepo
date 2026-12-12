@@ -999,38 +999,26 @@ describe('the binaries of the throwaway server (#6864)', () => {
     ).toThrow(`no PostgreSQL 19 binaries in ${missing}`);
   });
 
-  // The bundle the specs ran on before #6864. Only a machine that keeps it
-  // runs this test (the Mac Studio does); elsewhere it skips.
-  const previousBin = path.join(
-    os.homedir(),
-    '.cache',
-    'gogocash-pg18',
-    'pgsql',
-    'bin',
-  );
-  const hasPrevious = existsSync(path.join(previousBin, 'postgres'));
-  if (!hasPrevious) {
-    console.warn(
-      `[local-postgres spec] the 18.7 refusal test skipped: no binaries in ${previousBin}`,
-    );
-  }
   if (folder19 === undefined) {
     console.warn(
       `[local-postgres spec] the test of both cases skipped: no PostgreSQL 19 binaries in POSTGRES_TEST_BIN or ${bundle19}`,
     );
   }
 
-  (hasPrevious ? it : it.skip)(
-    'refuses the 18.7 bundle with a message that names 19',
-    async () => {
-      const version = spawnSync(
+  // The bundle the specs ran on before #6864 (PostgreSQL 18.7), stood in for by
+  // a folder whose `postgres` prints that version line, with an `initdb`. The
+  // helper reads nothing else from a folder before it refuses one of the wrong
+  // major, so this runs on every machine, with or without the real binaries.
+  it('refuses an 18.7 bundle with a message that names 19', async () => {
+    const previousBin = mkdtempSync(path.join(os.tmpdir(), 'pg-18-bundle-'));
+    try {
+      writeFileSync(
         path.join(previousBin, 'postgres'),
-        ['--version'],
-        { encoding: 'utf8' },
-      ).stdout;
-      const found = /\(PostgreSQL\) (\d+)\./.exec(version)?.[1];
-      expect(found).toBe('18');
-      const expected = `${previousBin} holds PostgreSQL ${found}, not version 19 (set POSTGRES_TEST_BIN to the PostgreSQL 19 binaries)`;
+        "#!/bin/sh\nprintf 'postgres (PostgreSQL) 18.7\\n'\n",
+        { mode: 0o755 },
+      );
+      writeFileSync(path.join(previousBin, 'initdb'), '');
+      const expected = `${previousBin} holds PostgreSQL 18, not version 19 (set POSTGRES_TEST_BIN to the PostgreSQL 19 binaries)`;
       expect(postgresTestSkipReason({ POSTGRES_TEST_BIN: previousBin })).toBe(
         expected,
       );
@@ -1043,8 +1031,10 @@ describe('the binaries of the throwaway server (#6864)', () => {
       ).toThrow(expected);
       process.env.POSTGRES_TEST_BIN = previousBin;
       await expect(startTestPostgres()).rejects.toThrow(expected);
-    },
-  );
+    } finally {
+      rmSync(previousBin, { recursive: true, force: true });
+    }
+  });
 });
 
 const withoutUrl = (): NodeJS.ProcessEnv => {
