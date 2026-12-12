@@ -66,6 +66,14 @@ jest.mock('crypto', () => {
  */
 const mints = callLog();
 
+/**
+ * Writes a mint's ledger row as the real PointService would, so the reads
+ * that ask whether an ad's points were written (#9095: a double's offer and
+ * its boost's `claimed`) see the same ledger as in production. Set once the
+ * app is up.
+ */
+let writeLedgerRow: ((args: unknown[]) => Promise<void>) | undefined;
+
 @Module({
   providers: [
     {
@@ -80,6 +88,7 @@ const mints = callLog();
         // service's own specs.
         addPointsUnderMemberLock: async (...args: unknown[]) => {
           mints.record(...args.slice(0, 5));
+          await writeLedgerRow?.(args);
           return 'inserted';
         },
         memberMergeState: async () => 'open',
@@ -263,6 +272,28 @@ describeLocalMongo('rewarded-ad permits, recorded responses (#6395)', () => {
   });
 
   beforeAll(async () => {
+    writeLedgerRow = async ([userId, point, conversionId, action, key]) => {
+      const at = new Date();
+      // A replayed key writes nothing, as the real write replays it.
+      await connection()
+        .collection('points')
+        .updateOne(
+          { idempotency_key: key },
+          {
+            $setOnInsert: {
+              user_id: new Types.ObjectId(String(userId)),
+              point,
+              conversion_id: conversionId,
+              type: 'add',
+              action,
+              idempotency_key: key,
+              createdAt: at,
+              updatedAt: at,
+            },
+          },
+          { upsert: true },
+        );
+    };
     await connection().models.User.collection.insertOne({ _id: MEMBER });
     // By collection name: Part 5 moves the model, not the stored rows.
     const paid = (n: number, day: string, at: string) => {
@@ -275,6 +306,8 @@ describeLocalMongo('rewarded-ad permits, recorded responses (#6395)', () => {
         day_key: day,
         expires_at: new Date(paidAt.getTime() + 15 * 60_000),
         ssv_transaction_id: `recorded-ssv-${n}`,
+        // Paid in full (#9095: only a paid permit is a grant).
+        points_settled_at: paidAt,
         createdAt: paidAt,
         updatedAt: paidAt,
       };

@@ -1,4 +1,4 @@
-import { Logger } from '@nestjs/common';
+import { Logger, ServiceUnavailableException } from '@nestjs/common';
 import { Types } from 'mongoose';
 
 import { MongoAdDoubleLedgerAdapter } from './ad-double-ledger.mongo.adapter';
@@ -56,7 +56,7 @@ function makeHarness() {
       }),
       now: clock.now,
     });
-  return { store, permits, service, ssv };
+  return { store, permits, service, ssv, clock };
 }
 
 /** A daily-bonus permit the callback consumed `at`, with or without its amount. */
@@ -424,8 +424,11 @@ describe('rewarded-ad points settlement (C1)', () => {
         });
       });
 
-      it('still pays a member whose account is closed, under the member lock: the callback refuses no closed member', async () => {
+      it('pays a member whose account is closed nothing, as the sweep does: answers unminted, leaves the lock as it was, marks the permit, and logs without ids', async () => {
         process.env.REWARDED_ADS_POINTS = '3';
+        const error = jest
+          .spyOn(Logger.prototype, 'error')
+          .mockImplementation(() => undefined);
         const h = makeHarness();
         const { permitId } = await h.service.issuePermit(
           USER,
@@ -434,19 +437,84 @@ describe('rewarded-ad points settlement (C1)', () => {
         );
         h.store.members.closed.add(USER);
 
+        const unpaid = { ok: true, minted: false, reason: 'member_closed' };
+        await expect(h.ssv(permitId, 'tx-1')).resolves.toEqual(unpaid);
+        expect(adRows(h.store)).toEqual([]);
+        expect(h.store.members.lockSeq.get(USER)).toBeUndefined();
+        expect(permitRow(h.store, permitId)).toMatchObject({
+          status: 'consumed',
+          points_settled_at: NOW,
+          points_settled_reason: 'member_closed',
+        });
+        expect(error).toHaveBeenCalledWith(
+          'rewarded_ads_ssv_unpaid reason=member_closed',
+        );
+        expect(logged(error)).not.toContain(USER);
+        expect(logged(error)).not.toContain(permitId);
+
+        // Google's retry gets the same answer, and the sweep leaves the permit.
+        await expect(h.ssv(permitId, 'tx-1')).resolves.toEqual(unpaid);
+        await expect(
+          h.service.settleUnsettledPermits(
+            new Date(NOW.getTime() + 30 * MINUTE),
+          ),
+        ).resolves.toEqual(NONE);
+        expect(adRows(h.store)).toEqual([]);
+      });
+
+      it('answers a key paid before the member was closed as paid: the replay comes before the closed refusal', async () => {
+        process.env.REWARDED_ADS_POINTS = '3';
+        const h = makeHarness();
+        const { permitId } = await h.service.issuePermit(
+          USER,
+          'daily_bonus',
+          NOW,
+        );
         await expect(h.ssv(permitId, 'tx-1')).resolves.toEqual({
           ok: true,
           minted: true,
+        });
+        h.store.members.closed.add(USER);
+
+        await expect(h.ssv(permitId, 'tx-1')).resolves.toEqual({
+          ok: true,
+          minted: true,
+          replay: true,
         });
         expect(adRows(h.store)).toEqual([
           expect.objectContaining({ point: 3, idempotency_key: 'ssv:tx-1' }),
         ]);
         expect(h.store.members.lockSeq.get(USER)).toBe(1);
-        expect(permitRow(h.store, permitId)?.points_settled_at).toEqual(NOW);
         // Paid in full: no reason is stored.
         expect(permitRow(h.store, permitId)).not.toHaveProperty(
           'points_settled_reason',
         );
+      });
+
+      it('pays a double to a closed member nothing, on the first callback and on its retry, and marks the permit', async () => {
+        process.env.REWARDED_ADS_DOUBLE_ENABLED = '1';
+        jest
+          .spyOn(Logger.prototype, 'error')
+          .mockImplementation(() => undefined);
+        const h = makeHarness();
+        seedCheckinPoints(h.store);
+        const { permitId } = await h.service.issuePermit(
+          USER,
+          'double_reward',
+          NOW,
+          { source: 'daily_checkin' },
+        );
+        h.store.members.closed.add(USER);
+
+        const unpaid = { ok: true, minted: false, reason: 'member_closed' };
+        await expect(h.ssv(permitId, 'tx-1')).resolves.toEqual(unpaid);
+        await expect(h.ssv(permitId, 'tx-1')).resolves.toEqual(unpaid);
+        expect(doubleRows(h.store)).toEqual([]);
+        expect(h.store.members.lockSeq.get(USER)).toBeUndefined();
+        expect(permitRow(h.store, permitId)).toMatchObject({
+          points_settled_at: NOW,
+          points_settled_reason: 'member_closed',
+        });
       });
 
       it('pays a double to a merged member nothing, on the first callback and on its retry, and marks the permit', async () => {
@@ -473,6 +541,487 @@ describe('rewarded-ad points settlement (C1)', () => {
           points_settled_at: NOW,
           points_settled_reason: 'member_merged',
         });
+      });
+    });
+
+    // The founder's two rules for #9095 (12 Dec 2026): "Yes, a refusal is
+    // final" and "Yes, server-only fix" (the server reports an ad as granted
+    // only when its points were written).
+    describe('a refusal is final, and only an ad whose points were written reads as granted (#9095)', () => {
+      it('pays nothing on a later delivery of a refused ad, even after the member cancels the deletion, and logs without ids', async () => {
+        process.env.REWARDED_ADS_POINTS = '3';
+        jest
+          .spyOn(Logger.prototype, 'error')
+          .mockImplementation(() => undefined);
+        const warn = jest
+          .spyOn(Logger.prototype, 'warn')
+          .mockImplementation(() => undefined);
+        const h = makeHarness();
+        const { permitId } = await h.service.issuePermit(
+          USER,
+          'daily_bonus',
+          NOW,
+        );
+        h.store.members.closed.add(USER);
+        const unpaid = { ok: true, minted: false, reason: 'member_closed' };
+        await expect(h.ssv(permitId, 'tx-1')).resolves.toEqual(unpaid);
+
+        // The member cancels the deletion: open again, yet the refusal stands.
+        h.store.members.closed.delete(USER);
+        h.clock.now = new Date(NOW.getTime() + 5 * MINUTE);
+        await expect(h.ssv(permitId, 'tx-1')).resolves.toEqual(unpaid);
+        expect(adRows(h.store)).toEqual([]);
+        expect(h.store.members.lockSeq.get(USER)).toBeUndefined();
+        expect(permitRow(h.store, permitId)).toMatchObject({
+          points_settled_at: NOW,
+          points_settled_reason: 'member_closed',
+        });
+        expect(warn).toHaveBeenCalledWith(
+          'rewarded_ads_ssv_refusal_stands reason=member_closed',
+        );
+        expect(logged(warn)).not.toContain(USER);
+        expect(logged(warn)).not.toContain(permitId);
+        // Nor does the sweep pay it, and the status shows no grant.
+        await expect(
+          h.service.settleUnsettledPermits(
+            new Date(NOW.getTime() + 30 * MINUTE),
+          ),
+        ).resolves.toEqual(NONE);
+        expect(adRows(h.store)).toEqual([]);
+        await expect(
+          h.service.getStatus(USER, h.clock.now),
+        ).resolves.toMatchObject({ lastGrantAt: null });
+      });
+
+      it('keeps a merged or missing refusal too, without asking the member again', async () => {
+        jest
+          .spyOn(Logger.prototype, 'error')
+          .mockImplementation(() => undefined);
+        jest
+          .spyOn(Logger.prototype, 'warn')
+          .mockImplementation(() => undefined);
+        const h = makeHarness();
+        const { permitId } = await h.service.issuePermit(
+          USER,
+          'daily_bonus',
+          NOW,
+        );
+        h.store.members.merged.add(USER);
+        const unpaid = { ok: true, minted: false, reason: 'member_merged' };
+        await expect(h.ssv(permitId, 'tx-1')).resolves.toEqual(unpaid);
+        const writes =
+          h.store.pointService.addPointsUnderMemberLock.mock.calls.length;
+        await expect(h.ssv(permitId, 'tx-1')).resolves.toEqual(unpaid);
+        // The retry answers from the stored refusal: no second locked write.
+        expect(
+          h.store.pointService.addPointsUnderMemberLock.mock.calls.length,
+        ).toBe(writes);
+      });
+
+      it('still answers a key whose points were written as paid, though a refusal is stored: the paid key replays first', async () => {
+        process.env.REWARDED_ADS_POINTS = '3';
+        jest
+          .spyOn(Logger.prototype, 'error')
+          .mockImplementation(() => undefined);
+        const h = makeHarness();
+        const { permitId } = await h.service.issuePermit(
+          USER,
+          'daily_bonus',
+          NOW,
+        );
+        h.store.members.closed.add(USER);
+        await expect(h.ssv(permitId, 'tx-1')).resolves.toMatchObject({
+          minted: false,
+          reason: 'member_closed',
+        });
+        // A concurrent delivery wrote the points before the refusal's mark
+        // landed (the member had cancelled the deletion meanwhile).
+        seedAdPoints(h.store, 'tx-1', 3);
+
+        await expect(h.ssv(permitId, 'tx-1')).resolves.toEqual({
+          ok: true,
+          minted: true,
+          replay: true,
+        });
+        expect(adRows(h.store)).toHaveLength(1);
+      });
+
+      it('pays nothing on a later delivery of a refused double, and keeps its offer listed and its boost unclaimed, so the app shows its "points are being checked"', async () => {
+        process.env.REWARDED_ADS_DOUBLE_ENABLED = '1';
+        jest
+          .spyOn(Logger.prototype, 'error')
+          .mockImplementation(() => undefined);
+        jest
+          .spyOn(Logger.prototype, 'warn')
+          .mockImplementation(() => undefined);
+        const h = makeHarness();
+        seedCheckinPoints(h.store);
+        const { permitId } = await h.service.issuePermit(
+          USER,
+          'double_reward',
+          NOW,
+          { source: 'daily_checkin' },
+        );
+        h.store.members.closed.add(USER);
+        const unpaid = { ok: true, minted: false, reason: 'member_closed' };
+        await expect(h.ssv(permitId, 'tx-1')).resolves.toEqual(unpaid);
+        h.store.members.closed.delete(USER);
+        await expect(h.ssv(permitId, 'tx-1')).resolves.toEqual(unpaid);
+        expect(doubleRows(h.store)).toEqual([]);
+
+        const status = await h.service.getStatus(USER, NOW);
+        expect(status.lastGrantAt).toBeNull();
+        expect(status.double?.offers).toEqual([
+          expect.objectContaining({ source: 'daily_checkin' }),
+        ]);
+        // Taking it again is still refused: the grant's permit is consumed.
+        await expect(
+          h.service.issuePermit(USER, 'double_reward', NOW, {
+            source: 'daily_checkin',
+          }),
+        ).rejects.toMatchObject({
+          response: { code: 'REWARDED_ADS_DOUBLE_UNAVAILABLE' },
+        });
+      });
+
+      it('reports as the last grant the last ad whose points were written, not a later refused one', async () => {
+        process.env.REWARDED_ADS_POINTS = '3';
+        jest
+          .spyOn(Logger.prototype, 'error')
+          .mockImplementation(() => undefined);
+        const h = makeHarness();
+        const paid = await h.service.issuePermit(USER, 'daily_bonus', NOW);
+        await expect(h.ssv(paid.permitId, 'tx-1')).resolves.toEqual({
+          ok: true,
+          minted: true,
+        });
+        await expect(h.service.getStatus(USER, NOW)).resolves.toMatchObject({
+          lastGrantAt: NOW.toISOString(),
+        });
+
+        const later = new Date(NOW.getTime() + 5 * MINUTE);
+        h.clock.now = later;
+        h.store.members.closed.add(USER);
+        const refused = await h.service.issuePermit(USER, 'daily_bonus', later);
+        await expect(h.ssv(refused.permitId, 'tx-2')).resolves.toMatchObject({
+          minted: false,
+          reason: 'member_closed',
+        });
+        expect(permitRow(h.store, refused.permitId)?.updatedAt).toEqual(later);
+        await expect(h.service.getStatus(USER, later)).resolves.toMatchObject({
+          lastGrantAt: NOW.toISOString(),
+        });
+      });
+    });
+
+    // CodeRabbit on #9095 (review of 73a0aca0e): a closure can be undone, so
+    // a closed refusal is answered as final only once its mark is stored.
+    describe('a closed refusal it cannot store (#9095 review)', () => {
+      /** The settle store fails once, with a message that names the permit. */
+      const failMarkOnce = (h: ReturnType<typeof makeHarness>, id: string) =>
+        jest.spyOn(h.permits, 'markSettled').mockRejectedValueOnce(
+          Object.assign(new Error(`settle store down for ${id}`), {
+            code: 'ECONNRESET',
+          }),
+        );
+      const answerOf = (attempt: Promise<unknown>) =>
+        attempt.then(
+          () => {
+            throw new Error('the callback answered');
+          },
+          (error: unknown) => error,
+        );
+
+      it('answers an error, not a refusal, writes nothing, and logs without ids; the retry that stores the refusal is final, so neither a later retry nor the sweep pays the member after the deletion is cancelled', async () => {
+        process.env.REWARDED_ADS_POINTS = '3';
+        const error = jest
+          .spyOn(Logger.prototype, 'error')
+          .mockImplementation(() => undefined);
+        jest
+          .spyOn(Logger.prototype, 'warn')
+          .mockImplementation(() => undefined);
+        const h = makeHarness();
+        const { permitId } = await h.service.issuePermit(
+          USER,
+          'daily_bonus',
+          NOW,
+        );
+        h.store.members.closed.add(USER);
+        failMarkOnce(h, permitId);
+
+        const failure = await answerOf(h.ssv(permitId, 'tx-1'));
+        expect(failure).toBeInstanceOf(ServiceUnavailableException);
+        expect(failure).toMatchObject({
+          response: { code: 'REWARDED_ADS_REFUSAL_UNRECORDED' },
+        });
+        expect(adRows(h.store)).toEqual([]);
+        expect(h.store.members.lockSeq.get(USER)).toBeUndefined();
+        expect(permitRow(h.store, permitId)?.status).toBe('consumed');
+        expect(permitRow(h.store, permitId)?.points_settled_at ?? null).toBe(
+          null,
+        );
+        expect(error).toHaveBeenCalledWith(
+          'rewarded_ads_ssv_refusal_unrecorded reason=member_closed name=Error code=ECONNRESET',
+        );
+        expect(error).not.toHaveBeenCalledWith(
+          'rewarded_ads_ssv_unpaid reason=member_closed',
+        );
+        expect(logged(error)).not.toContain(USER);
+        expect(logged(error)).not.toContain(permitId);
+
+        // Google retries; the member is still closed: refused, and stored.
+        const unpaid = { ok: true, minted: false, reason: 'member_closed' };
+        await expect(h.ssv(permitId, 'tx-1')).resolves.toEqual(unpaid);
+        expect(permitRow(h.store, permitId)).toMatchObject({
+          points_settled_at: NOW,
+          points_settled_reason: 'member_closed',
+        });
+
+        // The member cancels the deletion: the stored refusal stands.
+        h.store.members.closed.delete(USER);
+        await expect(h.ssv(permitId, 'tx-1')).resolves.toEqual(unpaid);
+        await expect(
+          h.service.settleUnsettledPermits(
+            new Date(NOW.getTime() + 30 * MINUTE),
+          ),
+        ).resolves.toEqual(NONE);
+        expect(adRows(h.store)).toEqual([]);
+        await expect(h.service.getStatus(USER, NOW)).resolves.toMatchObject({
+          lastGrantAt: null,
+        });
+      });
+
+      it('made no refusal when it could not store one: once the member cancels the deletion, the next delivery decides again and pays, as a first delivery arriving then would, and the sweep adds nothing', async () => {
+        process.env.REWARDED_ADS_POINTS = '3';
+        jest
+          .spyOn(Logger.prototype, 'error')
+          .mockImplementation(() => undefined);
+        const h = makeHarness();
+        const { permitId } = await h.service.issuePermit(
+          USER,
+          'daily_bonus',
+          NOW,
+        );
+        h.store.members.closed.add(USER);
+        failMarkOnce(h, permitId);
+        await expect(answerOf(h.ssv(permitId, 'tx-1'))).resolves.toBeInstanceOf(
+          ServiceUnavailableException,
+        );
+
+        // A consumed permit with no mark and no points: the state a callback
+        // that stopped before its write leaves, which C1 pays.
+        h.store.members.closed.delete(USER);
+        await expect(h.ssv(permitId, 'tx-1')).resolves.toEqual({
+          ok: true,
+          minted: true,
+          replay: true,
+        });
+        await expect(
+          h.service.settleUnsettledPermits(
+            new Date(NOW.getTime() + 30 * MINUTE),
+          ),
+        ).resolves.toEqual(NONE);
+        expect(adRows(h.store)).toEqual([
+          expect.objectContaining({ point: 3, idempotency_key: 'ssv:tx-1' }),
+        ]);
+      });
+
+      it('answers a refused double an error too while its refusal cannot be stored, and pays nothing', async () => {
+        process.env.REWARDED_ADS_DOUBLE_ENABLED = '1';
+        jest
+          .spyOn(Logger.prototype, 'error')
+          .mockImplementation(() => undefined);
+        jest
+          .spyOn(Logger.prototype, 'warn')
+          .mockImplementation(() => undefined);
+        const h = makeHarness();
+        seedCheckinPoints(h.store);
+        const { permitId } = await h.service.issuePermit(
+          USER,
+          'double_reward',
+          NOW,
+          { source: 'daily_checkin' },
+        );
+        h.store.members.closed.add(USER);
+        failMarkOnce(h, permitId);
+
+        await expect(answerOf(h.ssv(permitId, 'tx-1'))).resolves.toMatchObject({
+          response: { code: 'REWARDED_ADS_REFUSAL_UNRECORDED' },
+        });
+        expect(doubleRows(h.store)).toEqual([]);
+        // The replay, still closed: refused, stored, and final from then on.
+        const unpaid = { ok: true, minted: false, reason: 'member_closed' };
+        await expect(h.ssv(permitId, 'tx-1')).resolves.toEqual(unpaid);
+        h.store.members.closed.delete(USER);
+        await expect(h.ssv(permitId, 'tx-1')).resolves.toEqual(unpaid);
+        expect(doubleRows(h.store)).toEqual([]);
+      });
+
+      it('keeps the mark of a merged or missing refusal best effort: neither can be undone, so the callback still answers it, and the retry refuses it again', async () => {
+        jest
+          .spyOn(Logger.prototype, 'error')
+          .mockImplementation(() => undefined);
+        const warn = jest
+          .spyOn(Logger.prototype, 'warn')
+          .mockImplementation(() => undefined);
+        for (const [reason, refuse] of [
+          [
+            'member_merged',
+            (h: ReturnType<typeof makeHarness>) =>
+              h.store.members.merged.add(USER),
+          ],
+          [
+            'member_missing',
+            (h: ReturnType<typeof makeHarness>) =>
+              h.store.members.missing.add(USER),
+          ],
+        ] as const) {
+          const h = makeHarness();
+          const { permitId } = await h.service.issuePermit(
+            USER,
+            'daily_bonus',
+            NOW,
+          );
+          refuse(h);
+          failMarkOnce(h, permitId);
+          const unpaid = { ok: true, minted: false, reason };
+          await expect(h.ssv(permitId, 'tx-1')).resolves.toEqual(unpaid);
+          expect(permitRow(h.store, permitId)?.points_settled_at ?? null).toBe(
+            null,
+          );
+          await expect(h.ssv(permitId, 'tx-1')).resolves.toEqual(unpaid);
+          expect(permitRow(h.store, permitId)).toMatchObject({
+            points_settled_reason: reason,
+          });
+          expect(adRows(h.store)).toEqual([]);
+        }
+        expect(warn).toHaveBeenCalledWith(
+          'rewarded_ads_settle_mark_failed name=Error code=ECONNRESET',
+        );
+      });
+    });
+
+    describe('a closed refusal another delivery overtook (#9095 review)', () => {
+      const PAID_REPLAY = { ok: true, minted: true, replay: true };
+
+      /**
+       * The refused delivery's mark waits while the member cancels the
+       * deletion and Google's retry of the same ad pays and marks the permit
+       * first. Then the waiting mark runs, and matches no row.
+       */
+      const overtakeMark = (
+        h: ReturnType<typeof makeHarness>,
+        permitId: string,
+        tx: string,
+      ) => {
+        const retry: { answer?: unknown } = {};
+        const realMark = h.permits.markSettled.bind(h.permits);
+        jest
+          .spyOn(h.permits, 'markSettled')
+          .mockImplementationOnce(async (...args) => {
+            h.store.members.closed.delete(USER);
+            retry.answer = await h.ssv(permitId, tx);
+            return realMark(...args);
+          });
+        return retry;
+      };
+
+      const quietLogs = () => ({
+        error: jest
+          .spyOn(Logger.prototype, 'error')
+          .mockImplementation(() => undefined),
+        warn: jest
+          .spyOn(Logger.prototype, 'warn')
+          .mockImplementation(() => undefined),
+      });
+
+      it('answers a daily bonus the retry paid as paid, not refused, and logs no unpaid line', async () => {
+        process.env.REWARDED_ADS_POINTS = '3';
+        const { error, warn } = quietLogs();
+        const h = makeHarness();
+        const { permitId } = await h.service.issuePermit(
+          USER,
+          'daily_bonus',
+          NOW,
+        );
+        h.store.members.closed.add(USER);
+        const retry = overtakeMark(h, permitId, 'tx-1');
+
+        await expect(h.ssv(permitId, 'tx-1')).resolves.toEqual(PAID_REPLAY);
+        expect(retry.answer).toEqual(PAID_REPLAY);
+        expect(adRows(h.store)).toEqual([
+          expect.objectContaining({ point: 3, idempotency_key: 'ssv:tx-1' }),
+        ]);
+        // The retry's mark came first and stays: paid, with no reason.
+        expect(permitRow(h.store, permitId)?.points_settled_at).toEqual(NOW);
+        expect(permitRow(h.store, permitId)?.points_settled_reason).toBe(
+          undefined,
+        );
+        expect(warn).toHaveBeenCalledWith(
+          'rewarded_ads_ssv_refusal_overtaken reason=member_closed',
+        );
+        expect(error).not.toHaveBeenCalledWith(
+          'rewarded_ads_ssv_unpaid reason=member_closed',
+        );
+        expect(logged(warn)).not.toMatch(new RegExp(`${USER}|${permitId}`));
+        await expect(h.service.getStatus(USER, NOW)).resolves.toMatchObject({
+          lastGrantAt: NOW.toISOString(),
+        });
+        await expect(
+          h.service.settleUnsettledPermits(
+            new Date(NOW.getTime() + 30 * MINUTE),
+          ),
+        ).resolves.toEqual(NONE);
+        expect(adRows(h.store)).toHaveLength(1);
+      });
+
+      it('answers a double the retry paid as paid, on its first delivery and on a replay', async () => {
+        process.env.REWARDED_ADS_DOUBLE_ENABLED = '1';
+        const { error, warn } = quietLogs();
+
+        const first = makeHarness();
+        seedCheckinPoints(first.store);
+        const { permitId } = await first.service.issuePermit(
+          USER,
+          'double_reward',
+          NOW,
+          { source: 'daily_checkin' },
+        );
+        first.store.members.closed.add(USER);
+        const firstRetry = overtakeMark(first, permitId, 'tx-1');
+        await expect(first.ssv(permitId, 'tx-1')).resolves.toEqual(PAID_REPLAY);
+        expect(firstRetry.answer).toEqual(PAID_REPLAY);
+        expect(doubleRows(first.store)).toEqual([
+          expect.objectContaining({ idempotency_key: DOUBLE_KEY }),
+        ]);
+
+        // A double the callback consumed but never paid: Google's replay.
+        const replay = makeHarness();
+        seedConsumedDouble(replay.store, { at: ago(5), points: 20 });
+        replay.store.members.closed.add(USER);
+        const replayRetry = overtakeMark(replay, 'double-1', 'tx-double');
+        await expect(replay.ssv('double-1', 'tx-double')).resolves.toEqual(
+          PAID_REPLAY,
+        );
+        expect(replayRetry.answer).toEqual(PAID_REPLAY);
+        expect(doubleRows(replay.store)).toEqual([
+          expect.objectContaining({ point: 20, idempotency_key: DOUBLE_KEY }),
+        ]);
+
+        for (const h of [first, replay]) {
+          const id = h === first ? permitId : 'double-1';
+          expect(permitRow(h.store, id)?.points_settled_reason).toBe(undefined);
+        }
+        expect(
+          warn.mock.calls.filter(
+            ([line]) =>
+              line ===
+              'rewarded_ads_ssv_refusal_overtaken reason=member_closed',
+          ),
+        ).toHaveLength(2);
+        expect(error).not.toHaveBeenCalledWith(
+          'rewarded_ads_ssv_unpaid reason=member_closed',
+        );
       });
     });
   });
@@ -1166,6 +1715,58 @@ describe('rewarded-ad points settlement (C1)', () => {
         expect(error).toHaveBeenCalledWith(
           'rewarded_ads_settlement_final reason=member_closed',
         );
+      });
+
+      it('writes nothing over a refusal a retried callback stored after the run read its page, though the member cancelled the deletion before the write (#9095 review)', async () => {
+        const error = jest
+          .spyOn(Logger.prototype, 'error')
+          .mockImplementation(() => undefined);
+        const warn = jest
+          .spyOn(Logger.prototype, 'warn')
+          .mockImplementation(() => undefined);
+        process.env.REWARDED_ADS_DOUBLE_ENABLED = '1';
+        const h = makeHarness();
+        seedConsumedDaily(h.store, {
+          id: 'p1',
+          tx: 'tx-1',
+          at: ago(40),
+          points: 3,
+        });
+        seedConsumedDouble(h.store, { at: ago(30), points: 20 });
+        h.store.members.closed.add(USER);
+        const readPage = h.permits.findUnsettled.bind(h.permits);
+        jest
+          .spyOn(h.permits, 'findUnsettled')
+          .mockImplementationOnce(async (...args) => {
+            const page = await readPage(...args);
+            // Google's retries of both ads land while the run works: the
+            // member is closed, so each refusal is stored. Then the member
+            // cancels the deletion, before the run takes the member lock.
+            const unpaid = { ok: true, minted: false, reason: 'member_closed' };
+            await expect(h.ssv('p1', 'tx-1')).resolves.toEqual(unpaid);
+            await expect(h.ssv('double-1', 'tx-double')).resolves.toEqual(
+              unpaid,
+            );
+            h.store.members.closed.delete(USER);
+            return page;
+          });
+
+        await expect(h.service.settleUnsettledPermits(NOW)).resolves.toEqual({
+          ...NONE,
+          scanned: 2,
+          final: 2,
+        });
+        expect(adRows(h.store)).toEqual([]);
+        expect(doubleRows(h.store)).toEqual([]);
+        expect(h.store.members.lockSeq.get(USER)).toBeUndefined();
+        expect(warn).toHaveBeenCalledWith(
+          'rewarded_ads_settlement_refusal_stands reason=member_closed',
+        );
+        // The callback logged each refusal already: no second final line.
+        expect(error).not.toHaveBeenCalledWith(
+          'rewarded_ads_settlement_final reason=member_closed',
+        );
+        expect(logged(warn)).not.toMatch(new RegExp(`${USER}|p1|double-1`));
       });
 
       it('pays a member who no longer exists nothing, and marks the permit final', async () => {

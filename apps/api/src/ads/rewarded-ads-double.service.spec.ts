@@ -146,7 +146,7 @@ describe('RewardedAdsDoubleService.dailyCheckinBoost (Daily Rewards card, contra
     });
   });
 
-  it("reports claimed while the winning permit's mint is still landing", async () => {
+  it("is neither claimed nor offered while the winning permit's points are not written: still landing, or refused (#9095)", async () => {
     const { store, service } = setup();
     seedCheckin(store, 20);
     consumePermit(store, 'double-1', {
@@ -154,11 +154,14 @@ describe('RewardedAdsDoubleService.dailyCheckinBoost (Daily Rewards card, contra
       grant_source: 'daily_checkin',
       grant_key: CHECKIN_KEY,
     });
+    // The founder's server-only rule (12 Dec 2026): claimed only once the
+    // double's points are written, so a refused boost never reads as a win.
     await expect(
       service.dailyCheckinBoost(boostInput(true, 20)),
-    ).resolves.toMatchObject({
+    ).resolves.toEqual({
       available: false,
-      claimed: true,
+      points: 20,
+      claimed: false,
     });
   });
 

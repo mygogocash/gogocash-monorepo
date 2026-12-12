@@ -44,6 +44,12 @@ export type PermitSettledReason =
   | 'member_missing'
   | 'double_reversal_unverified';
 
+/**
+ * The one reason a permit is marked with although its points were written
+ * (#9095): every other reason means nothing was paid.
+ */
+export const PAID_SETTLED_REASON = 'double_reversal_unverified' as const;
+
 /** A permit as stored. */
 export type StoredRewardedAdPermit = {
   permit_id: string;
@@ -145,8 +151,17 @@ export abstract class RewardedAdPermitPort {
     permitId: string,
   ): Promise<StoredRewardedAdPermit | null>;
 
-  /** The member's consumed permit updated last, or null. */
-  abstract findLastConsumed(
+  /**
+   * The member's consumed permit updated last whose points were written, or
+   * null (#9095, the founder's server-only rule of 12 Dec 2026): it carries
+   * a settle mark with no reason, or with `PAID_SETTLED_REASON`. A permit
+   * consumed but not marked yet (its callback still writing, or left for the
+   * sweep) and one marked without its points are not. Its `updatedAt` is the
+   * member's last grant time. A Postgres database that migration 0067 has
+   * not reached keeps no settle mark, so there every consumed permit counts,
+   * as before.
+   */
+  abstract findLastGranted(
     userId: Types.ObjectId,
   ): Promise<StoredRewardedAdPermit | null>;
 
@@ -195,19 +210,28 @@ export abstract class RewardedAdPermitPort {
   /** Whether a consumed permit doubles this grant identity. */
   abstract isGrantConsumed(grantKey: string): Promise<boolean>;
 
-  /** The grant identities among these that a consumed permit doubles. */
-  abstract consumedGrantKeys(grantKeys: string[]): Promise<string[]>;
+  /**
+   * The reason stored with this permit's settle mark, or null: no such
+   * permit, no mark, a mark with no reason, or a Postgres database that
+   * migration 0067 has not reached (it can hold no mark). The SSV callback
+   * reads it before it writes a retried callback again, so a refusal stays
+   * final (#9095).
+   */
+  abstract findSettledReason(
+    permitId: string,
+  ): Promise<PermitSettledReason | null>;
 
   /**
    * Records that this consumed permit's points write finished, at `at`, with
    * `reason` when it ended without its points or needs a person to look.
    * Only a consumed permit with no such record changes: the first record,
    * reason included, stays. The permit's `updatedAt` stays the consume time,
-   * the member's last grant time the status reports. No caller reads the
-   * record back: a settled permit only drops out of `findUnsettled`, and
-   * operators read the reason in the store. So only these two methods need
-   * the store to hold it (a Postgres database before migration 0067 serves
-   * every other method).
+   * the member's last grant time the status reports. A settled permit drops
+   * out of `findUnsettled`; `findLastGranted` and `findSettledReason` read
+   * the record back, and operators read the reason in the store. Only this
+   * method and `findUnsettled` need the store to hold it: a Postgres
+   * database before migration 0067 serves every other method, those two
+   * reads included.
    */
   abstract markSettled(
     permitId: string,

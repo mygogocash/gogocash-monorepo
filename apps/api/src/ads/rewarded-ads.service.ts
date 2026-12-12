@@ -234,17 +234,33 @@ type LockedCredit =
  * points to an account that is merged away, missing or closed (anonymized, or
  * a deletion scheduled).
  *
- * The SSV callback's refusals under it: a merged or missing member is paid
- * nothing. A closed member is still paid here, as before the callback took
- * the member lock, until #9095 applies the closed part to the callback too.
+ * The SSV callback's refusals under it: a merged, missing or closed member is
+ * paid nothing, as the sweep already refuses one. A key paid before the member
+ * was closed still replays as paid. The refusal is final for that permit: a
+ * retried callback keeps it (`storedRefusal`).
  */
-const CALLBACK_REFUSALS: MemberLockedCreditRefusals = { closed: false };
+const CALLBACK_REFUSALS: MemberLockedCreditRefusals = { closed: true };
 /**
  * The sweep's refusals, under the same rule (founder decision, 12 Dec 2026,
  * recorded in #9046; first approved for the sweep in #9046 brief B, 11 Dec
  * 2026): it pays late, so it skips a merged, closed or missing member.
  */
 const SWEEP_REFUSALS: MemberLockedCreditRefusals = { closed: true };
+
+/**
+ * The reasons the locked write refuses a member with (`LockedCredit`), as a
+ * permit stores them. A permit marked with one was paid nothing, and a
+ * retried callback of it pays nothing either (#9095).
+ */
+const REFUSAL_REASONS: ReadonlySet<PermitSettledReason> = new Set<
+  Exclude<LockedCredit, 'paid'>
+>(['member_merged', 'member_closed', 'member_missing']);
+
+function isRefusalReason(
+  reason: PermitSettledReason | null,
+): reason is Exclude<LockedCredit, 'paid'> {
+  return reason !== null && REFUSAL_REASONS.has(reason);
+}
 
 /**
  * The error's class and code only (a Mongo number or a Postgres SQLSTATE),
@@ -469,7 +485,9 @@ export class RewardedAdsService {
     const dayKey = bangkokDayKey(now);
     const consumed = await this.countConsumed(userObjectId, dayKey);
     const outstanding = await this.findOutstanding(userObjectId, now);
-    const last = await this.permits.findLastConsumed(userObjectId);
+    // The last ad whose points were written (#9095): a consumed permit that
+    // was refused, or is still being written, is no grant to the app.
+    const last = await this.permits.findLastGranted(userObjectId);
     return {
       remainingToday: Math.max(0, cap - consumed - (outstanding ? 1 : 0)),
       lastGrantAt: last?.updatedAt?.toISOString() ?? null,
@@ -568,6 +586,8 @@ export class RewardedAdsService {
       permit.ssv_transaction_id === verified.transaction_id
     ) {
       if (isDouble) return this.replayDouble(permit, verified.user_id, now);
+      const refused = await this.storedRefusal(permit, idempotencyKey);
+      if (refused) return this.refusalStands(refused);
       const credit = await this.mintUnderMemberLock(
         verified.user_id,
         dailyRewardPoints(permit, points),
@@ -576,7 +596,12 @@ export class RewardedAdsService {
         CALLBACK_REFUSALS,
       );
       if (credit !== 'paid') {
-        return this.refusedCallback(permit.permit_id, credit, now);
+        return this.refusedCallback(
+          permit.permit_id,
+          idempotencyKey,
+          credit,
+          now,
+        );
       }
       await this.markSettled(permit.permit_id, now);
       return { ok: true, minted: true, replay: true };
@@ -614,6 +639,8 @@ export class RewardedAdsService {
         current?.status === 'consumed' &&
         current.ssv_transaction_id === verified.transaction_id
       ) {
+        const refused = await this.storedRefusal(current, idempotencyKey);
+        if (refused) return this.refusalStands(refused);
         const credit = await this.mintUnderMemberLock(
           verified.user_id,
           dailyRewardPoints(current, points),
@@ -622,7 +649,12 @@ export class RewardedAdsService {
           CALLBACK_REFUSALS,
         );
         if (credit !== 'paid') {
-          return this.refusedCallback(current.permit_id, credit, now);
+          return this.refusedCallback(
+            current.permit_id,
+            idempotencyKey,
+            credit,
+            now,
+          );
         }
         await this.markSettled(current.permit_id, now);
         return { ok: true, minted: true, replay: true };
@@ -638,7 +670,12 @@ export class RewardedAdsService {
       CALLBACK_REFUSALS,
     );
     if (credit !== 'paid') {
-      return this.refusedCallback(permit.permit_id, credit, now);
+      return this.refusedCallback(
+        permit.permit_id,
+        idempotencyKey,
+        credit,
+        now,
+      );
     }
     await this.markSettled(permit.permit_id, now);
     return { ok: true, minted: true };
@@ -646,17 +683,93 @@ export class RewardedAdsService {
 
   /**
    * The callback consumed a permit whose member the locked write refused:
-   * merged into another account, or gone (closed too, if the callback ever
-   * refuses closed members). Nothing is paid, now or by the sweep: the permit
-   * is marked so the sweep leaves it, and the refusal is logged without ids.
+   * merged into another account, closed (anonymized, or a deletion
+   * scheduled), or gone. Nothing is paid, now or by the sweep: the permit is
+   * marked so the sweep leaves it, and the refusal is logged without ids.
+   *
+   * A closure can be undone (a cancelled deletion), so a closed refusal is
+   * answered as final only once its mark is stored (#9095 review): a retry
+   * and the sweep read it back. A merge or a missing member cannot be undone
+   * and a retry refuses it again, so that mark stays best effort.
+   *
+   * Only the first mark of a permit stays. When the member cancelled the
+   * deletion and Google's retry of the same ad paid and marked the permit
+   * before this refusal's mark, the mark changes nothing and the ad is paid:
+   * the points under the permit's `key` are read after the mark, and the
+   * callback answers the paid replay, logged without ids, not the refusal.
+   * A failed read answers an error: Google retries, and the retry answers
+   * from what is stored.
    */
   private async refusedCallback(
     permitId: string,
+    key: string | undefined,
     reason: Exclude<LockedCredit, 'paid'>,
     now: Date,
   ): Promise<RewardedAdSsvResult> {
-    await this.markSettled(permitId, now, reason);
+    if (reason === 'member_closed') {
+      await this.storeRefusal(permitId, reason, now);
+      if (key && (await this.double.pointsWrittenUnder(key))) {
+        this.logger.warn(`rewarded_ads_ssv_refusal_overtaken reason=${reason}`);
+        return { ok: true, minted: true, replay: true };
+      }
+    } else {
+      await this.markSettled(permitId, now, reason);
+    }
     this.logger.error(`rewarded_ads_ssv_unpaid reason=${reason}`);
+    return { ok: true, minted: false, reason };
+  }
+
+  /**
+   * Store a refusal the callback is about to answer as final. When it cannot
+   * be stored (a store error, or a Postgres database that migration 0067 has
+   * not reached), answer an error instead, logged without ids, so Google
+   * retries: never a final refusal that no retry or sweep can read back. No
+   * refusal was made then, so a later delivery decides again, as a first
+   * delivery arriving then would.
+   */
+  private async storeRefusal(
+    permitId: string,
+    reason: Exclude<LockedCredit, 'paid'>,
+    now: Date,
+  ): Promise<void> {
+    try {
+      await this.permits.markSettled(permitId, now, reason);
+    } catch (error) {
+      this.logger.error(
+        `rewarded_ads_ssv_refusal_unrecorded reason=${reason} ${describeError(error)}`,
+      );
+      throw new ServiceUnavailableException({
+        code: 'REWARDED_ADS_REFUSAL_UNRECORDED',
+        message: 'Rewarded ads are temporarily unavailable.',
+      });
+    }
+  }
+
+  /**
+   * The refusal a retried callback of this permit must keep, or null (#9095,
+   * the founder's rule of 12 Dec 2026: "a refusal is final"). A permit the
+   * locked write refused stores its reason. A later delivery of the same ad
+   * pays nothing, even when the member is no longer closed (a cancelled
+   * deletion): the stored refusal stands. Points written under the permit's
+   * key meanwhile still replay as paid, so a paid key is answered paid before
+   * any refusal. Null when no refusal is stored: the retry writes again
+   * under its key, as before.
+   */
+  private async storedRefusal(
+    permit: StoredRewardedAdPermit,
+    key: string,
+  ): Promise<Exclude<LockedCredit, 'paid'> | null> {
+    const reason = await this.permits.findSettledReason(permit.permit_id);
+    if (!isRefusalReason(reason)) return null;
+    if (await this.double.pointsWrittenUnder(key)) return null;
+    return reason;
+  }
+
+  /** A retried callback answered with its permit's stored refusal: nothing written. */
+  private refusalStands(
+    reason: Exclude<LockedCredit, 'paid'>,
+  ): RewardedAdSsvResult {
+    this.logger.warn(`rewarded_ads_ssv_refusal_stands reason=${reason}`);
     return { ok: true, minted: false, reason };
   }
 
@@ -828,6 +941,12 @@ export class RewardedAdsService {
    * replays first. A quest double paid here whose member was merged before
    * its reversal check could be trusted is marked final too
    * (`double_reversal_unverified`): its points stand, logged for review.
+   * A refusal a retried callback stored before this re-read stands (#9095
+   * review): nothing is written over it, even for a member open again by
+   * then, and the callback has logged it already. The re-read is not under
+   * the member lock, so a refusal stored after it, by a deletion then
+   * cancelled before the locked write, is still paid over: the residual the
+   * runbook names.
    * Once `attempt` aborts (the permit's bound passed, or the run was told to
    * stop), it starts no step after the write under way: no reversal check,
    * no mark. The permit stays unmarked, and a later run replays its key.
@@ -838,6 +957,13 @@ export class RewardedAdsService {
     now: Date,
     attempt?: AbortSignal,
   ): Promise<'settled' | 'final'> {
+    const stored = await this.permits.findSettledReason(permit.permit_id);
+    if (isRefusalReason(stored)) {
+      this.logger.warn(
+        `rewarded_ads_settlement_refusal_stands reason=${stored}`,
+      );
+      return 'final';
+    }
     const userId = String(permit.user_id);
     let reason: PermitSettledReason | null = null;
     try {
@@ -964,7 +1090,12 @@ export class RewardedAdsService {
       CALLBACK_REFUSALS,
     );
     if (credit !== 'paid') {
-      return this.refusedCallback(permit.permit_id, credit, now);
+      return this.refusedCallback(
+        permit.permit_id,
+        grant.doubleLedgerKey,
+        credit,
+        now,
+      );
     }
     const unverified =
       grant.source === 'quest_task' &&
@@ -987,6 +1118,9 @@ export class RewardedAdsService {
     userId: string,
     now: Date,
   ): Promise<RewardedAdSsvResult> {
+    const key = permit.point_idempotency_key;
+    const refused = key ? await this.storedRefusal(permit, key) : null;
+    if (refused) return this.refusalStands(refused);
     const repaid = await this.repayDouble(permit, userId, CALLBACK_REFUSALS);
     if (repaid === 'incomplete') {
       this.logger.error('rewarded_ads_double_replay_incomplete');
@@ -995,7 +1129,7 @@ export class RewardedAdsService {
     if (repaid === 'reversal_unverified') {
       this.logger.error('rewarded_ads_double_reversal_unverified');
     } else if (repaid !== 'paid') {
-      return this.refusedCallback(permit.permit_id, repaid, now);
+      return this.refusedCallback(permit.permit_id, key, repaid, now);
     }
     await this.markSettled(
       permit.permit_id,

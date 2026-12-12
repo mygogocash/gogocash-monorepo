@@ -45,48 +45,18 @@
         }
       },
       {
-        "concurrent": [
-          {
-            "command": "find",
-            "body": {
-              "find": "points",
-              "filter": {
-                "idempotency_key": {
-                  "$in": [
-                    "ad_double:v1:daily_checkin:6500000000000000000000a1:2026-12-02"
-                  ],
-                  "$type": "string"
-                }
-              }
-            }
-          },
-          {
-            "command": "find",
-            "body": {
-              "find": "points",
-              "filter": {
-                "idempotency_key": {
-                  "$in": [],
-                  "$type": "string"
-                }
-              }
-            }
-          },
-          {
-            "command": "find",
-            "body": {
-              "find": "rewarded_ad_permits",
-              "filter": {
-                "grant_key": {
-                  "$in": [
-                    "daily_checkin:6500000000000000000000a1:2026-12-02"
-                  ]
-                },
-                "status": "consumed"
-              }
+        "command": "find",
+        "body": {
+          "find": "points",
+          "filter": {
+            "idempotency_key": {
+              "$in": [
+                "ad_double:v1:daily_checkin:6500000000000000000000a1:2026-12-02"
+              ],
+              "$type": "string"
             }
           }
-        ]
+        }
       }
     ],
     "rows": {

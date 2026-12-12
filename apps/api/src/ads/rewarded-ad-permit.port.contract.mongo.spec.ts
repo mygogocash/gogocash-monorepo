@@ -67,7 +67,7 @@ describeLocalMongo(
       reset: async () => {
         await permits.deleteMany({});
       },
-      // The schema's timestamps are the store's own; findLastConsumed's test
+      // The schema's timestamps are the store's own; findLastGranted's test
       // stores its updatedAt outside the port and reads it back through it.
       stored: () =>
         connection

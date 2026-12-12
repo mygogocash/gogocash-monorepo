@@ -74,6 +74,14 @@ const PERMIT = (n: number) =>
 const mints = callLog();
 const events = callLog();
 
+/**
+ * Writes a mint's ledger row as the real PointService would, so the reads
+ * that ask whether an ad's points were written (#9095: a double's offer and
+ * its boost's `claimed`) see the same ledger as in production. Set once the
+ * database is up.
+ */
+let writeLedgerRow: ((args: unknown[]) => Promise<void>) | undefined;
+
 @Module({
   providers: [
     {
@@ -88,6 +96,7 @@ const events = callLog();
         // service's own specs.
         addPointsUnderMemberLock: async (...args: unknown[]) => {
           mints.record(...args.slice(0, 5));
+          await writeLedgerRow?.(args);
           return 'inserted';
         },
         memberMergeState: async () => 'open',
@@ -260,6 +269,30 @@ describeWhenPg('RewardedAds recorded PG parity', () => {
     const pg = await bootPgTestServer('public');
     pool = pg.pool;
     db = toPgExecutor(pool);
+    writeLedgerRow = async ([userId, point, conversionId, action, key]) => {
+      await db.execute(pgSql`
+        INSERT INTO ${pgTable('points', 'public')} (
+          id, user_id, user_id_kind, conversion_id, point, type, action,
+          idempotency_key, created_at, updated_at
+        )
+        SELECT
+          ${new Types.ObjectId().toHexString()},
+          ${String(userId)},
+          'objectid',
+          ${Number(conversionId)}::double precision,
+          ${Number(point)}::double precision,
+          'add',
+          ${String(action)},
+          ${String(key)},
+          now(),
+          now()
+        -- A replayed key writes nothing, as the real write replays it.
+        WHERE NOT EXISTS (
+          SELECT 1 FROM ${pgTable('points', 'public')}
+          WHERE idempotency_key = ${String(key)}
+        )
+      `);
+    };
     stopPg = pg.stop;
 
     jest
@@ -321,7 +354,7 @@ describeWhenPg('RewardedAds recorded PG parity', () => {
         INSERT INTO ${permitsTable} (
           id, permit_id, user_id, placement_id, status, day_key,
           expires_at, ssv_transaction_id, point_idempotency_key,
-          reward_points, created_at, updated_at
+          reward_points, points_settled_at, created_at, updated_at
         )
         VALUES (
           ${new Types.ObjectId().toHexString()},
@@ -334,6 +367,7 @@ describeWhenPg('RewardedAds recorded PG parity', () => {
           ${p.txId},
           ${`ad:${p.permitId}`},
           '3',
+          ${p.updatedAt}::timestamptz,
           ${p.updatedAt}::timestamptz,
           ${p.updatedAt}::timestamptz
         )

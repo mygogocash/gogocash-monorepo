@@ -992,10 +992,10 @@ describeMongo(
       );
     });
 
-    it('17 offers leave out reversed, doubled and consumed grants', async () => {
+    it('17 offers leave out reversed and doubled grants, and keep one consumed but never paid (#9095)', async () => {
       const today = (hhmm: string) => TODAY_AT(hhmm);
       await step(
-        '17-offers-leave-out-reversed-doubled-and-consumed-grants',
+        '17-offers-leave-out-reversed-and-doubled-grants-keep-unpaid',
         'listOffers',
         {
           points: [
@@ -1008,7 +1008,9 @@ describeMongo(
             // C: doubled already.
             awardRow(5, 3, 'task_c', 0, 30, today('01:30')),
             doubleRow(6, awardIdentity(3, 'task_c'), 30),
-            // D: its double permit was consumed.
+            // D: its double permit was consumed, but no double row was
+            // written (a refused or unfinished double): still offered, by the
+            // founder's server-only rule of 12 Dec 2026 (#9095).
             awardRow(7, 4, 'task_d', 0, 40, today('01:40')),
             // E: epoch 2 is current and pays the 50-point cap; epoch 0 was
             // reversed, which does not reverse epoch 2.
@@ -1065,7 +1067,7 @@ describeMongo(
                 new Date(NOON + 17 * 60_000),
                 MAX_POINTS,
               ),
-            [1, 3],
+            [1, 2],
           ),
       );
     });
@@ -1089,7 +1091,9 @@ describeMongo(
                 new Date(NOON + 18 * 60_000),
                 MAX_POINTS,
               ),
-            [1, 3],
+            // No quest grant, so no reversal read (an empty key list sends
+            // nothing): the grant read, then the double-row read alone.
+            [1, 1],
           ),
       );
     });

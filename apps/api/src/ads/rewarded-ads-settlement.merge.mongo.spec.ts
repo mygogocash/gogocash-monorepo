@@ -35,10 +35,10 @@ import {
  * key paid before the merge never pays twice. The review of that round adds:
  * a merge pointer stored as `[null]`, which the lock's NOT_MERGED filter
  * matches, refused on the locked row; a closed member refused there when the
- * caller asks (the sweep does); the held merge proven by the driver's own
- * command events, not a timer; and the sweep's page read bounded on the
- * server. Skipped unless QA_LOCAL_MONGO_URI is a loopback URI
- * (`npm run test:mongo`).
+ * caller asks (the sweep does, and the callback too since the founder's
+ * 12 Dec 2026 decision); the held merge proven by the driver's own command
+ * events, not a timer; and the sweep's page read bounded on the server.
+ * Skipped unless QA_LOCAL_MONGO_URI is a loopback URI (`npm run test:mongo`).
  */
 const baseMongoUri = optionalLocalMongoUri(process.env.QA_LOCAL_MONGO_URI);
 const describeLocalMongo = baseMongoUri ? describe : describe.skip;
@@ -573,6 +573,190 @@ describeLocalMongo(
       expect(await settledAtOf(permitId)).toEqual(later);
       expect(error).toHaveBeenCalledWith(
         'rewarded_ads_settlement_final reason=member_closed',
+      );
+    });
+
+    it('refuses at the callback a member closed since the ad started, as the sweep does: nothing written, the lock as it was, the permit marked; a key paid before the close replays (founder, 12 Dec 2026)', async () => {
+      const error = jest
+        .spyOn(Logger.prototype, 'error')
+        .mockImplementation(() => undefined);
+      // The callback's own verifier reads the test's query as Google's.
+      const callback = new RewardedAdsService(
+        permits,
+        pointService,
+        {
+          verify: jest.fn(async (query: string) => JSON.parse(query)),
+        } as never,
+        new RewardedAdsDoubleService(
+          new MongoAdDoubleLedgerAdapter(points as never),
+          permits,
+        ),
+      );
+      const ssv = (member: Types.ObjectId, permitId: string, tx: string) =>
+        callback.handleSsv({
+          queryString: JSON.stringify({
+            custom_data: permitId,
+            transaction_id: tx,
+            user_id: String(member),
+            ad_unit: OUR_UNIT,
+          }),
+        });
+      const issued = async (member: Types.ObjectId) =>
+        (await callback.issuePermit(String(member), 'daily_bonus', new Date()))
+          .permitId;
+      const permitOf = (permitId: string) =>
+        permitModel.collection.findOne({ permit_id: permitId });
+
+      const anonymized = new Types.ObjectId();
+      const deleting = new Types.ObjectId();
+      const open = new Types.ObjectId();
+      await users.collection.insertMany([
+        { _id: anonymized, withdraw_lock_seq: 1 },
+        { _id: deleting, withdraw_lock_seq: 1 },
+        { _id: open, withdraw_lock_seq: 1 },
+      ]);
+      const anonymizedPermit = await issued(anonymized);
+      const deletingPermit = await issued(deleting);
+      const openPermit = await issued(open);
+      await users.collection.updateOne(
+        { _id: anonymized },
+        { $set: { anonymized_at: new Date() } },
+      );
+      await users.collection.updateOne(
+        { _id: deleting },
+        { $set: { deletion_scheduled_for: new Date() } },
+      );
+
+      const unpaid = { ok: true, minted: false, reason: 'member_closed' };
+      for (const [member, permitId, tx] of [
+        [anonymized, anonymizedPermit, 'tx-anonymized'],
+        [deleting, deletingPermit, 'tx-deleting'],
+      ] as const) {
+        await expect(ssv(member, permitId, tx)).resolves.toEqual(unpaid);
+        // Google's retry gets the same answer.
+        await expect(ssv(member, permitId, tx)).resolves.toEqual(unpaid);
+        expect(await points.countDocuments({ user_id: member })).toBe(0);
+        expect(await lockSeqOf(member)).toBe(1);
+        expect(await permitOf(permitId)).toMatchObject({
+          status: 'consumed',
+          points_settled_at: expect.any(Date),
+          points_settled_reason: 'member_closed',
+        });
+      }
+      expect(error).toHaveBeenCalledWith(
+        'rewarded_ads_ssv_unpaid reason=member_closed',
+      );
+
+      // An open member is paid; closed after, the retry replays the paid key.
+      await expect(ssv(open, openPermit, 'tx-open')).resolves.toEqual({
+        ok: true,
+        minted: true,
+      });
+      expect(await lockSeqOf(open)).toBe(2);
+      await users.collection.updateOne(
+        { _id: open },
+        { $set: { deletion_scheduled_for: new Date() } },
+      );
+      await expect(ssv(open, openPermit, 'tx-open')).resolves.toEqual({
+        ok: true,
+        minted: true,
+        replay: true,
+      });
+      expect(await points.countDocuments({ user_id: open })).toBe(1);
+      expect(await lockSeqOf(open)).toBe(2);
+      expect(await permitOf(openPermit)).not.toHaveProperty(
+        'points_settled_reason',
+      );
+
+      // The sweep leaves every permit the callback marked.
+      await expect(
+        service.settleUnsettledPermits(new Date(Date.now() + 30 * MINUTE)),
+      ).resolves.toEqual(NONE);
+      expect(await points.countDocuments({})).toBe(1);
+    });
+
+    it('keeps a closed refusal final after the member cancels the deletion, refuses a closure stored as text, and reports only a paid ad as the last grant (founder, 12 Dec 2026, #9095)', async () => {
+      jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+      jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+      const callback = new RewardedAdsService(
+        permits,
+        pointService,
+        {
+          verify: jest.fn(async (query: string) => JSON.parse(query)),
+        } as never,
+        new RewardedAdsDoubleService(
+          new MongoAdDoubleLedgerAdapter(points as never),
+          permits,
+        ),
+      );
+      const ssv = (member: Types.ObjectId, permitId: string, tx: string) =>
+        callback.handleSsv({
+          queryString: JSON.stringify({
+            custom_data: permitId,
+            transaction_id: tx,
+            user_id: String(member),
+            ad_unit: OUR_UNIT,
+          }),
+        });
+      const issued = async (member: Types.ObjectId) =>
+        (await callback.issuePermit(String(member), 'daily_bonus', new Date()))
+          .permitId;
+
+      const reopened = new Types.ObjectId();
+      const textClosed = new Types.ObjectId();
+      await users.collection.insertMany([
+        { _id: reopened, withdraw_lock_seq: 1 },
+        { _id: textClosed, withdraw_lock_seq: 1 },
+      ]);
+      const reopenedPermit = await issued(reopened);
+      const textPermit = await issued(textClosed);
+      await users.collection.updateOne(
+        { _id: reopened },
+        { $set: { deletion_scheduled_for: new Date() } },
+      );
+      // A legacy closure value: any stored value counts, a date as text too.
+      await users.collection.updateOne(
+        { _id: textClosed },
+        { $set: { deletion_scheduled_for: '2027-01-01' } },
+      );
+
+      const unpaid = { ok: true, minted: false, reason: 'member_closed' };
+      await expect(
+        ssv(reopened, reopenedPermit, 'tx-reopened'),
+      ).resolves.toEqual(unpaid);
+      await expect(ssv(textClosed, textPermit, 'tx-text')).resolves.toEqual(
+        unpaid,
+      );
+      // The member cancels the deletion: open again, yet the refusal stands.
+      await users.collection.updateOne(
+        { _id: reopened },
+        { $unset: { deletion_scheduled_for: '' } },
+      );
+      await expect(
+        ssv(reopened, reopenedPermit, 'tx-reopened'),
+      ).resolves.toEqual(unpaid);
+      expect(await points.countDocuments({ user_id: reopened })).toBe(0);
+      expect(await points.countDocuments({ user_id: textClosed })).toBe(0);
+      expect(await lockSeqOf(reopened)).toBe(1);
+      expect(await lockSeqOf(textClosed)).toBe(1);
+      await expect(callback.getStatus(String(reopened))).resolves.toMatchObject(
+        { lastGrantAt: null },
+      );
+
+      // Its next ad, now open, pays, and is the last grant, at its consume time.
+      const paidPermit = await issued(reopened);
+      await expect(ssv(reopened, paidPermit, 'tx-paid')).resolves.toEqual({
+        ok: true,
+        minted: true,
+      });
+      const paid = await permitModel.collection.findOne({
+        permit_id: paidPermit,
+      });
+      expect(paid?.updatedAt).toBeInstanceOf(Date);
+      await expect(callback.getStatus(String(reopened))).resolves.toMatchObject(
+        {
+          lastGrantAt: (paid!.updatedAt as Date).toISOString(),
+        },
       );
     });
 

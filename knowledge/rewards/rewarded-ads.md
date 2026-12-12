@@ -102,12 +102,56 @@ consumed permit that paid nothing, and Google's retry was answered
   MongoDB `NOT_MERGED` also matches a pointer stored as `[null]`). A merged
   member, one that no longer exists, and one whose account is closed
   (anonymized, or a deletion scheduled) get nothing.
-- The callback writes through the same locked write. A merged or missing
-  member gets nothing: the callback answers `minted: false` with
-  `member_merged` or `member_missing`, marks the permit so the sweep leaves
-  it, and logs `rewarded_ads_ssv_unpaid reason=<reason>` without ids. The
-  callback still pays a closed member: whether it should refuse one too is
-  an open product decision (#9046).
+- The callback writes through the same locked write, with the sweep's
+  refusals. A merged, missing or closed member gets nothing (closed by the
+  founder's decision of 12 Dec 2026, as the sweep already did): the callback
+  answers `minted: false` with `member_merged`, `member_missing` or
+  `member_closed`, marks the permit so the sweep leaves it, and logs
+  `rewarded_ads_ssv_unpaid reason=<reason>` without ids. A key paid before
+  the member was closed still replays as paid.
+- A refusal is final (founder, 12 Dec 2026, #9095). A later delivery of a
+  refused ad pays nothing, even after the member cancels the deletion: the
+  callback reads the permit's stored reason first and answers it again,
+  logging `rewarded_ads_ssv_refusal_stands reason=<reason>` without ids.
+  Points already written under the permit's key still replay as paid. A
+  member reopened that way gets those points only through an admin grant.
+- A closure can be undone, so the callback answers a closed refusal as final
+  only once its mark is stored (#9095 review). When the mark cannot be stored
+  (a store error, or a Postgres database before migration 0067), it answers
+  503 `REWARDED_ADS_REFUSAL_UNRECORDED` instead and logs
+  `rewarded_ads_ssv_refusal_unrecorded reason=member_closed` with the error
+  class and code only, and Google retries. No refusal was made then: a later
+  delivery decides again, as a first delivery arriving then would, so a member
+  who cancelled the deletion by then is paid. A merge or a missing member
+  cannot be undone and a retry refuses it again, so that mark stays best
+  effort. Only a permit's first mark stays: when the member cancelled the
+  deletion and Google's retry of the same ad paid and marked the permit
+  before the refused delivery's mark, that mark changes nothing. So after
+  storing a closed refusal the callback reads the permit's key in the ledger.
+  When the points are there, it answers the paid replay (`minted: true`,
+  `replay: true`), logged without ids as
+  `rewarded_ads_ssv_refusal_overtaken reason=member_closed`, never as
+  `rewarded_ads_ssv_unpaid`. The sweep reads the stored refusal again just
+  before its write: a refusal a retried callback stored before that read
+  stands, is counted `final` and logged
+  `rewarded_ads_settlement_refusal_stands reason=<reason>` (the callback
+  logged the refusal already). What remains, in the sweep and in two
+  deliveries of one ad that race, is a deletion cancelled in the milliseconds
+  between a refusal check and the locked write: the refusal is stored and the
+  points are written too. Closing it needs the stored refusal read inside the
+  locked point write.
+- Only an ad whose points were written reads as granted (founder's
+  server-only rule, 12 Dec 2026, #9095). The status's `lastGrantAt` is the
+  last consumed permit with a settle mark and no reason (or
+  `double_reversal_unverified`, which paid): a refused permit, or one whose
+  write has not landed yet, is no grant. A double's offer leaves the status
+  list only once the double's ledger row exists, and the Daily Rewards
+  `boost.claimed` turns true only then; a consumed, unpaid double is neither
+  offered (the permit fence still refuses a second one) nor claimed. So a
+  refused ad never reads as a win: the app's existing "points are being
+  checked" message covers it, with no new wording and no app release. On a
+  Postgres database that migration 0067 has not reached, no settle mark
+  exists and every consumed permit counts, as before.
 - A permit that can never be paid is marked and logged once as
   `rewarded_ads_settlement_final reason=<reason>`: a person has to look at it.
   `key_conflict`: its key is already bound to another amount
@@ -199,7 +243,10 @@ sweep's partial index. Only the mark and the sweep's read use them, so the
 code may reach a database before the migration: callbacks still pay (each
 logs `rewarded_ads_settle_mark_failed`) and every sweep run fails with
 `rewarded_ads_settlement_run_failed` until 0067 is applied. The first run
-after it replays the permits consumed in between, as above. On MongoDB the
+after it replays the permits consumed in between, as above. Since #9095 a
+closed member's callback also answers 503 there (no refusal can be stored),
+and the status counts every consumed permit as granted, a refused one too. So
+apply 0067 to a database before #9095's code serves it. On MongoDB the
 permit schema declares the same read's index
 (`idx_rewarded_ad_permit_unsettled`: status, settle time, then the read's
 order), which Mongoose builds at boot.

@@ -113,10 +113,10 @@ export function describeRewardedAdPermitPortContract(
       const port = h.port();
       await expect(port.findOutstanding(MEMBER, NOW)).resolves.toBeNull();
       await expect(port.findByPermitId('permit-a')).resolves.toBeNull();
-      await expect(port.findLastConsumed(MEMBER)).resolves.toBeNull();
+      await expect(port.findLastGranted(MEMBER)).resolves.toBeNull();
       await expect(port.countConsumedOnDay(MEMBER, DAY)).resolves.toBe(0);
       await expect(port.isGrantConsumed(GRANT)).resolves.toBe(false);
-      await expect(port.consumedGrantKeys([GRANT])).resolves.toEqual([]);
+      await expect(port.findSettledReason('permit-a')).resolves.toBeNull();
       await expect(
         port.findUnsettled(FROM_OLDEST, LATER(DAY_MS), 10),
       ).resolves.toEqual([]);
@@ -528,20 +528,53 @@ export function describeRewardedAdPermitPortContract(
       await expect(port.findByPermitId('USED')).resolves.toBeNull();
     });
 
-    it('findLastConsumed is the member consumed permit updated last, with its updatedAt', async () => {
+    it('findLastGranted is the member consumed permit updated last whose points were written, with its updatedAt', async () => {
+      const settled = { points_settled_at: NOW };
       await h.store(
-        row({ permit_id: 'early', updatedAt: LATER(-3 * 60_000) }),
-        row({ permit_id: 'latest', updatedAt: LATER(-1 * 60_000) }),
-        row({ permit_id: 'middle', updatedAt: LATER(-2 * 60_000) }),
+        row({ permit_id: 'early', updatedAt: LATER(-6 * 60_000), ...settled }),
+        row({ permit_id: 'latest', updatedAt: LATER(-4 * 60_000), ...settled }),
+        row({ permit_id: 'middle', updatedAt: LATER(-5 * 60_000), ...settled }),
+        // Newer, but not paid: refused, never written, or still writing.
+        row({
+          permit_id: 'refused',
+          updatedAt: LATER(-3 * 60_000),
+          points_settled_at: NOW,
+          points_settled_reason: 'member_closed',
+        }),
+        row({
+          permit_id: 'conflict',
+          updatedAt: LATER(-2 * 60_000),
+          points_settled_at: NOW,
+          points_settled_reason: 'key_conflict',
+        }),
+        row({ permit_id: 'writing', updatedAt: LATER(-1 * 60_000) }),
         row({ permit_id: 'live', status: 'issued', updatedAt: NOW }),
-        row({ permit_id: 'other', user_id: OTHER, updatedAt: NOW }),
+        row({ permit_id: 'other', user_id: OTHER, updatedAt: NOW, ...settled }),
       );
-      const last = await h.port().findLastConsumed(MEMBER);
+      const last = await h.port().findLastGranted(MEMBER);
       expectPlainRow(last);
       expect(last?.permit_id).toBe('latest');
       expect(last?.updatedAt?.toISOString()).toBe(
-        LATER(-1 * 60_000).toISOString(),
+        LATER(-4 * 60_000).toISOString(),
       );
+    });
+
+    it('findLastGranted counts a double paid with a reversal still to check', async () => {
+      await h.store(
+        row({
+          permit_id: 'paid',
+          updatedAt: LATER(-2 * 60_000),
+          points_settled_at: NOW,
+        }),
+        row({
+          permit_id: 'unverified',
+          updatedAt: LATER(-1 * 60_000),
+          points_settled_at: NOW,
+          points_settled_reason: 'double_reversal_unverified',
+        }),
+      );
+      const last = await h.port().findLastGranted(MEMBER);
+      expect(last?.permit_id).toBe('unverified');
     });
 
     it('isGrantConsumed is true only for a consumed permit of that grant', async () => {
@@ -557,17 +590,28 @@ export function describeRewardedAdPermitPortContract(
       await expect(port.isGrantConsumed('grant-none')).resolves.toBe(false);
     });
 
-    it('consumedGrantKeys lists the given grants a consumed permit doubles', async () => {
+    it('findSettledReason reads the reason stored with the settle mark, and null without one', async () => {
       await h.store(
-        row({ permit_id: 'live', status: 'issued', grant_key: 'grant-live' }),
-        row({ permit_id: 'used-a', grant_key: 'grant-a' }),
-        row({ permit_id: 'used-b', user_id: OTHER, grant_key: 'grant-b' }),
-        row({ permit_id: 'used-c', grant_key: 'grant-c' }),
+        row({
+          permit_id: 'refused',
+          points_settled_at: NOW,
+          points_settled_reason: 'member_closed',
+        }),
+        row({ permit_id: 'paid', points_settled_at: NOW }),
+        row({ permit_id: 'unsettled' }),
       );
-      const keys = await h
-        .port()
-        .consumedGrantKeys(['grant-a', 'grant-b', 'grant-live', 'grant-none']);
-      expect([...keys].sort()).toEqual(['grant-a', 'grant-b']);
+      const port = h.port();
+      await expect(port.findSettledReason('refused')).resolves.toBe(
+        'member_closed',
+      );
+      await expect(port.findSettledReason('paid')).resolves.toBeNull();
+      await expect(port.findSettledReason('unsettled')).resolves.toBeNull();
+      await expect(port.findSettledReason('none')).resolves.toBeNull();
+      // markSettled's reason reads back.
+      await port.markSettled('unsettled', NOW, 'member_merged');
+      await expect(port.findSettledReason('unsettled')).resolves.toBe(
+        'member_merged',
+      );
     });
 
     it('markSettled records the settle time on a consumed permit and keeps its updatedAt, the member last grant time', async () => {
@@ -589,7 +633,9 @@ export function describeRewardedAdPermitPortContract(
       expect(settled?.updatedAt?.toISOString()).toBe(
         LATER(-5 * MINUTE).toISOString(),
       );
-      const last = await port.findLastConsumed(MEMBER);
+      // Its points are written and marked: the member's last grant, at the
+      // consume time.
+      const last = await port.findLastGranted(MEMBER);
       expect(last?.updatedAt?.toISOString()).toBe(
         LATER(-5 * MINUTE).toISOString(),
       );
@@ -855,7 +901,7 @@ export function describeRewardedAdPermitPortContract(
       await expect(port.issue(issued())).rejects.toThrow();
       await expect(port.findOutstanding(MEMBER, NOW)).rejects.toThrow();
       await expect(port.findByPermitId('permit-a')).rejects.toThrow();
-      await expect(port.findLastConsumed(MEMBER)).rejects.toThrow();
+      await expect(port.findLastGranted(MEMBER)).rejects.toThrow();
       await expect(port.countConsumedOnDay(MEMBER, DAY)).rejects.toThrow();
       await expect(port.expire('permit-a')).rejects.toThrow();
       await expect(port.expireStale(MEMBER, NOW)).rejects.toThrow();
@@ -866,7 +912,7 @@ export function describeRewardedAdPermitPortContract(
         port.consumeDouble('permit-a', NOW, { ...receipt, rewardPoints: 10 }),
       ).rejects.toThrow();
       await expect(port.isGrantConsumed(GRANT)).rejects.toThrow();
-      await expect(port.consumedGrantKeys([GRANT])).rejects.toThrow();
+      await expect(port.findSettledReason('permit-a')).rejects.toThrow();
       await expect(port.markSettled('permit-a', NOW)).rejects.toThrow();
       await expect(port.findUnsettled(FROM_OLDEST, NOW, 10)).rejects.toThrow();
     });
