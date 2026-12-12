@@ -40,6 +40,9 @@ const RAW_SVG_FILES = new Set([
   "dashboard/ConversionsChart.tsx",
   "executive-overview/ExecutiveSections.tsx",
   "member/MemberScoring.tsx",
+  // Loopo's delta pill (`loopo` piece): its filled triangle is a chart mark,
+  // drawn as Loopo draws it and hidden, beside the change's own words.
+  "ui/DeltaChip.tsx",
 ]);
 
 type BoardHeader = {

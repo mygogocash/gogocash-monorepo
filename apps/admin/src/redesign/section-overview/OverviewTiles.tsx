@@ -7,6 +7,7 @@ import type { ReactNode } from "react";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 
 import { focusablePage } from "../frame/focusablePage";
+import { isLoopoThemeOn } from "../loopoTheme";
 import { FrameIcon } from "../frame/frameIcons";
 import Button from "../ui/Button";
 import KeepFocus from "../ui/KeepFocus";
@@ -21,6 +22,17 @@ const CELL =
   "rounded-ggc-2xl border-ggc-line bg-ggc-surface text-ggc-ink flex min-w-0 flex-1 flex-col gap-1.5 border px-6 py-5";
 
 const LABEL = "text-ggc-body text-ggc-ink-muted";
+
+/**
+ * A tile in the Loopo look (`loopo` piece), as Loopo's KPI card draws it
+ * (`components/kpi-card.tsx`, Ingot UI, MIT): the label on the card, the
+ * number and its lines in an inner well, the card shadow under the hairline.
+ */
+const CELL_LOOPO =
+  "rounded-ggc-2xl border-ggc-line bg-ggc-surface text-ggc-ink shadow-ggc-selected flex min-w-0 flex-1 flex-col gap-3 border p-3";
+const LABEL_LOOPO = "px-1";
+const WELL_LOOPO =
+  "rounded-ggc-md bg-ggc-subtle flex min-w-0 flex-auto flex-col gap-1.5 p-3";
 
 /**
  * The overview's tiles: as many 240px columns as fit (four on a desktop, two
@@ -71,18 +83,10 @@ export function OverviewTile({
   unit: string;
   lines?: readonly string[];
 }) {
-  const body = (
+  const loopo = isLoopoThemeOn();
+  const cell = loopo ? CELL_LOOPO : CELL;
+  const figure = (
     <>
-      <span className={`${LABEL} flex items-start justify-between gap-2`}>
-        {label}
-        {href ? (
-          <FrameIcon
-            name="chevronRight"
-            size={16}
-            className="text-ggc-ink-faint mt-0.5 shrink-0"
-          />
-        ) : null}
-      </span>
       <span className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
         <span className="text-ggc-stat-large text-ggc-ink font-bold tabular-nums">
           {COUNT.format(value)}
@@ -96,17 +100,42 @@ export function OverviewTile({
       ))}
     </>
   );
+  const heading = (
+    <span
+      className={`${LABEL}${loopo ? ` ${LABEL_LOOPO}` : ""} flex items-start justify-between gap-2`}
+    >
+      {label}
+      {href ? (
+        <FrameIcon
+          name="chevronRight"
+          size={16}
+          className="text-ggc-ink-faint mt-0.5 shrink-0"
+        />
+      ) : null}
+    </span>
+  );
+  const body = loopo ? (
+    <>
+      {heading}
+      <span className={WELL_LOOPO}>{figure}</span>
+    </>
+  ) : (
+    <>
+      {heading}
+      {figure}
+    </>
+  );
   return (
     <li className="flex min-w-0">
       {href ? (
         <Link
           href={href}
-          className={`${CELL} hover:border-ggc-line-strong focus-visible:outline-ggc-focus font-ggc no-underline focus-visible:outline-2 focus-visible:outline-offset-2`}
+          className={`${cell} hover:border-ggc-line-strong focus-visible:outline-ggc-focus font-ggc no-underline focus-visible:outline-2 focus-visible:outline-offset-2`}
         >
           {body}
         </Link>
       ) : (
-        <div className={`${CELL} font-ggc`}>{body}</div>
+        <div className={`${cell} font-ggc`}>{body}</div>
       )}
     </li>
   );

@@ -1,5 +1,7 @@
 import type { ReactNode } from "react";
 
+import { isLoopoThemeOn } from "../loopoTheme";
+import DeltaChip from "../ui/DeltaChip";
 import KeepFocus, { KEEP_FOCUS_TARGET, keepFocusItem } from "../ui/KeepFocus";
 import RangeToggle from "../ui/RangeToggle";
 import { DashboardIcon } from "./dashboardIcons";
@@ -23,6 +25,17 @@ const FRAME =
   "rounded-ggc-2xl border-ggc-line bg-ggc-surface flex min-w-0 flex-col gap-1.5 border px-6 py-5 max-md:gap-1 max-md:px-3 max-md:py-3";
 
 /**
+ * A frame in the Loopo look (`loopo` piece), as Loopo's KPI card draws it
+ * (`components/kpi-card.tsx`, Ingot UI, MIT): the label on the card, the
+ * figure in an inner well, the card shadow under the hairline.
+ */
+const FRAME_LOOPO =
+  "rounded-ggc-2xl border-ggc-line bg-ggc-surface shadow-ggc-selected flex min-w-0 flex-col gap-3 border p-3";
+const LABEL_LOOPO = "text-ggc-body text-ggc-ink-muted px-1";
+const WELL_LOOPO =
+  "rounded-ggc-md bg-ggc-subtle flex min-w-0 flex-auto flex-col gap-1.5 p-3";
+
+/**
  * The board's four number frames: one row of four, each at least as wide as
  * its own number, one height. That row needs about 960px; with less room
  * (a narrow window) they sit two to a row instead of running off the edge.
@@ -41,6 +54,15 @@ function DeltaText({ delta }: { delta: Delta }) {
       <DashboardIcon name={delta.direction} size={14} />
       {delta.text}
     </span>
+  );
+}
+
+/** The change line: Loopo's pill under the look, the board's words otherwise. */
+function Change({ delta }: { delta: Delta }) {
+  return isLoopoThemeOn() ? (
+    <DeltaChip direction={delta.direction}>{delta.text}</DeltaChip>
+  ) : (
+    <DeltaText delta={delta} />
   );
 }
 
@@ -67,7 +89,7 @@ function FrameFigure({ frame }: { frame: KpiFrame }) {
           </span>
           <span className="text-ggc-body text-ggc-ink-muted">{only.unit}</span>
         </span>
-        {only.delta ? <DeltaText delta={only.delta} /> : null}
+        {only.delta ? <Change delta={only.delta} /> : null}
       </>
     );
   }
@@ -85,7 +107,7 @@ function FrameFigure({ frame }: { frame: KpiFrame }) {
             {line.value}
           </span>
           <span className="text-ggc-body text-ggc-ink-muted">{line.unit}</span>
-          {line.delta ? <DeltaText delta={line.delta} /> : null}
+          {line.delta ? <Change delta={line.delta} /> : null}
         </li>
       ))}
     </ul>
@@ -94,17 +116,27 @@ function FrameFigure({ frame }: { frame: KpiFrame }) {
 
 /** The four number frames, one height per row. */
 export function KpiFrames({ frames }: { frames: readonly KpiFrame[] }) {
+  const loopo = isLoopoThemeOn();
   return (
     <div className="@container">
       <div className={KPI_GRID}>
-        {frames.map((frame) => (
-          <div key={frame.key} className={FRAME}>
-            <span className="text-ggc-body text-ggc-ink-muted">
-              {frame.label}
-            </span>
-            <FrameFigure frame={frame} />
-          </div>
-        ))}
+        {frames.map((frame) =>
+          loopo ? (
+            <div key={frame.key} className={FRAME_LOOPO}>
+              <span className={LABEL_LOOPO}>{frame.label}</span>
+              <div className={WELL_LOOPO}>
+                <FrameFigure frame={frame} />
+              </div>
+            </div>
+          ) : (
+            <div key={frame.key} className={FRAME}>
+              <span className="text-ggc-body text-ggc-ink-muted">
+                {frame.label}
+              </span>
+              <FrameFigure frame={frame} />
+            </div>
+          ),
+        )}
       </div>
     </div>
   );
