@@ -10,6 +10,7 @@ import {
   useState,
 } from "react";
 
+import { isLoopoThemeOn } from "../loopoTheme";
 import { PRESS } from "../ui/interactiveMotion";
 import { FrameIcon } from "./frameIcons";
 import FrameThemeSwitch from "./FrameThemeSwitch";
@@ -33,7 +34,18 @@ const FOOT_SECTION: FrameSectionKey = "settings";
 const RAIL_BUTTON = `flex h-11 w-11 shrink-0 items-center justify-center rounded-ggc-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ggc-accent ${PRESS}`;
 /** The pressed section: the board's two greens swapped (owner, 25 Oct 2026). */
 const RAIL_BUTTON_ON = "bg-ggc-accent text-ggc-accent-soft";
+/**
+ * The pressed section in the Loopo look (`loopo` piece): a white card with the
+ * card shadow on the grey ground, its icon in GoGoCash green.
+ */
+const RAIL_BUTTON_ON_LOOPO =
+  "bg-ggc-surface text-ggc-accent shadow-ggc-selected";
 const RAIL_BUTTON_OFF = "text-ggc-ink-muted hover:bg-ggc-line";
+
+/** The pressed section's look, by the mix. */
+function railButtonOn(): string {
+  return isLoopoThemeOn() ? RAIL_BUTTON_ON_LOOPO : RAIL_BUTTON_ON;
+}
 
 /**
  * A cut-off end's fade: 24px (`h-6`) of the frame's own `page`, the rail's
@@ -234,7 +246,7 @@ export default function FrameRail({
         title={section.label}
         {...state}
         onClick={(event) => onPick(section.key, event.currentTarget)}
-        className={`${RAIL_BUTTON} ${on ? RAIL_BUTTON_ON : RAIL_BUTTON_OFF}`}
+        className={`${RAIL_BUTTON} ${on ? railButtonOn() : RAIL_BUTTON_OFF}`}
       >
         <FrameIcon name={section.icon} />
       </button>

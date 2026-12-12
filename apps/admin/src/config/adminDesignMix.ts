@@ -130,6 +130,11 @@ export const ADMIN_DESIGN_MIX_PIECES = [
   // face and corners through a token bridge, so the frame and the page body
   // read as one product (src/redesign/classicSkin.ts). Needs "frame".
   "classic-skin",
+  // Not a page: the Loopo look (Fronk, 12 Dec 2026). The frame and every
+  // kit page take Loopo's neutrals, corners, card shadows and Geist face
+  // through the ggc tokens, with GoGoCash green kept as the accent
+  // (src/redesign/loopoTheme.ts). Needs "frame".
+  "loopo",
 ] as const;
 
 export type AdminDesignMixPiece = (typeof ADMIN_DESIGN_MIX_PIECES)[number];

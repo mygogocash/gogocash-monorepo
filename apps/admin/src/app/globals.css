@@ -1671,3 +1671,101 @@ dialog.admin-native-dialog::backdrop {
   }
 }
 /* list-motion:end */
+
+/* loopo-theme:start */
+/* The Loopo look (`loopo` design-mix piece, src/redesign/loopoTheme.ts; Fronk,
+   12 Dec 2026). Values from Ingot UI's Loopo kit (tokens/loopo.css, light and
+   dark; MIT, Copyright (c) 2026 Ingot UI, github.com/jubayer910/Loopo), with
+   two changes: GoGoCash green stays the accent, so no accent or focus token is
+   swapped, and the muted and faint inks are darkened to keep 4.5:1 on the
+   page ground. While <html> carries data-ggc-theme="loopo", the ggc neutrals,
+   corners and card shadows read these values, so the frame and every kit page
+   change together without an edit. The values live in `:root` and `.dark`
+   (token blocks), so dark follows the ThemeProvider's class on <html>, and
+   the swap itself writes no literal. src/redesign/loopoTheme.test.ts pins it. */
+@layer base {
+  :root {
+    --loopo-page: #f5f5f5;
+    --loopo-surface: #ffffff;
+    --loopo-surface-raised: #ffffff;
+    --loopo-field: #ffffff;
+    --loopo-subtle: #f4f4f5;
+    --loopo-chat-list: #fafafa;
+    --loopo-line: #ececec;
+    --loopo-line-strong: #d6d6d6;
+    --loopo-ink: #202020;
+    --loopo-ink-muted: #5c5c5c;
+    --loopo-ink-faint: #6b6b6b;
+    --loopo-ink-disabled: #a6a6a6;
+    --loopo-scrim: #0d0d12;
+    --loopo-chart-blue: #2f7fe8;
+    --loopo-chart-grey: #8b8b91;
+    --loopo-radius-sm: 8px;
+    --loopo-radius-md: 10px;
+    --loopo-radius-lg: 14px;
+    --loopo-radius-xl: 16px;
+    --loopo-radius-2xl: 22px;
+    --loopo-shadow-selected: 0 1px 4px rgba(0, 0, 0, 0.05);
+    --loopo-shadow-dialog:
+      0 16px 32px -12px rgba(13, 13, 18, 0.12), 0 1px 2px rgba(13, 13, 18, 0.05);
+  }
+  .dark {
+    --loopo-page: #101010;
+    --loopo-surface: #161616;
+    --loopo-surface-raised: #1c1c1c;
+    --loopo-field: #121212;
+    --loopo-subtle: #1f1f1f;
+    --loopo-chat-list: #121212;
+    --loopo-line: #262626;
+    --loopo-line-strong: #3a3a3a;
+    --loopo-ink: #ededed;
+    --loopo-ink-muted: #b0b0b0;
+    --loopo-ink-faint: #999999;
+    --loopo-ink-disabled: #6b6b6b;
+    --loopo-scrim: #000000;
+    --loopo-chart-blue: #69a7fb;
+    --loopo-chart-grey: #8f8f8f;
+    --loopo-radius-sm: 8px;
+    --loopo-radius-md: 10px;
+    --loopo-radius-lg: 14px;
+    --loopo-radius-xl: 16px;
+    --loopo-radius-2xl: 22px;
+    --loopo-shadow-selected: 0 0 0 1px #262626;
+    --loopo-shadow-dialog:
+      0 16px 32px -12px rgba(0, 0, 0, 0.6), 0 0 0 1px #2e2e2e;
+  }
+  [data-ggc-theme="loopo"] {
+    --color-ggc-page: var(--loopo-page);
+    --color-ggc-surface: var(--loopo-surface);
+    --color-ggc-surface-raised: var(--loopo-surface-raised);
+    --color-ggc-field: var(--loopo-field);
+    --color-ggc-subtle: var(--loopo-subtle);
+    --color-ggc-chat-list: var(--loopo-chat-list);
+    --color-ggc-line: var(--loopo-line);
+    --color-ggc-line-strong: var(--loopo-line-strong);
+    --color-ggc-ink: var(--loopo-ink);
+    --color-ggc-ink-muted: var(--loopo-ink-muted);
+    --color-ggc-ink-faint: var(--loopo-ink-faint);
+    --color-ggc-ink-disabled: var(--loopo-ink-disabled);
+    --color-ggc-scrim: var(--loopo-scrim);
+    --color-ggc-chart-blue: var(--loopo-chart-blue);
+    --color-ggc-chart-grey: var(--loopo-chart-grey);
+    --radius-ggc-sm: var(--loopo-radius-sm);
+    --radius-ggc-md: var(--loopo-radius-md);
+    --radius-ggc-lg: var(--loopo-radius-lg);
+    --radius-ggc-xl: var(--loopo-radius-xl);
+    --radius-ggc-2xl: var(--loopo-radius-2xl);
+    --ggc-shadow-selected: var(--loopo-shadow-selected);
+    --ggc-shadow-dialog: var(--loopo-shadow-dialog);
+  }
+}
+
+/* Loopo's face, Geist, on the kit's two font variables. next/font sets
+   --font-ggc-face and --font-loopo-* on <body> with unlayered classes, so this
+   rule is unlayered too and outranks them by the extra element. */
+[data-ggc-theme="loopo"] body {
+  --font-ggc-face: var(--font-loopo-face);
+  --font-ggc-mono:
+    var(--font-loopo-mono), ui-monospace, Menlo, Consolas, monospace;
+}
+/* loopo-theme:end */
