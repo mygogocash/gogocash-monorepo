@@ -24,7 +24,8 @@
 --   status       'approved'           decided_by   'auto'
 --   decided_at   the credit's instant: the receipt's occurred_at
 --   created_at, updated_at  the write time: now(), the same in every row of
---                one run, so the run's rows can be found again
+--                one run, so the run's rows can be found again; the closing
+--                notice prints it, in UTC to the microsecond
 --   version      0
 --   referral_code, decided_reason and extra stay NULL, as the adapter leaves
 --   them.
@@ -103,6 +104,9 @@ BEGIN
       expected_rows, added;
   END IF;
 
-  RAISE NOTICE 'referral claims backfill: added % approved claim rows', added;
+  RAISE NOTICE
+    'referral claims backfill: added % approved claim rows with created_at %; keep it, an undo needs it (README.md)',
+    added,
+    to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS.US"+00"');
 END
 $backfill$;

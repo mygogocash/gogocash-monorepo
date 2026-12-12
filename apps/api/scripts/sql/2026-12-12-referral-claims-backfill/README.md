@@ -27,7 +27,8 @@ holds.
    Neon SQL editor). Do not commit the edited copy. The statement refuses, and
    writes nothing, when the count is not set or when it finds a different
    number of rows than the dry run did (a member answered in between): run the
-   dry run again and use its new count.
+   dry run again and use its new count. Keep the `created_at` its closing
+   notice prints: an undo needs it (below).
 5. **Dry run again.** `rows_to_add` must be 0, and `already_recorded` must have
    grown by the number of rows added. A second apply adds nothing.
 
@@ -41,15 +42,22 @@ per friend, with the columns #9111's adapter writes. No other table changes and
 no existing row changes.
 
 Each run stamps all its rows with one `created_at`, the run's own time to the
-microsecond, which no single credit shares with another. To undo a run, find
-that time and delete only the rows that carry it:
+microsecond, and its closing notice prints that time in UTC. To undo a run,
+delete only the rows that carry it (the `DELETE` below).
+
+If the notice was not kept, the `SELECT` below finds the time. A credit's own
+row is written in the same request as the credit, so its `created_at` is
+within moments of its `decided_at`. A backfilled row keeps the `decided_at` of
+a credit made before #9111, so its `created_at` is much later. The run is the
+newest time whose `rows_added` equals the count the apply added:
 
 ```sql
 SELECT created_at, count(*) AS rows_added
 FROM public.referralclaims
 WHERE decided_by = 'auto' AND evidence = 'friend_named' AND named_by IS NULL
+  AND created_at > decided_at + interval '1 minute'
 GROUP BY created_at
-ORDER BY count(*) DESC, created_at DESC
+ORDER BY created_at DESC
 LIMIT 3;
 
 DELETE FROM public.referralclaims

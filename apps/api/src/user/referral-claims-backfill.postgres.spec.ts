@@ -671,6 +671,48 @@ describePostgres('referral claims backfill (#9098) on PostgreSQL 19', () => {
     expect((await dryRun()).rows_to_add).toBe(4);
   });
 
+  it("finds a one-row run after later credits with the README's query, and undoes only it", async () => {
+    // A run adds one row, then ordinary credits follow, each at its own
+    // instant: every created_at then holds one row, the run's included.
+    const inviter = await seedMember();
+    const backfilled = await creditedBeforeFix(inviter, 'post_signup');
+    await apply(1);
+    const clock = await pool.query<{ now: Date }>('SELECT now() AS now');
+    const ranAt = clock.rows[0].now.getTime();
+    try {
+      for (const [step, source] of [
+        'post_signup',
+        'referral_page',
+        'named_after',
+      ].entries()) {
+        jest.setSystemTime(ranAt + (step + 1) * 60_000);
+        const friend = await seedMember();
+        await answer(friend, inviter, source);
+        expect(await credit(friend, inviter)).toEqual({ credited: true });
+      }
+    } finally {
+      jest.setSystemTime(CREDITED_AT);
+    }
+    const later = await claimRows('claimant_id <> $1', [
+      backfilled.friend.toHexString(),
+    ]);
+    expect(later).toHaveLength(3);
+    const [find, undo] = undoQueries();
+
+    const runs = await pool.query<{ at: string; rows_added: string }>(
+      `SELECT created_at::text AS at, rows_added FROM (${inSchema(find)}) runs`,
+    );
+    expect(runs.rows).toHaveLength(1);
+    expect(Number(runs.rows[0].rows_added)).toBe(1);
+    const removed = await pool.query(inSchema(undo).replace(RUN_TIME, '$1'), [
+      runs.rows[0].at,
+    ]);
+
+    expect(removed.rowCount).toBe(1);
+    expect(await claimRows()).toEqual(later);
+    expect((await dryRun()).rows_to_add).toBe(1);
+  });
+
   it('makes a run that starts while another holds the lock wait, then refuse', async () => {
     await seedProduction();
     const first = await pool.connect();
