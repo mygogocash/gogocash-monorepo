@@ -1164,6 +1164,83 @@ export function describeDailyPointsPortContract(
           expect(rate).toHaveBeenCalledTimes(1);
         }));
 
+      /*
+       * #9116: after a failed offers read the caller hands over no offer
+       * caps, and asking for a partner shop's cap then throws, to fail
+       * closed. A purchase paid on its saved terms never needs that cap, so
+       * its inviter is paid at once. One without saved terms needs it, so its
+       * bonus waits for the sweep.
+       */
+      it('after a failed offers read, pays the inviter at once on a purchase with saved terms, and leaves one without for the sweep', () =>
+        withDefaultMaxCapDates(async () => {
+          const INVITER = hex(702);
+          await h.storeFeeRates([
+            { system: 30, max_cap: 500, referral_bonus_percent: 15 },
+          ]);
+          const friend = {
+            username: 'friend',
+            referred_by: INVITER,
+            referral_bonus_eligible: true,
+          };
+          await h.storeMembers([
+            { _id: INVITER, username: 'inviter' },
+            openMember(31, friend),
+            openMember(32, friend),
+          ]);
+          // Two partner purchases with a raw payout of 200. Purchase 31 saved
+          // its terms, a 30% fee and a Max cap of 100, so it pays the friend
+          // 100. Purchase 32 saved none, so it needs its shop's live cap.
+          await h.storeConversions([
+            purchaseRow(31, {
+              payout: 200,
+              terms_fee_percent: 30,
+              terms_max_cap: 100,
+            }),
+            purchaseRow(32, { payout: 200 }),
+          ]);
+          const hook = h.port().referralBonusHook({
+            rewardSettings: undefined,
+            notify: undefined,
+            onAttributed: undefined,
+          });
+          const book = ledger();
+
+          for (const n of [31, 32]) {
+            await answered(
+              h.port().awardPurchasePoints(await scanned(n), {
+                pointService: book.pointService as never,
+                thbPerUsd: 35,
+                referralBonus: hook,
+                offerMaxCaps: undefined,
+              }),
+            );
+          }
+
+          expect(await h.storedConversion(hex(131))).toMatchObject({
+            add_point: true,
+            referral_bonus_dispatch_status: 'settled',
+            referral_bonus_dispatch_outcome: 'paid',
+          });
+          const payouts = await h.storedReferralPayouts();
+          expect(payouts).toHaveLength(1);
+          expect(payouts[0]).toMatchObject({
+            source_conversion_id: 8031,
+            source_net_cashback: 100,
+            percent: 15,
+            bonus_amount: 15,
+          });
+          const waiting = await h.storedConversion(hex(132));
+          expect(waiting).toMatchObject({
+            add_point: true,
+            referral_bonus_dispatch_status: 'failed',
+            referral_bonus_dispatch_last_error: 'OfferMaxCapIndexMissingError',
+            referral_bonus_dispatch_attempts: 1,
+          });
+          expect(
+            waiting?.referral_bonus_dispatch_next_attempt_at,
+          ).toBeInstanceOf(Date);
+        }));
+
       it("skips a purchase the caller's ledger already credits under another key, and credits, completes and pays the inviter nothing", async () => {
         await h.storeMembers([openMember(31)]);
         await h.storeConversions([purchaseRow(31)]);
@@ -1755,6 +1832,88 @@ export function describeDailyPointsPortContract(
         expect(credits[0].conversion_status).toBe('pending');
         expect(notify).not.toHaveBeenCalled();
         expect(onAttributed).not.toHaveBeenCalled();
+      });
+
+      /*
+       * #9115: the friend's cashback comes from the fee row as this store
+       * keeps it, read field by field as MongoDB's lean read hands it to the
+       * shared formula. A Max cap the row never stored is no cap, a stored
+       * null Max cap is a cap of 0, and a fee share stored as text is its
+       * number. The purchase is after the cap cutoff, at a shop with no cap
+       * of its own, so the fee row's cap is the one that applies.
+       */
+      describe("the friend's cashback, from the fee row as this store keeps it", () => {
+        const atUncappedShop = () =>
+          ({ ...(input() as Row), sourceMaxCap: () => null }) as never;
+
+        async function storeFriendUnder(feeRate: Row): Promise<void> {
+          await h.storeFeeRates([feeRate]);
+          await h.storeMembers([
+            { _id: INVITER, username: 'inviter' },
+            {
+              _id: FRIEND,
+              username: 'friend',
+              referred_by: INVITER,
+              referral_bonus_eligible: true,
+            },
+          ]);
+        }
+
+        it('reads a Max cap the row never stored as no cap: the inviter gets 15% of the whole 14', () =>
+          withDefaultMaxCapDates(async () => {
+            await storeFriendUnder({ system: 30, referral_bonus_percent: 15 });
+
+            await expect(
+              answered(
+                h.port().referralBonusHook(noCallbacks)(atUncappedShop()),
+              ),
+            ).resolves.toMatchObject({ status: 'paid' });
+            const payouts = await h.storedReferralPayouts();
+            expect(payouts).toHaveLength(1);
+            expect(payouts[0]).toMatchObject({
+              source_net_cashback: 14,
+              percent: 15,
+              bonus_amount: 2.1,
+            });
+          }));
+
+        it('reads a stored null Max cap as a cap of 0: the friend keeps nothing, so the inviter is owed nothing', () =>
+          withDefaultMaxCapDates(async () => {
+            await storeFriendUnder({
+              system: 30,
+              max_cap: null,
+              referral_bonus_percent: 15,
+            });
+
+            await expect(
+              answered(
+                h.port().referralBonusHook(noCallbacks)(atUncappedShop()),
+              ),
+            ).resolves.toEqual({ status: 'zero_bonus' });
+            expect(await h.storedReferralPayouts()).toEqual([]);
+          }));
+
+        it('reads a fee share stored as text as its number: 30% off a payout of 20 leaves the friend 14', () =>
+          withDefaultMaxCapDates(async () => {
+            await storeFriendUnder({
+              system: '30',
+              max_cap: 500,
+              referral_bonus_percent: 15,
+            });
+
+            await expect(
+              answered(
+                h.port().referralBonusHook(noCallbacks)(atUncappedShop()),
+              ),
+            ).resolves.toMatchObject({ status: 'paid' });
+            const payouts = await h.storedReferralPayouts();
+            expect(payouts).toHaveLength(1);
+            expect(payouts[0]).toMatchObject({
+              source_net_cashback: 14,
+              percent: 15,
+              bonus_amount: 2.1,
+            });
+          }));
       });
 
       it('throws when the store fails', async () => {

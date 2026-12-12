@@ -87,8 +87,9 @@ export type RewardedAdSsvResult = {
  * without a write (their key holds another amount, a double lacks its amount,
  * or the member was merged into another account, closed or is gone), or
  * after a quest double whose reversal check a merge may have undercut;
- * `failed` ones (a write that threw, or gave no answer within the per-permit
- * bound) stay unmarked, for a later scan to reach again; `deferred` doubles
+ * `failed` ones (a write that threw, gave no answer within the per-permit
+ * bound, or answered after its attempt was stopped) stay unmarked, for a
+ * later scan to reach again; `deferred` doubles
  * wait for the double to be on. `stopped` when the run's signal ended it
  * early (the cron's bound): it then leaves the walk's place as it was.
  */
@@ -167,9 +168,10 @@ function dailyRewardPoints(
  * How long the sweep waits on one permit before it moves to the next
  * (#9046 review). A write with no answer must not hold back the permits
  * after it: this one counts as failed and stays unmarked, so a later run
- * finishes it under its own key. The write is not cancelled; if it lands
- * late, it lands under that key and adds no second row. Well inside the
- * cron's 5-minute run bound.
+ * finishes it under its own key. The write already sent is not cancelled;
+ * if it lands late, it lands under that key and adds no second row, and the
+ * attempt starts nothing after it (`SettleAttemptStoppedError`). Well inside
+ * the cron's 5-minute run bound.
  */
 const SETTLE_PERMIT_MAX_MS = 30_000;
 
@@ -179,17 +181,45 @@ class SettlePermitTimedOutError extends Error {
 }
 
 /**
- * `work`'s answer, or a rejection once `ms` pass first. `work` keeps
+ * A sweep attempt whose write answered after its permit's bound passed or
+ * its run was told to stop (#9046 review): it starts no reversal check and
+ * no mark after that write, and the permit stays unmarked for a later run,
+ * which replays the paid key and finishes it.
+ */
+class SettleAttemptStoppedError extends Error {
+  override readonly name = 'SettleAttemptStoppedError';
+}
+
+/** Throws `SettleAttemptStoppedError` once the attempt's signal is aborted. */
+function assertAttemptGoesOn(signal: AbortSignal | undefined): void {
+  if (signal?.aborted) throw new SettleAttemptStoppedError();
+}
+
+/**
+ * `work`'s answer, or a rejection once `ms` pass first. `work` is handed a
+ * signal that aborts when `ms` pass or `runSignal` aborts, so it starts no
+ * further step after its write answers late. A step already sent keeps
  * running: the race keeps a handler on it, so a late failure is not
  * unhandled, and its timer never outlives the answer.
  */
-async function settleWithin<T>(work: Promise<T>, ms: number): Promise<T> {
+async function settleWithin<T>(
+  work: (signal: AbortSignal) => Promise<T>,
+  ms: number,
+  runSignal?: AbortSignal,
+): Promise<T> {
+  const attempt = new AbortController();
   let timer: NodeJS.Timeout | undefined;
   const bound = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new SettlePermitTimedOutError()), ms);
+    timer = setTimeout(() => {
+      attempt.abort();
+      reject(new SettlePermitTimedOutError());
+    }, ms);
   });
+  const signal = runSignal
+    ? AbortSignal.any([attempt.signal, runSignal])
+    : attempt.signal;
   try {
-    return await Promise.race([work, bound]);
+    return await Promise.race([work(signal), bound]);
   } finally {
     clearTimeout(timer);
   }
@@ -642,7 +672,11 @@ export class RewardedAdsService {
    * stopped run keeps the walk's place after the last permit it tried, as a
    * run that spent its budget does, so the next run goes on past a slow
    * stretch instead of starting it again. A permit with no answer within
-   * `permitMaxMs` counts as failed, and the run goes on to the next.
+   * `permitMaxMs` counts as failed, and the run goes on to the next; once
+   * its bound passes or the run is told to stop, that attempt starts nothing
+   * after its write (no reversal check, no mark). A page read that fails
+   * ends the run with its error, after keeping the walk's place after the
+   * last permit the run tried, as a stopped run does.
    */
   async settleUnsettledPermits(
     now: Date = new Date(),
@@ -688,16 +722,32 @@ export class RewardedAdsService {
     let reachedEnd = false;
     let stopped = false;
     const { signal } = limits;
+    /**
+     * Keeps the walk's place after `place` for the next run, unless a later
+     * run has started and owns it, and counts this run among the resumed
+     * ones. A retry from the oldest keeps the place where it was.
+     */
+    const keepWalkPlace = (place: UnsettledCursor | null) => {
+      if (walkRun !== this.settleWalkRuns) return;
+      if (!retry && place !== null) this.settleResumeAfter = place;
+      this.settleResumedRuns =
+        resumeFrom === null ? 0 : this.settleResumedRuns + 1;
+    };
     for (let page = 0; page < maxPages; page += 1) {
       if (signal?.aborted) {
         stopped = true;
         break;
       }
-      const permits = await this.permits.findUnsettled(
-        cursor,
-        before,
-        pageSize,
-      );
+      let permits: StoredRewardedAdPermit[];
+      try {
+        permits = await this.permits.findUnsettled(cursor, before, pageSize);
+      } catch (error) {
+        // A page read that failed (or hit its bound) ends the run. The pages
+        // before it are done, so the next run goes on after the last permit
+        // this one tried, not from where this run started (#9046 review).
+        keepWalkPlace(lastTried);
+        throw error;
+      }
       for (const permit of permits) {
         if (signal?.aborted) break;
         result.scanned += 1;
@@ -717,8 +767,9 @@ export class RewardedAdsService {
         try {
           result[
             await settleWithin(
-              this.settlePermit(permit, points, now),
+              (attempt) => this.settlePermit(permit, points, now, attempt),
               permitMaxMs,
+              signal,
             )
           ] += 1;
         } catch (error) {
@@ -747,11 +798,7 @@ export class RewardedAdsService {
       // back to the same slow stretch, and the retry from the oldest still
       // comes round. A later run that has started owns the place, so this
       // one leaves it alone (#9046 round 4).
-      if (walkRun === this.settleWalkRuns) {
-        if (!retry && lastTried !== null) this.settleResumeAfter = lastTried;
-        this.settleResumedRuns =
-          resumeFrom === null ? 0 : this.settleResumedRuns + 1;
-      }
+      keepWalkPlace(lastTried);
       result.stopped = 'deadline';
       this.logger.warn(
         `rewarded_ads_settlement_stopped scanned=${result.scanned} settled=${result.settled} final=${result.final} failed=${result.failed} deferred=${result.deferred}`,
@@ -781,17 +828,26 @@ export class RewardedAdsService {
    * replays first. A quest double paid here whose member was merged before
    * its reversal check could be trusted is marked final too
    * (`double_reversal_unverified`): its points stand, logged for review.
+   * Once `attempt` aborts (the permit's bound passed, or the run was told to
+   * stop), it starts no step after the write under way: no reversal check,
+   * no mark. The permit stays unmarked, and a later run replays its key.
    */
   private async settlePermit(
     permit: StoredRewardedAdPermit,
     todaysRate: number,
     now: Date,
+    attempt?: AbortSignal,
   ): Promise<'settled' | 'final'> {
     const userId = String(permit.user_id);
     let reason: PermitSettledReason | null = null;
     try {
       if (permit.placement_id === AD_REWARD_PLACEMENT_DOUBLE_REWARD) {
-        const repaid = await this.repayDouble(permit, userId, SWEEP_REFUSALS);
+        const repaid = await this.repayDouble(
+          permit,
+          userId,
+          SWEEP_REFUSALS,
+          attempt,
+        );
         if (repaid === 'incomplete') reason = 'double_incomplete';
         else if (repaid === 'reversal_unverified') {
           reason = 'double_reversal_unverified';
@@ -810,6 +866,7 @@ export class RewardedAdsService {
       if (!isPointKeyConflict(error)) throw error;
       reason = 'key_conflict';
     }
+    assertAttemptGoesOn(attempt);
     await this.permits.markSettled(permit.permit_id, now, reason ?? undefined);
     if (reason === null) return 'settled';
     this.logger.error(`rewarded_ads_settlement_final reason=${reason}`);
@@ -957,12 +1014,15 @@ export class RewardedAdsService {
    * The write takes the member lock (`mintUnderMemberLock`), so it also
    * answers a member it refuses, with nothing written.
    * `reversal_unverified`: paid, but a merge landed before the reversal check
-   * could be trusted.
+   * could be trusted. A sweep attempt passes its `attempt` signal: aborted by
+   * the time the write answers, it starts no reversal check and throws
+   * `SettleAttemptStoppedError` (the callback passes none).
    */
   private async repayDouble(
     permit: StoredRewardedAdPermit,
     userId: string,
     refusals: MemberLockedCreditRefusals,
+    attempt?: AbortSignal,
   ): Promise<'incomplete' | LockedCredit | 'reversal_unverified'> {
     const points = permit.reward_points;
     const key = permit.point_idempotency_key;
@@ -983,6 +1043,8 @@ export class RewardedAdsService {
       refusals,
     );
     if (credit !== 'paid') return credit;
+    if (source === 'quest_task' && permit.grant_key)
+      assertAttemptGoesOn(attempt);
     if (
       source === 'quest_task' &&
       permit.grant_key &&

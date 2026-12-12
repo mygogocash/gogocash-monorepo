@@ -12,6 +12,7 @@ import {
 } from 'src/test-support/local-postgres';
 import { withSessionTimeZone } from 'src/test-support/session-time-zone';
 import { legacyPurchasePointKey } from 'src/tasks/legacy-reward-identity';
+import { OfferMaxCapIndexMissingError } from 'src/withdraw/conversion-offer-identity.util';
 import { REFERRAL_BONUS_OFFER_NAME } from 'src/withdraw/synthetic-payout-conversion';
 
 import {
@@ -49,6 +50,34 @@ const describeZones =
     : describe.skip;
 
 type Row = Record<string, unknown>;
+
+/**
+ * One fee row field as MongoDB keeps it, in the columns `0034_fee_rates.sql`
+ * gives it: a field left out is not stored, a null is a stored null, a number
+ * is a number, and anything else is text, kept as its characters with the
+ * number left null.
+ */
+function feeRateField(
+  row: Row,
+  key: string,
+): {
+  value: string | null;
+  stored: true | null;
+  kind: 'number' | 'null' | 'text' | null;
+  raw: string | null;
+} {
+  const value = row[key];
+  if (value === undefined) {
+    return { value: null, stored: null, kind: null, raw: null };
+  }
+  if (typeof value === 'number') {
+    return { value: String(value), stored: true, kind: 'number', raw: null };
+  }
+  if (value === null) {
+    return { value: null, stored: true, kind: 'null', raw: null };
+  }
+  return { value: null, stored: true, kind: 'text', raw: String(value) };
+}
 
 const TABLES = [
   'conversions',
@@ -371,7 +400,7 @@ async function seedConversion(
       referral_bonus_dispatch_status, referral_bonus_dispatch_outcome,
       referral_bonus_dispatch_settled_at, referral_bonus_dispatch_attempts,
       referral_bonus_dispatch_last_error, referral_bonus_dispatch_next_attempt_at,
-      referral_bonus_dispatch_percent,
+      referral_bonus_dispatch_percent, terms_fee_percent, terms_max_cap,
       created_at, updated_at, stored_null_keys, stored_absent_keys, extra
     ) VALUES (
       ${id},
@@ -430,6 +459,8 @@ async function seedConversion(
       ${row.referral_bonus_dispatch_last_error === undefined || row.referral_bonus_dispatch_last_error === null ? null : String(row.referral_bonus_dispatch_last_error)},
       ${coerceDate(row.referral_bonus_dispatch_next_attempt_at)?.toISOString() ?? null}::timestamptz,
       ${typeof row.referral_bonus_dispatch_percent === 'number' ? String(row.referral_bonus_dispatch_percent) : null}::numeric,
+      ${typeof row.terms_fee_percent === 'number' ? String(row.terms_fee_percent) : null}::numeric,
+      ${typeof row.terms_max_cap === 'number' ? String(row.terms_max_cap) : null}::numeric,
       ${coerceDate(row.createdAt)?.toISOString() ?? null}::timestamptz,
       ${coerceDate(row.updatedAt)?.toISOString() ?? null}::timestamptz,
       ${nullKeys.length > 0 ? nullKeys : null}::text[],
@@ -587,21 +618,24 @@ describePostgres('PostgresDailyPointsAdapter on PostgreSQL', () => {
       const exec = toPgExecutor(pool);
       for (const row of rows) {
         const id = randomBytes(12).toString('hex');
-        const hasSystem = typeof row.system === 'number';
-        const hasCap = typeof row.max_cap === 'number';
-        const hasRefPct = typeof row.referral_bonus_percent === 'number';
+        const system = feeRateField(row, 'system');
+        const maxCap = feeRateField(row, 'max_cap');
+        const refPct = feeRateField(row, 'referral_bonus_percent');
         await exec.execute(pgSql`
           INSERT INTO ${pgTable('fee_rates', schema)} (
-            id, system, system_stored, max_cap, max_cap_stored,
-            referral_bonus_percent, referral_bonus_percent_stored
+            id,
+            system, system_stored, system_kind, system_raw,
+            max_cap, max_cap_stored, max_cap_kind, max_cap_raw,
+            referral_bonus_percent, referral_bonus_percent_stored,
+            referral_bonus_percent_kind, referral_bonus_percent_raw
           ) VALUES (
             ${id},
-            ${hasSystem ? String(row.system) : null}::numeric,
-            ${hasSystem ? true : null},
-            ${hasCap ? String(row.max_cap) : null}::numeric,
-            ${hasCap ? true : null},
-            ${hasRefPct ? String(row.referral_bonus_percent) : null}::numeric,
-            ${hasRefPct ? true : null}
+            ${system.value}::numeric, ${system.stored}, ${system.kind},
+            ${system.raw},
+            ${maxCap.value}::numeric, ${maxCap.stored}, ${maxCap.kind},
+            ${maxCap.raw},
+            ${refPct.value}::numeric, ${refPct.stored}, ${refPct.kind},
+            ${refPct.raw}
           )
         `);
       }
@@ -705,6 +739,186 @@ describePostgres('PostgresDailyPointsAdapter on PostgreSQL', () => {
   });
 
   describeDailyPointsPortContract('PostgreSQL', harness, { clawback: true });
+
+  describe('the fee row the inviter bonus reads (#9115)', () => {
+    const FRIEND = '6561d0000000000000000951';
+    const INVITER = '6561d0000000000000000952';
+    const BOUGHT = new Date('2026-12-01T05:00:00.000Z');
+
+    /**
+     * Two fee rows, then a write to the first. The update puts the first
+     * row's new version after the second row, so a read with no order now
+     * meets the second row first; the check below proves it does.
+     */
+    async function storeTwoFeeRowsFirstRewritten(): Promise<void> {
+      await harness().storeFeeRates([
+        { system: 30, max_cap: 500, referral_bonus_percent: 15 },
+        { system: 50, max_cap: 500, referral_bonus_percent: 25 },
+      ]);
+      await pool.query(
+        `UPDATE "${schema}".fee_rates SET updated_at = now()
+         WHERE row_id = (SELECT min(row_id) FROM "${schema}".fee_rates)`,
+      );
+      const unordered = await pool.query<{ system: string }>(
+        `SELECT system::text AS system FROM "${schema}".fee_rates LIMIT 1`,
+      );
+      expect(unordered.rows[0]?.system).toBe('50');
+    }
+
+    it("pins the first fee row's referral rate, as MongoDB findOne() does, after a later write moved it", async () => {
+      await reset();
+      await storeTwoFeeRowsFirstRewritten();
+
+      await expect(
+        new PostgresDailyPointsAdapter(pool, schema).referralBonusPercent(
+          undefined,
+        )(),
+      ).resolves.toBe(15);
+    });
+
+    it('reads the first fee row stored, as MongoDB findOne() does, after a later write moved it', async () => {
+      await reset();
+      const h = harness();
+      await storeTwoFeeRowsFirstRewritten();
+      await h.storeMembers([
+        { _id: INVITER, username: 'inviter' },
+        {
+          _id: FRIEND,
+          username: 'friend',
+          referred_by: INVITER,
+          referral_bonus_eligible: true,
+        },
+      ]);
+
+      const result = await new PostgresDailyPointsAdapter(
+        pool,
+        schema,
+      ).referralBonusHook({
+        rewardSettings: undefined,
+        notify: undefined,
+        onAttributed: undefined,
+      })({
+        refereeUserId: FRIEND,
+        refereeSameAs: [FRIEND],
+        sourceRawPayout: 20,
+        sourceMaxCap: () => null,
+        sourceDatetimeConversion: BOUGHT,
+        sourceFirstStoredAt: BOUGHT,
+        sourcePurchaseTerms: null,
+        sourceCurrency: 'THB',
+        sourceConversionId: 8151,
+        sourcePayoutKey: 'legacy:purchase:conversion:involve:th:p-8151',
+        sourceApprovedAt: BOUGHT,
+      } as never);
+
+      expect(result).toMatchObject({ status: 'paid' });
+      // 30% off 20 leaves the friend 14; the second row's 50% would leave 10.
+      expect(await h.storedReferralPayouts()).toEqual([
+        expect.objectContaining({ source_net_cashback: 14, bonus_amount: 2.1 }),
+      ]);
+    });
+  });
+
+  /*
+   * #9116: the hook asks for the shop's cap only when the formula uses it. A
+   * locked purchase pays its locked cashback, so it never needs the cap, even
+   * with no saved fee share. The lock writer refuses a purchase with no saved
+   * terms, so only a row written another way gets here, and MongoDB's hook
+   * still asks for the cap on it: the shared contract cannot pin this.
+   */
+  describe('the shop cap the inviter bonus asks for (#9116)', () => {
+    const FRIEND = '6561d0000000000000000961';
+    const INVITER = '6561d0000000000000000962';
+    const BOUGHT = new Date('2026-12-01T05:00:00.000Z');
+    const previousLock = process.env.CASHBACK_LOCK_ENABLED;
+
+    afterEach(() => {
+      if (previousLock === undefined) delete process.env.CASHBACK_LOCK_ENABLED;
+      else process.env.CASHBACK_LOCK_ENABLED = previousLock;
+    });
+
+    /** The offers read failed, so asking for a partner shop's cap throws. */
+    const failedOffersRead = () =>
+      jest.fn((): number | null => {
+        throw new OfferMaxCapIndexMissingError();
+      });
+
+    /**
+     * The friend's partner purchase, locked at `locked` with a saved Max cap
+     * of 100 and no saved fee share, under a 15% referral rate.
+     */
+    async function lockedPurchase(locked: number, askCap: () => number | null) {
+      await reset();
+      const h = harness();
+      await h.storeFeeRates([
+        { system: 30, max_cap: 500, referral_bonus_percent: 15 },
+      ]);
+      await h.storeMembers([
+        { _id: INVITER, username: 'inviter' },
+        {
+          _id: FRIEND,
+          username: 'friend',
+          referred_by: INVITER,
+          referral_bonus_eligible: true,
+        },
+      ]);
+      const pay = () =>
+        new PostgresDailyPointsAdapter(pool, schema).referralBonusHook({
+          rewardSettings: undefined,
+          notify: undefined,
+          onAttributed: undefined,
+        })({
+          refereeUserId: FRIEND,
+          refereeSameAs: [FRIEND],
+          sourceRawPayout: 20,
+          sourceMaxCap: askCap,
+          sourceDatetimeConversion: BOUGHT,
+          sourceFirstStoredAt: BOUGHT,
+          sourcePurchaseTerms: { terms_max_cap: 100, locked_cashback: locked },
+          sourceCurrency: 'THB',
+          sourceConversionId: 8161,
+          sourcePayoutKey: 'legacy:purchase:conversion:involve:th:p-8161',
+          sourceApprovedAt: BOUGHT,
+        } as never);
+      return { h, pay };
+    }
+
+    it('pays the inviter 15% of the locked cashback without asking for the cap', async () => {
+      process.env.CASHBACK_LOCK_ENABLED = '1';
+      const askCap = failedOffersRead();
+      const { h, pay } = await lockedPurchase(5, askCap);
+
+      await expect(pay()).resolves.toMatchObject({ status: 'paid' });
+      expect(askCap).not.toHaveBeenCalled();
+      expect(await h.storedReferralPayouts()).toEqual([
+        expect.objectContaining({
+          source_net_cashback: 5,
+          percent: 15,
+          bonus_amount: 0.75,
+        }),
+      ]);
+    });
+
+    it('settles a purchase locked at 0 as zero_bonus without asking for the cap', async () => {
+      process.env.CASHBACK_LOCK_ENABLED = '1';
+      const askCap = failedOffersRead();
+      const { h, pay } = await lockedPurchase(0, askCap);
+
+      await expect(pay()).resolves.toEqual({ status: 'zero_bonus' });
+      expect(askCap).not.toHaveBeenCalled();
+      expect(await h.storedReferralPayouts()).toEqual([]);
+    });
+
+    it('with the lock switched off, asks for the cap, so the failed offers read leaves the bonus to the sweep', async () => {
+      delete process.env.CASHBACK_LOCK_ENABLED;
+      const askCap = failedOffersRead();
+      const { h, pay } = await lockedPurchase(5, askCap);
+
+      await expect(pay()).rejects.toThrow(OfferMaxCapIndexMissingError);
+      expect(askCap).toHaveBeenCalledTimes(1);
+      expect(await h.storedReferralPayouts()).toEqual([]);
+    });
+  });
 
   describe('PostgreSQL concurrency & timezone invariants', () => {
     it('allows only one freeze/completion under concurrent awardPurchasePoints calls', async () => {
