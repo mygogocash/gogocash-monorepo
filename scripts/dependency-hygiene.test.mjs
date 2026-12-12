@@ -1233,6 +1233,23 @@ test("lockfile > unzipper > every copy is >= 0.12.5 and exceljs override pins 0.
   assert.equal(manifest.overrides?.["exceljs@4.4.0"]?.unzipper, "0.12.5");
 });
 
+// Dependabot #267 (GHSA-c5cf-gf4q-92vj): the MongoDB Node.js driver from 6.7.0
+// up to 7.9.0 lets an OIDC ENVIRONMENT setting bypass ALLOWED_HOSTS and leak
+// human-callback bearer tokens. mongoose 9.12.3 declares mongodb ~7.8, so it
+// kept its own nested 7.8.0 while the api already used 7.9.1. The
+// mongoose@9.12.3 override moves mongoose onto that same 7.9.1 copy.
+test("lockfile > mongodb > every copy is >= 7.9.0 and the mongoose override pins 7.9.1 (Dependabot #267, GHSA-c5cf-gf4q-92vj)", () => {
+  const stale = lockEntriesFor("mongodb").filter(
+    ({ version }) => compareVersions(version, "7.9.0") < 0,
+  );
+  assert.deepEqual(
+    stale,
+    [],
+    "mongodb below 7.9.0 (GHSA-c5cf-gf4q-92vj, OIDC ENVIRONMENT confusion). Keep the mongoose@9.12.3 override and regenerate package-lock.json (see Dependabot #267)",
+  );
+  assert.equal(manifest.overrides?.["mongoose@9.12.3"]?.mongodb, "7.9.1");
+});
+
 // Dependabot #264/#265/#266 (GHSA-4x64-245j-54h4, GHSA-2xp8-p559-r942,
 // GHSA-9j36-46c5-8qff): css-what below 8.1.0. css-select 5 and svgo 3 still
 // declare ^6.1.0, so only the css-what@<8.1.0 override keeps 8.1.0 in the tree.

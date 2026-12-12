@@ -1278,13 +1278,13 @@ test('ci.yml secret scan invokes gitleaks without npm', () => {
   );
 });
 
-test('the only GitHub Actions workflow is the Depot macOS iOS lane', () => {
+test('the only GitHub Actions workflows are the Depot macOS iOS lane and the main-only CodeQL scan', () => {
   assert.ok(exists(`${GH_WORKFLOWS_DIR}/README.md`), 'GH workflows README must explain the cutover');
   const yml = readdirSync(resolve(repoRoot, GH_WORKFLOWS_DIR)).filter((f) => /\.ya?ml$/.test(f));
   assert.deepEqual(
     yml,
-    ['native-ios-macos.yml'],
-    `only the Depot macOS iOS lane may live here (found: ${yml.join(', ') || 'none'}); everything else uses .depot/workflows`,
+    ['codeql.yml', 'native-ios-macos.yml'],
+    `only the Depot macOS iOS lane and the main-only CodeQL scan may live here (found: ${yml.join(', ') || 'none'}); everything else uses .depot/workflows`,
   );
   const body = stripComments(read(GH_MACOS_IOS));
   assert.match(body, /runs-on:\s*depot-macos-26\b/, 'iOS lane must run on Depot macOS, not a GitHub-hosted mac');
@@ -1293,6 +1293,27 @@ test('the only GitHub Actions workflow is the Depot macOS iOS lane', () => {
   assert.doesNotMatch(body, /^\s*(pull_request|schedule):/m, 'this lane must never gate PRs or run on a timer');
   assert.match(body, /eas build --local/, 'compute must be ours; EAS supplies credentials only');
   assert.doesNotMatch(body, /EXPO_PUBLIC_/, 'never expose a token through the client-inlined prefix');
+});
+
+test('the CodeQL workflow scans main and a weekly schedule only, never pull requests', () => {
+  const body = stripComments(read(`${GH_WORKFLOWS_DIR}/codeql.yml`));
+  assert.doesNotMatch(body, /^\s*pull_request(_target)?:/m, 'CodeQL must not run on pull requests: it would add a 12 to 20 minute check to every PR');
+  assert.match(body, /^\s*push:\s*\n\s*branches:\s*\[main\]/m, 'CodeQL scans pushes to main only');
+  assert.match(body, /^\s*schedule:/m, 'CodeQL keeps a weekly scan');
+  assert.match(body, /runs-on:\s*ubuntu-latest\b/, 'CodeQL runs on the free GitHub-hosted runner for this public repo');
+  assert.match(body, /^permissions:\s*\{\}/m, 'workflow-level permissions start empty');
+  assert.match(body, /security-events:\s*write/, 'the analyze job uploads results');
+  assert.doesNotMatch(body, /\bsecrets\./, 'CodeQL needs no repository secret');
+  assert.match(body, /persist-credentials:\s*false/, 'checkout must not keep the token');
+  for (const [, ref] of body.matchAll(/uses:\s*([^\s#]+)/g)) {
+    assert.match(ref, /@[0-9a-f]{40}$/, `${ref} must be pinned to a full commit SHA`);
+  }
+  assert.doesNotMatch(body, /java-kotlin|swift/, 'Kotlin and Swift need an Expo prebuild; they are not scanned here');
+  assert.ok(exists('.github/codeql/codeql-config.yml'), 'the config the workflow names must exist');
+  assert.ok(
+    exists('.github/codeql/gogocash-mongo-sanitizers/qlpack.yml'),
+    'the Mongo sanitizer pack that codeql-workspace.yml and the workflow name must exist',
+  );
 });
 
 test('ci.yml gates pull requests into main', () => {
