@@ -611,6 +611,88 @@ describe('a client-side deadline on a pooled run (#9046 review)', () => {
     }
   });
 
+  it("sets no deadline for a timeout PostgreSQL rounds to zero: the run's 0.1 or '0.1ms', or the pool's 0.1, which pg sends as 0", async () => {
+    const run = (tx: PgQueryExecutor) =>
+      tx.query(pgSql`SELECT slow`).then(() => 'done');
+    const cases: ReadonlyArray<{
+      poolTimeout: number | undefined;
+      start: (wrapped: ReturnType<typeof wrapPgPool>) => Promise<string>;
+    }> = [
+      {
+        poolTimeout: undefined,
+        start: (wrapped) =>
+          wrapped.runInPoolTransaction(run, { statementTimeoutMs: 0.1 }),
+      },
+      {
+        poolTimeout: undefined,
+        start: (wrapped) => wrapped.runWithStatementTimeout('0.1ms', run),
+      },
+      {
+        poolTimeout: 0.1,
+        start: (wrapped) => wrapped.runInPoolTransaction(run),
+      },
+    ];
+    for (const { poolTimeout, start } of cases) {
+      const { pool, releasedWith } = makeDeadlinePool(poolTimeout, (sql) =>
+        sql === 'SELECT slow' ? after(40) : undefined,
+      );
+      const wrapped = wrapPgPool(pool, { clientDeadlineGraceMs: 10 });
+      await expect(start(wrapped)).resolves.toBe('done');
+      expect(releasedWith).toEqual([undefined]);
+    }
+  });
+
+  it("keeps a deadline for a timeout PostgreSQL rounds to a whole millisecond: the run's 1 or '1.5ms', or the pool's 1.9, which pg sends as 1", async () => {
+    const run = (tx: PgQueryExecutor) =>
+      tx.query(pgSql`SELECT slow`).then(() => 'done');
+    const cases: ReadonlyArray<{
+      poolTimeout: number | undefined;
+      start: (wrapped: ReturnType<typeof wrapPgPool>) => Promise<string>;
+    }> = [
+      {
+        poolTimeout: undefined,
+        start: (wrapped) =>
+          wrapped.runInPoolTransaction(run, { statementTimeoutMs: 1 }),
+      },
+      {
+        poolTimeout: undefined,
+        start: (wrapped) => wrapped.runWithStatementTimeout('1.5ms', run),
+      },
+      {
+        poolTimeout: 1.9,
+        start: (wrapped) => wrapped.runInPoolTransaction(run),
+      },
+    ];
+    for (const { poolTimeout, start } of cases) {
+      const { pool, releasedWith } = makeDeadlinePool(poolTimeout, (sql) =>
+        sql === 'SELECT slow' ? never() : undefined,
+      );
+      const wrapped = wrapPgPool(pool, { clientDeadlineGraceMs: 10 });
+      await expect(start(wrapped)).rejects.toBeInstanceOf(
+        PgClientDeadlineError,
+      );
+      expect(releasedWith).toHaveLength(1);
+      expect(releasedWith[0]).toBeInstanceOf(PgClientDeadlineError);
+    }
+  });
+
+  it("keeps a deadline a timer can hold at PostgreSQL's largest statement timeout: a statement that answers is not cut at once", async () => {
+    const { pool, releasedWith } = makeDeadlinePool(undefined, (sql) =>
+      sql === 'SELECT slow' ? after(40) : undefined,
+    );
+    // 2147483647 ms plus the default grace is more than a Node.js timer
+    // holds, and a timer set past that fires after 1 ms.
+    const wrapped = wrapPgPool(pool);
+
+    await expect(
+      wrapped.runWithStatementTimeout('2147483647', async (tx) => {
+        await tx.query(pgSql`SELECT slow`);
+        return 'done';
+      }),
+    ).resolves.toBe('done');
+    expect(releasedWith).toEqual([undefined]);
+  });
+
   it('gives up on a DirectPgTransactionAdapter statement the same way, and does not retry it', async () => {
     const { pool, sent, releasedWith, connects } = makeDeadlinePool(
       10,
@@ -693,5 +775,35 @@ describe('a client-side deadline on a pooled run (#9046 review)', () => {
     expect(statementTimeoutMsOf('soon')).toBeUndefined();
     expect(statementTimeoutMsOf('-5s')).toBeUndefined();
     expect(statementTimeoutMsOf(undefined)).toBeUndefined();
+  });
+
+  it('rounds a fraction as PostgreSQL 19 does: to the next smaller unit, then to a whole millisecond, a tie to the even one', () => {
+    // Each value and its milliseconds were read back from PostgreSQL 19.0
+    // (`set_config('statement_timeout', ...)`, then `pg_settings.setting`).
+    for (const [value, ms] of [
+      ['0.1', 0],
+      ['0.5', 0],
+      ['1.5', 2],
+      ['2.5', 2],
+      ['0.1ms', 0],
+      ['1.5ms', 2],
+      ['100us', 0],
+      ['500us', 0],
+      ['1500us', 2],
+      ['2500us', 2],
+      ['1.0005s', 1_000],
+      ['0.009min', 1_000],
+      ['0.01min', 1_000],
+      ['0.4h', 1_440_000],
+      ['0.01d', 0],
+      ['2147483647.4', 2_147_483_647],
+    ] as const) {
+      expect([value, statementTimeoutMsOf(value)]).toEqual([value, ms]);
+    }
+    // A number is sent as its text.
+    expect(statementTimeoutMsOf(0.1)).toBe(0);
+    expect(statementTimeoutMsOf(2.5)).toBe(2);
+    // PostgreSQL refuses a value past its integer range.
+    expect(statementTimeoutMsOf('2147483648')).toBeUndefined();
   });
 });

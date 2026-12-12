@@ -294,50 +294,85 @@ export class PgClientDeadlineError extends Error {
   }
 }
 
-const TIMEOUT_UNIT_MS: Readonly<Record<string, number>> = {
-  us: 0.001,
-  ms: 1,
-  s: 1_000,
-  min: 60_000,
-  h: 3_600_000,
-  d: 86_400_000,
+/**
+ * Each unit of a `statement_timeout`: its milliseconds, and those of the
+ * next smaller unit, to which PostgreSQL first rounds a value given in it
+ * (`convert_to_base_unit`: `0.009min` is 540 ms, rounded to 1 s).
+ */
+const TIMEOUT_UNIT_MS: Readonly<
+  Record<string, readonly [ms: number, nextMs?: number]>
+> = {
+  us: [0.001],
+  ms: [1, 0.001],
+  s: [1_000, 1],
+  min: [60_000, 1_000],
+  h: [3_600_000, 60_000],
+  d: [86_400_000, 3_600_000],
 };
 
+/** The longest `statement_timeout` PostgreSQL takes (an int, in ms). */
+const MAX_STATEMENT_TIMEOUT_MS = 2_147_483_647;
+
+/** The longest delay a Node.js timer holds: a longer one fires after 1 ms. */
+const MAX_TIMER_DELAY_MS = 2_147_483_647;
+
+/** C's `rint` as PostgreSQL uses it: to the nearest integer, a tie to the even one. */
+function rint(value: number): number {
+  const floor = Math.floor(value);
+  const fraction = value - floor;
+  if (fraction !== 0.5) return fraction < 0.5 ? floor : floor + 1;
+  return floor % 2 === 0 ? floor : floor + 1;
+}
+
 /**
- * The milliseconds a `statement_timeout` setting names, as PostgreSQL reads
- * it: a bare number is milliseconds, and unit names are case-sensitive
- * (PostgreSQL refuses `3S`). Undefined for a value it does not read this
- * way, and then the run gets no client-side deadline. Zero means no timeout.
+ * The milliseconds a `statement_timeout` setting names, as PostgreSQL 19
+ * reads it: a bare number is milliseconds, unit names are case-sensitive
+ * (PostgreSQL refuses `3S`), and a fraction rounds to the next smaller unit,
+ * then to a whole millisecond, a tie to the even one, so `0.1` and `500us`
+ * turn the timeout off and `1.5ms` sets 2 ms. A number counts as its text,
+ * which is what the run sends. Undefined for a value it does not read this
+ * way or refuses as too large, and then the run gets no client-side
+ * deadline. Zero means no timeout.
  */
 export function statementTimeoutMsOf(
   value: string | number | undefined,
 ): number | undefined {
-  if (typeof value === 'number') {
-    return Number.isFinite(value) && value >= 0 ? value : undefined;
-  }
+  if (typeof value === 'number') return statementTimeoutMsOf(String(value));
   if (typeof value !== 'string') return undefined;
   const match = /^\s*(\d+(?:\.\d+)?)\s*(us|ms|s|min|h|d)?\s*$/.exec(value);
   if (!match) return undefined;
-  return Number(match[1]) * (TIMEOUT_UNIT_MS[match[2] ?? 'ms'] ?? 1);
+  let ms = Number(match[1]);
+  const unit = match[2] === undefined ? undefined : TIMEOUT_UNIT_MS[match[2]];
+  if (unit !== undefined) {
+    const [unitMs, nextMs] = unit;
+    ms *= unitMs;
+    if (nextMs !== undefined) ms = rint(ms / nextMs) * nextMs;
+  }
+  ms = rint(ms);
+  return ms <= MAX_STATEMENT_TIMEOUT_MS ? ms : undefined;
 }
 
-/** The pool's own `statement_timeout` in milliseconds, when it sets one. */
+/**
+ * The pool's own `statement_timeout` in milliseconds, when it sets one, as
+ * pg sends it: nothing for a falsy setting, and otherwise
+ * `String(parseInt(setting, 10))`, so a pool's `0.5` turns the timeout off
+ * and its `1.9` sets 1 ms.
+ */
 function poolStatementTimeoutMs(pool: object): number | undefined {
   const configured = (pool as { options?: { statement_timeout?: unknown } })
     .options?.statement_timeout;
-  return typeof configured === 'number' &&
-    Number.isFinite(configured) &&
-    configured > 0
-    ? configured
-    : undefined;
+  if (!configured) return undefined;
+  const ms = statementTimeoutMsOf(String(parseInt(String(configured), 10)));
+  return ms !== undefined && ms > 0 ? ms : undefined;
 }
 
 /**
  * How long one statement of a pooled run may go unanswered: the longest
  * statement timeout the run allows (its own, or the pool's when that is
- * longer) plus the grace. Undefined, so no client-side deadline, when the
- * run turns the timeout off (`0`), names one that does not parse, or neither
- * sets one.
+ * longer) plus the grace, at most the longest delay a timer holds.
+ * Undefined, so no client-side deadline, when the run turns the timeout off
+ * (a value PostgreSQL reads as `0`), names one that does not parse, or
+ * neither sets one.
  */
 function clientDeadlineMs(
   pool: object,
@@ -351,7 +386,9 @@ function clientDeadlineMs(
     if (runMs === undefined || runMs === 0) return undefined;
     longest = Math.max(runMs, poolMs ?? 0);
   }
-  return longest === undefined ? undefined : longest + graceMs;
+  return longest === undefined
+    ? undefined
+    : Math.min(longest + graceMs, MAX_TIMER_DELAY_MS);
 }
 
 /**

@@ -35,7 +35,23 @@ import { sqlStateOf } from './transaction-retry';
  * is trusted by wrapping `tls.connect` for this file. Errors are matched by
  * name, so this file also runs against code without the deadline.
  */
-const skipReason = postgresTestSkipReason();
+/**
+ * Why this file cannot run: it stalls a throwaway server of its own, so it
+ * needs the local binaries even while `POSTGRES_TEST_URL` names a server,
+ * and a run on that server alone skips it.
+ */
+function localServerSkipReason(): string | null {
+  const reason = postgresTestSkipReason();
+  if (reason !== null) return reason;
+  try {
+    postgresTestBin();
+    return null;
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error);
+  }
+}
+
+const skipReason = localServerSkipReason();
 if (process.env.GOGOCASH_TEST_PG === '1' && skipReason !== null) {
   throw new Error(skipReason);
 }
