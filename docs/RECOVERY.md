@@ -13,13 +13,14 @@ live here** — every credential is referenced by env-var name or dashboard loca
 | Database     | Railway **MongoDB** service (`rs0`, internal — live prod until Stage 4 cutover) |
 | DNS          | Cloudflare (proxied)                                                |
 
-> **Status as of 2026-07-27:** Canonical `api` / `app` / `admin.gogocash.co` are
-> ACTIVE Railway custom domains (responses include `x-railway-*`). Railway
-> production API owns schedulers (`CRON_ENABLED=true`,
-> `QUEST_TASK_V2_ENABLED=true`, `WITHDRAWALS_ENABLED=true`). Live API
-> `MONGO_URI` is Railway internal `rs0` until Stage 4 cutover to Neon
-> PostgreSQL 19. Legacy Cloud Run and MongoDB Atlas rollback steps are retired
-> (`#3037`).
+> **Status as of 12 Dec 2026.** Production moved to Cloudflare Workers (customer
+> web and admin), Cloudflare Containers (the API, and the `gogocash-worker`
+> container that now owns the schedulers) and Neon PostgreSQL 19. The cut-over
+> finished on 10 Dec 2026, when the four retired Railway services were deleted.
+> The Railway table above and the Railway steps below are historical: Railway
+> MongoDB is now a read-only archive copy, not the live database. The rewrite of
+> this page for the Cloudflare and Neon stack is tracked in #6430. Legacy Cloud
+> Run and MongoDB Atlas rollback steps are retired (`#3037`).
 
 ## Live MongoDB Database (until Stage 4 cutover)
 
@@ -41,10 +42,8 @@ live here** — every credential is referenced by env-var name or dashboard loca
 
 ### 1. Neon Point-in-Time Recovery (PITR) — Primary
 
-- **History window (Decision D1):** Neon's instant PITR restore window depends
-  on the production Neon plan selected under founder decision **D1** (pending
-  founder selection before Stage 4 cutover). Once D1 is locked, record the
-  exact branch/PITR retention window here.
+- **History window (Decision D1):** 7 days. On 12 Dec 2026 the founder chose a
+  7-day restore history for the Neon project under decision **D1**.
 - **Procedure:** Create a Neon recovery branch from the last known good LSN or
   UTC timestamp before the incident, verify schema + money-table parity with
   `scripts/migration/verify-mongo-pg-parity.mjs`, and swap `POSTGRES_URL` via
