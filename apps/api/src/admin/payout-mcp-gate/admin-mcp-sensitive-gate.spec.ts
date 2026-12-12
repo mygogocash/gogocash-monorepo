@@ -215,6 +215,12 @@ describe('Admin MCP sensitive-action gate', () => {
         { ...previewEnv, ADMIN_MCP_ACTION_MAX_WALLET_ADJUST: undefined },
       ),
     ).toBe(ADMIN_MCP_ACTION_OVER_LIMIT_CODE);
+    expect(
+      run(
+        { type: 'credit', amount: 25 },
+        { ...previewEnv, ADMIN_MCP_ACTION_MAX_WALLET_ADJUST: '-50' },
+      ),
+    ).toBe(ADMIN_MCP_ACTION_OVER_LIMIT_CODE);
   });
 
   it('reads the amount each capped route moves', () => {

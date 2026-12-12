@@ -223,8 +223,19 @@ export function parseActionCaps(
   for (const [key, value] of Object.entries(env)) {
     const match = /^GOGOCASH_ADMIN_MCP_MAX_([A-Z0-9_]+)$/.exec(key);
     if (!match || typeof value !== "string") continue;
-    const cap = Number(value);
-    if (Number.isFinite(cap) && cap > 0) caps[match[1].toLowerCase()] = cap;
+    const text = value.trim();
+    const cap = Number(text);
+    // A cap is kept only when it is positive and the number holds it exactly;
+    // anything else (a sign, more digits than a double keeps) stays closed.
+    const exact = amountMicro(text);
+    if (
+      !text.startsWith("-") &&
+      exact !== null &&
+      exact > 0n &&
+      amountMicro(cap) === exact
+    ) {
+      caps[match[1].toLowerCase()] = cap;
+    }
   }
   return caps;
 }
@@ -346,10 +357,6 @@ function sensitiveRoute(id: string): AdminRoute {
   return route;
 }
 
-function money(value: unknown): number | null {
-  return typeof value === "number" && Number.isFinite(value) ? value : null;
-}
-
 /** What the person approving sees, besides the exact body. */
 async function summarize(
   client: AdminMcpClient,
@@ -370,7 +377,7 @@ async function summarize(
     const detail = redactWithdrawalDetail(
       await client.request(`/admin/withdrawals/${encodeURIComponent(id)}`),
     ) as Record<string, unknown> | null;
-    const amount = money(detail?.amount_total);
+    const amount = amountMicro(detail?.amount_total);
     if (!detail || amount === null) {
       throw new CatalogInputError(
         "Could not read that withdrawal's amount, so it cannot be prepared.",
@@ -382,7 +389,7 @@ async function summarize(
         `${action} has no amount limit set (GOGOCASH_ADMIN_MCP_MAX_${action.toUpperCase()}), so it stays closed.`,
       );
     }
-    if (amount > cap) {
+    if (amount > (amountMicro(cap) ?? 0n)) {
       throw new CatalogInputError(
         `This withdrawal is over the admin MCP limit for ${action}. Approve it in the admin panel.`,
       );

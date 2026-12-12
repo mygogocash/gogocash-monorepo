@@ -347,7 +347,9 @@ export function assertAdminMcpSensitiveAllowed(input: {
     ? adminMcpBodyAmount(route, body)
     : ({ kind: 'none' } as const);
   if (amount.kind !== 'none') {
-    const cap = adminMcpAmountMicro(env[adminMcpActionMaxFlag(action)] ?? '');
+    const capText = (env[adminMcpActionMaxFlag(action)] ?? '').trim();
+    // A negative cap is a misconfiguration, never its magnitude.
+    const cap = capText.startsWith('-') ? null : adminMcpAmountMicro(capText);
     if (cap === null || cap <= 0n) {
       refuse({
         code: ADMIN_MCP_ACTION_OVER_LIMIT_CODE,

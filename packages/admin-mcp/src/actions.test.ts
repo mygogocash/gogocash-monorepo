@@ -104,9 +104,13 @@ describe("action switches", () => {
       parseActionCaps({
         GOGOCASH_ADMIN_MCP_MAX_WITHDRAW_APPROVE: "2000",
         GOGOCASH_ADMIN_MCP_MAX_WALLET_ADJUST: "-1",
+        GOGOCASH_ADMIN_MCP_MAX_POINTS_GRANT: "10000000000.000001",
+        GOGOCASH_ADMIN_MCP_MAX_CONVERSION_ADD: "-0.30",
+        GOGOCASH_ADMIN_MCP_MAX_REWARDS_GIVE: " 0.30 ",
         OTHER: "5",
       }),
-      { withdraw_approve: 2000 },
+      { withdraw_approve: 2000, rewards_give: 0.3 },
+      "a negative cap, or one a number can't hold exactly, keeps the action closed",
     );
   });
 
