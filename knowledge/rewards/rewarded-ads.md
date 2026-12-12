@@ -67,8 +67,13 @@ consumed permit that paid nothing, and Google's retry was answered
 - After the points are written the permit gets `points_settled_at`. The mark
   never moves `updated_at`, which stays the member's last grant time.
 - `RewardedAdsSettlementCron` runs every 10 minutes, at second 25, only where
-  crons run (`CRON_ENABLED`; the API container pins it off, so the worker lane
-  runs it). It writes the points of each consumed, unmarked permit that has a
+  crons run: `CRON_ENABLED` not `false` (the API container pins it off, so
+  `gogocash-worker` runs it), and with `SCHEDULER_LOCK_ENABLED=1` only on the
+  instance that holds the scheduler lock when the run starts
+  (`isLegacyCronEnabled`). It reads the switches below on the worker, so
+  turning rewarded ads off on `gogocash-api` alone leaves the worker paying
+  consumed permits: turn them off on both (`knowledge/delivery/kill-switches.md`).
+  It writes the points of each consumed, unmarked permit that has a
   ledger key and is more than 10 minutes old, oldest first, at most 10 pages
   of 100 per run, then marks it. Permits consumed at the same moment are read
   in `permit_id` order, so a page boundary never skips one. On Postgres the
@@ -86,12 +91,27 @@ consumed permit that paid nothing, and Google's retry was answered
 - It reads nothing unless `REWARDED_ADS_ENABLED=1` with a valid
   `REWARDED_ADS_POINTS` and `REWARDED_ADS_DAILY_CAP`. A double waits while
   `REWARDED_ADS_DOUBLE_ENABLED` is off.
-- A permit whose key is already bound to another amount
-  (`POINT_IDEMPOTENCY_KEY_CONFLICT`), or a double that no longer validates, is
-  marked and logged once as `rewarded_ads_settlement_final reason=<reason>`:
-  a person has to look at it. A failed write logs
+- Its write pays late, and a member merge can close the member in between
+  (#9046). So a key already paid replays first (no second row, wherever a
+  merge moved it), and a new row takes the member lock in its own
+  transaction (`withdraw_lock_seq` with `NOT_MERGED`, as the admin points
+  grant does). A merged member, or one that no longer exists, gets nothing.
+  The callback's own write does not take the member lock yet (a follow-up).
+- A permit that can never be paid is marked and logged once as
+  `rewarded_ads_settlement_final reason=<reason>`: a person has to look at it.
+  `key_conflict`: its key is already bound to another amount
+  (`POINT_IDEMPOTENCY_KEY_CONFLICT`), which a merge that moved the paid row to
+  the kept account also gives. `double_incomplete`: a double with no amount,
+  key or source. `member_merged` and `member_missing`: as above; the points
+  were never given, as with a scheduled reward of a merged account, so an
+  admin can grant them to the kept account. A failed write logs
   `rewarded_ads_settlement_failed` with the error class and code only, and is
   tried again on the next run.
+- A run that the database never answers is given up after 5 minutes
+  (`SETTLEMENT_RUN_BOUND_MS`): it logs
+  `rewarded_ads_settlement_run_timed_out bound_ms=300000`, and the next tick
+  starts a new run. The write it left waiting is not cancelled; if it lands,
+  it lands under its key, so the next run adds no row.
 
 No settlement log carries a member, permit or transaction id. A run that found
 work logs `rewarded_ads_settlement scanned= settled= final= failed= deferred=`.
@@ -107,6 +127,25 @@ FROM rewarded_ad_permits
 WHERE status = 'consumed'
   AND points_settled_at IS NULL
   AND point_idempotency_key <> '';
+```
+
+The store does not keep a final's reason, so a final reads as settled. Count
+the marked permits with no points row under their key (read-only, Postgres):
+the `member_merged`, `member_missing` and `double_incomplete` finals.
+`key_conflict` finals have a row under their key, at another amount or on
+another account, and are not counted:
+
+```sql
+SELECT count(*) AS settled_without_points
+FROM rewarded_ad_permits AS permit
+WHERE permit.status = 'consumed'
+  AND permit.points_settled_at IS NOT NULL
+  AND permit.point_idempotency_key <> ''
+  AND NOT EXISTS (
+    SELECT 1
+    FROM points
+    WHERE points.idempotency_key = permit.point_idempotency_key
+  );
 ```
 
 The first run after the deploy also replays every permit consumed before the

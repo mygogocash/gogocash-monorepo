@@ -26,12 +26,17 @@ import {
   loadLinkedBrandNames,
 } from 'src/offer/customer-offer-names';
 import { Offer } from 'src/offer/schemas/offer.schema';
-import { NOT_MERGED, refuseIfMerged } from 'src/user/merged-account-lock';
+import {
+  NOT_MERGED,
+  hasMergePointer,
+  refuseIfMerged,
+} from 'src/user/merged-account-lock';
 import { User } from 'src/user/schemas/user.schema';
 import { buildApprovedUserConversionsFilter } from 'src/withdraw/conversion-user-id.util';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 
 import { isPointLedgerDuplicateKeyError } from './admin-point-grant';
+import { pointLedgerKeyFilter } from './point-ledger-idempotency';
 import {
   acceptExistingAdminPointGrant,
   assertLockedAdminPointRecipientOpen,
@@ -40,6 +45,7 @@ import {
   DeeplinkSummaryRow,
   InsertPointNoKeyInput,
   LegacyQuestExtraOffer,
+  MemberLockedPointCreditResult,
   LegacyQuestRankParts,
   MirrorActiveQuestExtraPointsInput,
   PointStorePort,
@@ -137,6 +143,85 @@ export class MongoPointStoreAdapter extends PointStorePort {
       }
       throw error;
     }
+  }
+
+  async creditPointsUnderMemberLock(
+    input: UpsertIdempotentPointInput,
+  ): Promise<MemberLockedPointCreditResult> {
+    const memberId = new Types.ObjectId(input.userId);
+    const pointEntry = {
+      user_id: memberId,
+      point: input.point,
+      conversion_id: input.conversion_id,
+      type: input.type,
+      action: input.action,
+      idempotency_key: input.idempotency_key,
+    };
+    const keyFilter = pointLedgerKeyFilter(input.idempotency_key);
+    const session = await this.pointModel.db.startSession();
+    let result: MemberLockedPointCreditResult | undefined;
+    try {
+      await session.withTransaction(async () => {
+        result = undefined;
+        const spent = await this.pointModel
+          .findOne(keyFilter)
+          .session(session)
+          .lean()
+          .exec();
+        if (spent) {
+          result = {
+            outcome: 'replayed',
+            value: spent as unknown as Record<string, unknown>,
+          };
+          return;
+        }
+        const member = await this.userModel
+          .findOneAndUpdate(
+            { _id: memberId, ...NOT_MERGED },
+            { $inc: { withdraw_lock_seq: 1 } },
+            { returnDocument: 'after', session, projection: { _id: 1 } },
+          )
+          .lean()
+          .exec();
+        if (!member) {
+          // Read lean in the lock's own transaction: a malformed pointer
+          // still reads as merged (fails closed).
+          const row = await this.userModel
+            .findOne({ _id: memberId })
+            .select({ merged_into_user_id: 1 })
+            .session(session)
+            .lean()
+            .exec();
+          result = {
+            outcome: row && hasMergePointer(row) ? 'merged' : 'missing',
+          };
+          return;
+        }
+        const [created] = await this.pointModel.create([pointEntry], {
+          session,
+        });
+        result = {
+          outcome: 'inserted',
+          value: (
+            created as unknown as { toObject(): Record<string, unknown> }
+          ).toObject(),
+        };
+      });
+    } catch (error) {
+      if (!isPointLedgerDuplicateKeyError(error)) throw error;
+      const winner = await this.pointModel.findOne(keyFilter).lean().exec();
+      if (!winner) throw error;
+      return {
+        outcome: 'replayed',
+        value: winner as unknown as Record<string, unknown>,
+      };
+    } finally {
+      await session.endSession();
+    }
+    if (!result) {
+      throw new Error('point_credit_under_member_lock_without_outcome');
+    }
+    return result;
   }
 
   async insertPointIfNoLegacyDuplicate(

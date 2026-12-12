@@ -34,6 +34,17 @@ export type UpsertIdempotentPointResult = {
   inserted: boolean;
 };
 
+/**
+ * `creditPointsUnderMemberLock`: `inserted` or `replayed` carry the ledger row
+ * under the key; `merged` (the member holds a merge pointer) and `missing` (no
+ * such member) wrote nothing.
+ */
+export type MemberLockedPointCreditResult =
+  | { outcome: 'inserted'; value: Record<string, unknown> }
+  | { outcome: 'replayed'; value: Record<string, unknown> }
+  | { outcome: 'merged' }
+  | { outcome: 'missing' };
+
 export type InsertPointNoKeyInput = {
   userId: string;
   point: number;
@@ -192,6 +203,18 @@ export abstract class PointStorePort {
   abstract upsertIdempotentPoint(
     input: UpsertIdempotentPointInput,
   ): Promise<UpsertIdempotentPointResult>;
+
+  /**
+   * A keyed points credit that never lands on a merged account. In one
+   * transaction: a row already under the key answers first (`replayed`, no
+   * second write, wherever a merge has moved it); else the member row is
+   * locked (`withdraw_lock_seq`, as the admin grant does) with NOT_MERGED and
+   * the row is inserted. A merged or missing member writes nothing, the lock
+   * included. A rival insert of the same key answers `replayed` with its row.
+   */
+  abstract creditPointsUnderMemberLock(
+    input: UpsertIdempotentPointInput,
+  ): Promise<MemberLockedPointCreditResult>;
 
   abstract insertPointIfNoLegacyDuplicate(
     input: InsertPointNoKeyInput,

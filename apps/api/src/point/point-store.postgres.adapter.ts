@@ -47,6 +47,7 @@ import {
   DeeplinkSummaryRow,
   InsertPointNoKeyInput,
   LegacyQuestExtraOffer,
+  MemberLockedPointCreditResult,
   LegacyQuestRankParts,
   MirrorActiveQuestExtraPointsInput,
   PointStorePort,
@@ -495,6 +496,94 @@ export class PostgresPointStoreAdapter extends PointStorePort {
       value: existing ? this.rowToPoint(existing) : null,
       inserted: false,
     };
+  }
+
+  async creditPointsUnderMemberLock(
+    input: UpsertIdempotentPointInput,
+  ): Promise<MemberLockedPointCreditResult> {
+    const userHex = toObjectIdHex(input.userId);
+    const readSpent = (db: PgQueryExecutor) =>
+      db.queryOne<Record<string, unknown>>(pgSql`
+        SELECT ${POINT_SELECT_COLUMNS}
+        FROM ${this.points}
+        WHERE idempotency_key = ${input.idempotency_key}
+        LIMIT 1
+      `);
+    try {
+      return await this.txAdapter.run(
+        async (tx): Promise<MemberLockedPointCreditResult> => {
+          const db = pgDirectExecutorOf(tx);
+          const spent = await readSpent(db);
+          if (spent) {
+            return { outcome: 'replayed', value: this.rowToPoint(spent) };
+          }
+          const locked = await db.queryOne<{ id: string }>(pgSql`
+          UPDATE ${this.users}
+          SET withdraw_lock_seq = COALESCE(withdraw_lock_seq, 0) + 1
+          WHERE id = ${userHex}
+            AND merged_into_user_id IS NULL
+          RETURNING id
+        `);
+          if (!locked) {
+            const member = await db.queryOne<{
+              merged_into_user_id: string | null;
+            }>(pgSql`
+            SELECT merged_into_user_id
+            FROM ${this.users}
+            WHERE id = ${userHex}
+            LIMIT 1
+          `);
+            return {
+              outcome:
+                member && member.merged_into_user_id !== null
+                  ? 'merged'
+                  : 'missing',
+            };
+          }
+          const nowIso = new Date().toISOString();
+          const created = await db.queryOne<Record<string, unknown>>(pgSql`
+          INSERT INTO ${this.points} (
+            id,
+            user_id,
+            user_id_kind,
+            point,
+            conversion_id,
+            "type",
+            action,
+            idempotency_key,
+            created_at,
+            updated_at
+          ) VALUES (
+            ${new Types.ObjectId().toHexString()},
+            ${userHex},
+            'objectid',
+            ${String(input.point)}::float8,
+            ${String(input.conversion_id)}::float8,
+            ${input.type},
+            ${input.action},
+            ${input.idempotency_key},
+            ${nowIso}::timestamptz,
+            ${nowIso}::timestamptz
+          )
+          RETURNING ${POINT_SELECT_COLUMNS}
+        `);
+          if (!created) {
+            throw new Error('point_credit_under_member_lock_not_inserted');
+          }
+          return { outcome: 'inserted', value: this.rowToPoint(created) };
+        },
+      );
+    } catch (error) {
+      if (
+        !(error instanceof DuplicateKeyError) &&
+        !isPgUniqueViolation(error)
+      ) {
+        throw error;
+      }
+      const winner = await readSpent(this.db);
+      if (!winner) throw error;
+      return { outcome: 'replayed', value: this.rowToPoint(winner) };
+    }
   }
 
   async insertPointIfNoLegacyDuplicate(

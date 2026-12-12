@@ -270,6 +270,104 @@ describePostgres('PointStorePort Postgres contract (PG19)', () => {
     });
   }
 
+  it('credits points under the member lock: a spent key replays first, a merged or missing member writes nothing, one key sent twice at once is one row (#9046)', async () => {
+    const pool = pg.newPool(4);
+    try {
+      const { schema, adapter } = await setupSchema(pool);
+      const db = toPgExecutor(pool);
+      const usersTable = pgTable('users', schema);
+      const pointsTable = pgTable('points', schema);
+      const memberId = newHexId();
+      const keptId = newHexId();
+      const mergedId = newHexId();
+      await db.execute(pgSql`
+        INSERT INTO ${usersTable} (id, id_firebase, email, withdraw_lock_seq)
+        VALUES (${memberId}, ${`fb-${memberId}`}, 'member@example.com', 2)
+      `);
+      await db.execute(pgSql`
+        INSERT INTO ${usersTable} (id, id_firebase, email)
+        VALUES (${keptId}, ${`fb-${keptId}`}, 'kept@example.com')
+      `);
+      await db.execute(pgSql`
+        INSERT INTO ${usersTable} (id, id_firebase, email, merged_into_user_id, withdraw_lock_seq)
+        VALUES (${mergedId}, ${`fb-${mergedId}`}, 'merged@example.com', ${keptId}, 5)
+      `);
+      // withdraw_lock_seq is a bigint: pg reads it back as text.
+      const lockSeq = async (id: string) =>
+        (
+          await db.queryOne<{ seq: number | null }>(pgSql`
+            SELECT withdraw_lock_seq::int AS seq FROM ${usersTable} WHERE id = ${id}
+          `)
+        )?.seq;
+      const pointRows = () =>
+        db.query<{ user_id: string; point: number; idempotency_key: string }>(
+          pgSql`
+            SELECT user_id, point, idempotency_key
+            FROM ${pointsTable}
+            ORDER BY idempotency_key
+          `,
+        );
+      const credit = (userId: string, key: string) =>
+        adapter.creditPointsUnderMemberLock({
+          userId,
+          point: 3,
+          conversion_id: 0,
+          type: 'add',
+          action: 'ad_reward',
+          idempotency_key: key,
+        });
+
+      const first = await credit(memberId, 'ssv:pg-1');
+      expect(first).toMatchObject({
+        outcome: 'inserted',
+        value: { point: 3, action: 'ad_reward', idempotency_key: 'ssv:pg-1' },
+      });
+      expect(await lockSeq(memberId)).toBe(3);
+      // A spent key replays with no second row, and never locks.
+      await expect(credit(memberId, 'ssv:pg-1')).resolves.toMatchObject({
+        outcome: 'replayed',
+        value: { idempotency_key: 'ssv:pg-1' },
+      });
+      expect(await lockSeq(memberId)).toBe(3);
+
+      // A merged member and a missing one: nothing written, no lock taken.
+      await expect(credit(mergedId, 'ssv:pg-2')).resolves.toEqual({
+        outcome: 'merged',
+      });
+      await expect(credit(newHexId(), 'ssv:pg-3')).resolves.toEqual({
+        outcome: 'missing',
+      });
+      expect(await lockSeq(mergedId)).toBe(5);
+
+      // A key paid before the member was merged still replays first.
+      await db.execute(pgSql`
+        UPDATE ${usersTable} SET merged_into_user_id = ${keptId} WHERE id = ${memberId}
+      `);
+      await expect(credit(memberId, 'ssv:pg-1')).resolves.toMatchObject({
+        outcome: 'replayed',
+      });
+      expect(await lockSeq(memberId)).toBe(3);
+
+      // One key sent twice at once: one row, one lock, the loser replays.
+      const twice = await Promise.all([
+        credit(keptId, 'ssv:pg-4'),
+        credit(keptId, 'ssv:pg-4'),
+      ]);
+      expect(twice.map((answer) => answer.outcome).sort()).toEqual([
+        'inserted',
+        'replayed',
+      ]);
+      expect(await lockSeq(keptId)).toBe(1);
+
+      expect(await pointRows()).toEqual([
+        { user_id: memberId, point: 3, idempotency_key: 'ssv:pg-1' },
+        { user_id: keptId, point: 3, idempotency_key: 'ssv:pg-4' },
+      ]);
+    } finally {
+      await pool.end();
+    }
+  });
+
   describeZones.each(['UTC', 'America/New_York'])('timezone=%s', (tz) => {
     it('supports idempotent and legacy point writes, user lookups, and atomic admin point grants with activity & rollbacks', async () => {
       await runWithZone(

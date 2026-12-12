@@ -128,9 +128,9 @@ const MONEY: Readonly<Record<string, MoneyJob>> = {
   },
   'ads/rewarded-ads-settlement.cron.ts#run': {
     what: 'Writes the points of a rewarded ad whose permit the SSV callback consumed but never marked paid (C1), then marks the permit settled.',
-    gate: 'CRON_ENABLED; REWARDED_ADS_ENABLED=1 with valid REWARDED_ADS_POINTS and REWARDED_ADS_DAILY_CAP, else it reads nothing; doubles only with REWARDED_ADS_DOUBLE_ENABLED=1',
-    tx: 'no: each points write and the settle mark after it are separate writes; a mark that fails leaves the permit for the next run',
-    stop: 'unique key + conditional update: points uniq_point_idempotency_key (each write reuses the ledger key and the amount stored on the permit, so a second write adds no row and another amount is refused); rewarded_ad_permits {permit_id, status consumed, points_settled_at null} for the mark, which keeps the first settle time',
+    gate: "CRON_ENABLED; SCHEDULER_LOCK_ENABLED=1 also needs the scheduler lock held when a run starts (its writes are not fenced on it: each reuses the permit's ledger key); REWARDED_ADS_ENABLED=1 with valid REWARDED_ADS_POINTS and REWARDED_ADS_DAILY_CAP, else it reads nothing; doubles only with REWARDED_ADS_DOUBLE_ENABLED=1; all read where it runs, the worker",
+    tx: 'partly: each new points row is one transaction with the member lock (withdraw_lock_seq with NOT_MERGED, #9046), and a merged or missing member gets no row; the settle mark after it is a separate write, and a mark that fails leaves the permit for the next run',
+    stop: 'unique key + conditional update: points uniq_point_idempotency_key (each write reuses the ledger key and the amount stored on the permit, so a second write adds no row and another amount is refused; a spent key replays before the member lock is taken); rewarded_ad_permits {permit_id, status consumed, points_settled_at null} for the mark, which keeps the first settle time',
   },
 };
 

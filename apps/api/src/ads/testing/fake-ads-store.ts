@@ -553,10 +553,22 @@ function pointModel(collection: FakeCollection) {
 }
 
 /**
- * The idempotent branch of `PointService.addPointsToUser`, and
+ * The members the sweep's locked write sees (#9046 round 3): a merged or a
+ * missing member refuses a new row, and each new row bumps the member's lock
+ * count, as `withdraw_lock_seq` does on the real member row.
+ */
+type FakeAdsMembers = {
+  merged: Set<string>;
+  missing: Set<string>;
+  lockSeq: Map<string, number>;
+};
+
+/**
+ * The idempotent branch of `PointService.addPointsToUser`,
+ * `PointService.addPointsUnderMemberLock` and
  * `PointService.netPointsForAction`, over the fake ledger.
  */
-function pointService(collection: FakeCollection) {
+function pointService(collection: FakeCollection, members: FakeAdsMembers) {
   return {
     netPointsForAction: jest.fn(async (userId: string, action: string) => {
       await yieldTurn();
@@ -592,6 +604,47 @@ function pointService(collection: FakeCollection) {
           if ((error as { code?: number }).code !== 11000) throw error;
           const [winner] = collection.find({ idempotency_key: idempotencyKey });
           return assertSamePointLedgerEffect(winner, effect);
+        }
+      },
+    ),
+    /**
+     * The real order: a row already under the key replays first (and must
+     * hold this effect, or 409), then a merged or missing member writes
+     * nothing, then the lock is taken and the row inserted.
+     */
+    addPointsUnderMemberLock: jest.fn(
+      async (
+        userId: string,
+        points: number,
+        conversionId: number,
+        action: string,
+        idempotencyKey: string,
+      ): Promise<'inserted' | 'replayed' | 'merged' | 'missing'> => {
+        await yieldTurn();
+        const effect = {
+          user_id: new Types.ObjectId(userId),
+          point: points,
+          conversion_id: conversionId,
+          type: 'add',
+          action,
+          idempotency_key: idempotencyKey,
+        };
+        const [spent] = collection.find({ idempotency_key: idempotencyKey });
+        if (spent) {
+          assertSamePointLedgerEffect(spent, effect);
+          return 'replayed';
+        }
+        if (members.merged.has(userId)) return 'merged';
+        if (members.missing.has(userId)) return 'missing';
+        members.lockSeq.set(userId, (members.lockSeq.get(userId) ?? 0) + 1);
+        try {
+          collection.insert(effect);
+          return 'inserted';
+        } catch (error) {
+          if ((error as { code?: number }).code !== 11000) throw error;
+          const [winner] = collection.find({ idempotency_key: idempotencyKey });
+          assertSamePointLedgerEffect(winner, effect);
+          return 'replayed';
         }
       },
     ),
@@ -637,12 +690,18 @@ export function createFakeAdsStore(clock: () => Date) {
     ],
     clock,
   );
+  const members: FakeAdsMembers = {
+    merged: new Set(),
+    missing: new Set(),
+    lockSeq: new Map(),
+  };
   return {
     permits,
     points,
+    members,
     permitModel: permitModel(permits),
     pointModel: pointModel(points),
-    pointService: pointService(points),
+    pointService: pointService(points, members),
   };
 }
 

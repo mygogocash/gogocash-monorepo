@@ -1,6 +1,9 @@
 import { Logger } from '@nestjs/common';
 
-import { RewardedAdsSettlementCron } from './rewarded-ads-settlement.cron';
+import {
+  RewardedAdsSettlementCron,
+  SETTLEMENT_RUN_BOUND_MS,
+} from './rewarded-ads-settlement.cron';
 
 /** A settlement the test finishes by hand, counting how often it started. */
 function deferredSettlement() {
@@ -78,5 +81,53 @@ describe('RewardedAdsSettlementCron', () => {
     expect(ads.settleUnsettledPermits).toHaveBeenCalledTimes(2);
     ads.finish();
     await next;
+  });
+
+  describe('a run the database never answers (#9046 review)', () => {
+    beforeEach(() => {
+      jest.useFakeTimers();
+      delete process.env.CRON_ENABLED;
+    });
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    it('holds the guard until its bound, then frees it and logs it, so the next tick runs', async () => {
+      const error = jest
+        .spyOn(Logger.prototype, 'error')
+        .mockImplementation(() => undefined);
+      // Never settles: a page read with no answer from the database.
+      const ads = deferredSettlement();
+      const cron = new RewardedAdsSettlementCron(ads as never);
+
+      const stuck = cron.run();
+      await jest.advanceTimersByTimeAsync(SETTLEMENT_RUN_BOUND_MS - 1);
+      await cron.run();
+      expect(ads.settleUnsettledPermits).toHaveBeenCalledTimes(1);
+
+      await jest.advanceTimersByTimeAsync(1);
+      await expect(stuck).resolves.toBeUndefined();
+      expect(error).toHaveBeenCalledWith(
+        `rewarded_ads_settlement_run_timed_out bound_ms=${SETTLEMENT_RUN_BOUND_MS}`,
+      );
+
+      const next = cron.run();
+      expect(ads.settleUnsettledPermits).toHaveBeenCalledTimes(2);
+      ads.finish();
+      await next;
+    });
+
+    it('bounds a run under the 10-minute tick, and leaves no timer behind a run that finishes', async () => {
+      expect(SETTLEMENT_RUN_BOUND_MS).toBeGreaterThan(0);
+      expect(SETTLEMENT_RUN_BOUND_MS).toBeLessThan(10 * 60_000);
+      const ads = deferredSettlement();
+      const cron = new RewardedAdsSettlementCron(ads as never);
+
+      const run = cron.run();
+      expect(jest.getTimerCount()).toBe(1);
+      ads.finish();
+      await run;
+      expect(jest.getTimerCount()).toBe(0);
+    });
   });
 });

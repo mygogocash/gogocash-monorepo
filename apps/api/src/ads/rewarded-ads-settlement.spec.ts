@@ -291,13 +291,14 @@ describe('rewarded-ad points settlement (C1)', () => {
         'daily_bonus',
         NOW,
       );
-      // Another delivery of the same callback consumes the permit first, then
-      // stops before its points write.
+      // Another delivery of the same callback consumes the permit first, at
+      // the 5 points the rate was then, and stops before its points write.
+      // This delivery reads the rate as 3: it must pay the winner's 5.
       const consume = h.permits.consumeDailyBonus.bind(h.permits);
       jest
         .spyOn(h.permits, 'consumeDailyBonus')
-        .mockImplementationOnce(async (...args) => {
-          await consume(...args);
+        .mockImplementationOnce(async (permitId, at, fields) => {
+          await consume(permitId, at, { ...fields, rewardPoints: 5 });
           return null;
         });
 
@@ -307,7 +308,7 @@ describe('rewarded-ad points settlement (C1)', () => {
         replay: true,
       });
       expect(adRows(h.store)).toEqual([
-        expect.objectContaining({ point: 3, idempotency_key: 'ssv:tx-1' }),
+        expect.objectContaining({ point: 5, idempotency_key: 'ssv:tx-1' }),
       ]);
       expect(permitRow(h.store, permitId)?.points_settled_at).toEqual(NOW);
     });
@@ -546,7 +547,7 @@ describe('rewarded-ad points settlement (C1)', () => {
         at: ago(30),
         points: 3,
       });
-      h.store.pointService.addPointsToUser.mockRejectedValueOnce(
+      h.store.pointService.addPointsUnderMemberLock.mockRejectedValueOnce(
         Object.assign(new Error('operation exceeded time limit'), {
           name: 'MongoServerError',
           code: 50,
@@ -642,6 +643,134 @@ describe('rewarded-ad points settlement (C1)', () => {
       );
     });
 
+    describe('a member merged or gone since the consume (#9046 review)', () => {
+      const adRowsByMember = (store: FakeAdsStore) =>
+        adRows(store).map((row) => ({
+          user: String(row.user_id),
+          point: row.point,
+          key: row.idempotency_key,
+        }));
+
+      it('pays a merged member nothing, marks the permit final once, and still pays the others in the run', async () => {
+        const error = jest
+          .spyOn(Logger.prototype, 'error')
+          .mockImplementation(() => undefined);
+        const h = makeHarness();
+        seedConsumedDaily(h.store, {
+          id: 'p1',
+          tx: 'tx-1',
+          at: ago(40),
+          points: 3,
+        });
+        seedConsumedDaily(h.store, {
+          id: 'p2',
+          tx: 'tx-2',
+          at: ago(30),
+          points: 3,
+          userId: OTHER,
+        });
+        h.store.members.merged.add(USER);
+
+        await expect(h.service.settleUnsettledPermits(NOW)).resolves.toEqual({
+          ...NONE,
+          scanned: 2,
+          settled: 1,
+          final: 1,
+        });
+        expect(adRowsByMember(h.store)).toEqual([
+          { user: OTHER, point: 3, key: 'ssv:tx-2' },
+        ]);
+        // The merged member's row was never locked; the open one's was.
+        expect(h.store.members.lockSeq.get(USER)).toBeUndefined();
+        expect(h.store.members.lockSeq.get(OTHER)).toBe(1);
+        expect(permitRow(h.store, 'p1')?.points_settled_at).toEqual(NOW);
+        expect(permitRow(h.store, 'p2')?.points_settled_at).toEqual(NOW);
+        expect(error).toHaveBeenCalledWith(
+          'rewarded_ads_settlement_final reason=member_merged',
+        );
+        expect(logged(error)).not.toMatch(
+          new RegExp(`${USER}|${OTHER}|p1|tx-1`),
+        );
+
+        await expect(h.service.settleUnsettledPermits(NOW)).resolves.toEqual(
+          NONE,
+        );
+        expect(adRows(h.store)).toHaveLength(1);
+      });
+
+      it('pays a member who no longer exists nothing, and marks the permit final', async () => {
+        const error = jest
+          .spyOn(Logger.prototype, 'error')
+          .mockImplementation(() => undefined);
+        const h = makeHarness();
+        seedConsumedDaily(h.store, {
+          id: 'p1',
+          tx: 'tx-1',
+          at: ago(30),
+          points: 3,
+        });
+        h.store.members.missing.add(USER);
+
+        await expect(h.service.settleUnsettledPermits(NOW)).resolves.toEqual({
+          ...NONE,
+          scanned: 1,
+          final: 1,
+        });
+        expect(adRows(h.store)).toEqual([]);
+        expect(permitRow(h.store, 'p1')?.points_settled_at).toEqual(NOW);
+        expect(error).toHaveBeenCalledWith(
+          'rewarded_ads_settlement_final reason=member_missing',
+        );
+      });
+
+      it('pays no double to a merged member, and marks the double final', async () => {
+        const error = jest
+          .spyOn(Logger.prototype, 'error')
+          .mockImplementation(() => undefined);
+        process.env.REWARDED_ADS_DOUBLE_ENABLED = '1';
+        const h = makeHarness();
+        seedConsumedDouble(h.store, { at: ago(30), points: 20 });
+        h.store.members.merged.add(USER);
+
+        await expect(h.service.settleUnsettledPermits(NOW)).resolves.toEqual({
+          ...NONE,
+          scanned: 1,
+          final: 1,
+        });
+        expect(doubleRows(h.store)).toEqual([]);
+        expect(h.store.members.lockSeq.get(USER)).toBeUndefined();
+        expect(permitRow(h.store, 'double-1')?.points_settled_at).toEqual(NOW);
+        expect(error).toHaveBeenCalledWith(
+          'rewarded_ads_settlement_final reason=member_merged',
+        );
+      });
+
+      it('marks a permit whose points landed before the merge: the paid key replays first, no second row, no final', async () => {
+        const error = jest
+          .spyOn(Logger.prototype, 'error')
+          .mockImplementation(() => undefined);
+        const h = makeHarness();
+        seedConsumedDaily(h.store, {
+          id: 'p1',
+          tx: 'tx-1',
+          at: ago(30),
+          points: 3,
+        });
+        seedAdPoints(h.store, 'tx-1', 3);
+        h.store.members.merged.add(USER);
+
+        await expect(h.service.settleUnsettledPermits(NOW)).resolves.toEqual({
+          ...NONE,
+          scanned: 1,
+          settled: 1,
+        });
+        expect(adRows(h.store)).toHaveLength(1);
+        expect(h.store.members.lockSeq.get(USER)).toBeUndefined();
+        expect(permitRow(h.store, 'p1')?.points_settled_at).toEqual(NOW);
+        expect(error).not.toHaveBeenCalled();
+      });
+    });
+
     it('walks oldest first in pages, any member, up to its page budget per run', async () => {
       const h = makeHarness();
       const ages = [50, 40, 30, 20, 15];
@@ -693,7 +822,7 @@ describe('rewarded-ad points settlement (C1)', () => {
           points: 1,
         }),
       );
-      h.store.pointService.addPointsToUser
+      h.store.pointService.addPointsUnderMemberLock
         .mockRejectedValueOnce(new Error('write failed'))
         .mockRejectedValueOnce(new Error('write failed'));
 
@@ -718,7 +847,7 @@ describe('rewarded-ad points settlement (C1)', () => {
           points: 1,
         });
       }
-      h.store.pointService.addPointsToUser
+      h.store.pointService.addPointsUnderMemberLock
         .mockRejectedValueOnce(new Error('write failed'))
         .mockRejectedValueOnce(new Error('write failed'));
 
@@ -748,7 +877,7 @@ describe('rewarded-ad points settlement (C1)', () => {
         at: ago(30),
         points: 1,
       });
-      const write = h.store.pointService.addPointsToUser;
+      const write = h.store.pointService.addPointsUnderMemberLock;
       const ledger = write.getMockImplementation();
       if (!ledger) throw new Error('the fake ledger writes for itself');
       write.mockImplementation(async (...args) => {
@@ -790,7 +919,7 @@ describe('rewarded-ad points settlement (C1)', () => {
         at: ago(60),
         points: 1,
       });
-      const write = h.store.pointService.addPointsToUser;
+      const write = h.store.pointService.addPointsUnderMemberLock;
       const ledger = write.getMockImplementation();
       if (!ledger) throw new Error('the fake ledger writes for itself');
       write.mockImplementation(async (...args) => {
@@ -861,7 +990,7 @@ describe('rewarded-ad points settlement (C1)', () => {
         at: ago(20),
         points: 1,
       });
-      const write = h.store.pointService.addPointsToUser;
+      const write = h.store.pointService.addPointsUnderMemberLock;
       const ledger = write.getMockImplementation();
       if (!ledger) throw new Error('the fake ledger writes for itself');
       write.mockImplementation(async (...args) => {
@@ -917,7 +1046,7 @@ describe('rewarded-ad points settlement (C1)', () => {
           points: 1,
         });
       }
-      const write = h.store.pointService.addPointsToUser;
+      const write = h.store.pointService.addPointsUnderMemberLock;
       const ledger = write.getMockImplementation();
       if (!ledger) throw new Error('the fake ledger writes for itself');
       write.mockImplementation(async (...args) => {

@@ -79,9 +79,9 @@ export type RewardedAdSsvResult = {
 
 /**
  * One settlement run, in counts only. `final` permits are marked settled
- * without a write (their key holds another amount, or a double lacks its
- * amount); `failed` ones wait for the next run; `deferred` doubles wait for
- * the double to be on.
+ * without a write (their key holds another amount, a double lacks its amount,
+ * or the member was merged into another account or is gone); `failed` ones
+ * wait for the next run; `deferred` doubles wait for the double to be on.
  */
 export type RewardedAdsSettlementResult = {
   skipped?: 'disabled' | 'misconfigured';
@@ -152,6 +152,13 @@ function dailyRewardPoints(
     ? stored
     : todaysRate;
 }
+
+/** Why the sweep marked a permit settled without writing its points. */
+type SettlementFinalReason =
+  'key_conflict' | 'double_incomplete' | 'member_merged' | 'member_missing';
+
+/** The sweep's write: paid (written now or already), or the member it cannot pay. */
+type SweepCredit = 'paid' | 'member_merged' | 'member_missing';
 
 /**
  * The error's class and code only (a Mongo number or a Postgres SQLSTATE),
@@ -615,8 +622,11 @@ export class RewardedAdsService {
 
   /**
    * One sweep permit: write its points again under its own key, then mark it.
-   * A key already bound to another amount, or a double with no amount, can
-   * never be written: marked final, logged without ids.
+   * A key already bound to another amount, a double with no amount, or a
+   * member merged into another account (or gone) since the callback consumed
+   * the permit can never be paid here: marked final, logged without ids. The
+   * write takes the member lock with NOT_MERGED, so it never lands on a
+   * merged account; a key already paid still replays first.
    */
   private async settlePermit(
     permit: StoredRewardedAdPermit,
@@ -624,19 +634,20 @@ export class RewardedAdsService {
     now: Date,
   ): Promise<'settled' | 'final'> {
     const userId = String(permit.user_id);
-    let reason: 'key_conflict' | 'double_incomplete' | null = null;
+    let reason: SettlementFinalReason | null = null;
     try {
       if (permit.placement_id === AD_REWARD_PLACEMENT_DOUBLE_REWARD) {
-        if ((await this.repayDouble(permit, userId)) === 'incomplete') {
-          reason = 'double_incomplete';
-        }
+        const repaid = await this.repayDouble(permit, userId, 'sweep');
+        if (repaid === 'incomplete') reason = 'double_incomplete';
+        else if (repaid !== 'paid') reason = repaid;
       } else {
-        await this.mint(
+        const credit = await this.mintUnderMemberLock(
           userId,
           dailyRewardPoints(permit, todaysRate),
           AD_REWARD_ACTION,
           permit.point_idempotency_key ?? '',
         );
+        if (credit !== 'paid') reason = credit;
       }
     } catch (error) {
       if (!isPointKeyConflict(error)) throw error;
@@ -758,11 +769,14 @@ export class RewardedAdsService {
    * Write a consumed double's points again from what its permit stored (the
    * same row and amount), then reverse it if its quest task reward was.
    * `incomplete` when the permit lacks the amount, key or source to do so.
+   * The sweep's write takes the member lock (`mintUnderMemberLock`), so it
+   * also answers a merged or missing member, with nothing written.
    */
   private async repayDouble(
     permit: StoredRewardedAdPermit,
     userId: string,
-  ): Promise<'paid' | 'incomplete'> {
+    writer: 'callback' | 'sweep' = 'callback',
+  ): Promise<'incomplete' | SweepCredit> {
     const points = permit.reward_points;
     const key = permit.point_idempotency_key;
     const source = permit.grant_source;
@@ -774,12 +788,22 @@ export class RewardedAdsService {
     ) {
       return 'incomplete';
     }
-    await this.mint(
-      userId,
-      points as number,
-      DOUBLE_REWARD_ACTIONS[source],
-      key,
-    );
+    if (writer === 'sweep') {
+      const credit = await this.mintUnderMemberLock(
+        userId,
+        points as number,
+        DOUBLE_REWARD_ACTIONS[source],
+        key,
+      );
+      if (credit !== 'paid') return credit;
+    } else {
+      await this.mint(
+        userId,
+        points as number,
+        DOUBLE_REWARD_ACTIONS[source],
+        key,
+      );
+    }
     if (source === 'quest_task' && permit.grant_key) {
       await this.reverseDoubleAfterMint(permit.user_id, permit.grant_key);
     }
@@ -818,6 +842,30 @@ export class RewardedAdsService {
       action,
       idempotencyKey,
     );
+  }
+
+  /**
+   * The sweep's write (#9046 C1). It pays 10 minutes or more after the
+   * callback consumed the permit, and a merge may have closed the member
+   * since: a new row locks the member with NOT_MERGED, and a key already paid
+   * replays first. A merged or missing member is answered, never written.
+   */
+  private async mintUnderMemberLock(
+    userId: string,
+    points: number,
+    action: string,
+    idempotencyKey: string,
+  ): Promise<SweepCredit> {
+    const outcome = await this.pointService.addPointsUnderMemberLock(
+      userId,
+      points,
+      AD_REWARD_CONVERSION_ID,
+      action,
+      idempotencyKey,
+    );
+    if (outcome === 'merged') return 'member_merged';
+    if (outcome === 'missing') return 'member_missing';
+    return 'paid';
   }
 
   /**
