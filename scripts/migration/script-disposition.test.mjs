@@ -157,16 +157,21 @@ test("every row of section 1 has exactly one verdict", () => {
 test("the Counts table equals the rows of section 1 and the inventory", () => {
   const { sections, inventoryFiles, files } = load();
   const verdicts = files.map((row) => verdictOf(row.verdict, row.file));
-  const stated = new Map(
-    tableOf(required(sections, "Counts"), "Counts").map((row) => [row.Verdict.replace(/`/g, ""), Number(row.Rows)]),
+  const rows = tableOf(required(sections, "Counts"), "Counts").map((row) => [row.Verdict.replace(/`/g, ""), Number(row.Rows)]);
+  const labels = rows.map(([label]) => label);
+  assert.deepEqual(
+    labels.filter((label, at) => labels.indexOf(label) !== at),
+    [],
+    "Counts: a label has more than one row, and a Map would keep only one of its numbers",
   );
+  assert.equal(rows.length, VERDICTS.length + 1, "Counts: one row for each verdict and the Total, no more");
+  const stated = new Map(rows);
   for (const label of VERDICTS) {
     assert.equal(stated.get(label), verdicts.filter((verdict) => verdict === label).length, `Counts: rows with "${label}"`);
   }
   const totals = [...stated].filter(([label]) => label.startsWith("Total"));
   assert.equal(totals.length, 1, "Counts: one Total row");
   assert.equal(totals[0][1], inventoryFiles.length, "Counts: Total against script-inventory.json");
-  assert.equal(stated.size, VERDICTS.length + 1, "Counts: one row for each verdict and the Total");
 });
 
 test("the rows by folder and the number of tests match the inventory", () => {
