@@ -1860,6 +1860,25 @@ test('api · tests: the join needs every shard and fails unless each one succeed
   assert.equal(order.at(-1), steps.length - 1, 'the join is the last step');
 });
 
+test('api · tests: only the join installs one workspace, the api, from the same clean tree (GGC-2237)', () => {
+  // The join runs after every shard, so its install is on the api path. It
+  // lists jest's spec files and merges coverage with jest's own reporter, so
+  // the api workspace and the root are all it needs: about 30 s against about
+  // 90 s for the whole monorepo.
+  const setup = read(SETUP);
+  assert.match(setup, /^ {2}workspace:\n(?: {4}.+\n)*? {4}default:\s*""\s*$/m, 'workspace must default to empty: the whole monorepo');
+  assert.match(
+    setup,
+    /^ {6}run: npm ci --include=dev \$\{INSTALL_WORKSPACE:\+--workspace="\$INSTALL_WORKSPACE" --ignore-scripts\}$/m,
+    'an empty workspace must run the plain npm ci --include=dev',
+  );
+  assert.match(setup, /^ {8}INSTALL_WORKSPACE: \$\{\{ inputs\.workspace \}\}$/m);
+  const users = activeSteps()
+    .filter(({ step }) => usesSetup(step) && setupStepInputs(step).workspace !== undefined)
+    .map((place) => `${placeOf(place)} -> ${setupStepInputs(place.step).workspace}`);
+  assert.deepEqual(users, [`${CI} api-test: ${SETUP_USES} -> gogocash-api`], 'only the api join installs one workspace');
+});
+
 test('api · tests: CI gate needs the join and every shard', () => {
   const gate = jobBlock(read(CI), 'ci-gate');
   for (const job of ['api-test', ...apiShardJobs()]) {
