@@ -19,7 +19,7 @@ import {
   readAnalyticsConsentGrantedSync,
 } from "@mobile/pdpa/cookieConsentStorage";
 import { setConsentAnalyticsSink } from "@mobile/pdpa/consentAnalytics";
-import { consentIdEntropy } from "@mobile/security/secureRandomId";
+import { analyticsIdEntropy } from "@mobile/security/secureRandomId";
 
 import {
   getAnalyticsLocale,
@@ -105,7 +105,7 @@ let activeSessionId: string | null = null;
 let lastActivityAt: number | null = null;
 
 function mintAnalyticsId(prefix: "s" | "j"): string {
-  return `${prefix}_${Date.now().toString(36)}_${consentIdEntropy()}`;
+  return `${prefix}_${Date.now().toString(36)}_${analyticsIdEntropy()}`;
 }
 
 export function getOrCreateSessionId(): string {
