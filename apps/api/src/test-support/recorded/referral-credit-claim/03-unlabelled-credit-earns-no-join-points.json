@@ -1,0 +1,40 @@
+{
+  "call": {
+    "port": "UserServiceAuxPort",
+    "method": "creditReferralClaimNow",
+    "friendInviter": null,
+    "input": {
+      "friendId": "69098a000000000000000001",
+      "inviterId": "69098a000000000000000002",
+      "now": "2026-12-10T04:59:00.000Z",
+      "masked": "",
+      "namedBy": ""
+    }
+  },
+  "output": {
+    "credited": true
+  },
+  "effects": {
+    "trail": {
+      "referredBy": "69098a000000000000000002",
+      "claims": [
+        {
+          "claimant_id": "69098a000000000000000001",
+          "inviter_id": "69098a000000000000000002",
+          "named_by": null,
+          "evidence": null,
+          "masked": "",
+          "referral_code": null,
+          "status": "approved",
+          "decided_by": "auto",
+          "decided_at": "2026-12-10T04:59:00.000Z",
+          "decided_reason": null,
+          "created_at": "2026-12-10T05:00:00.000Z",
+          "updated_at": "2026-12-10T05:00:00.000Z",
+          "version": 0
+        }
+      ],
+      "joinPoints": []
+    }
+  }
+}
