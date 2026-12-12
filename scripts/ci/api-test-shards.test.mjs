@@ -16,6 +16,10 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { SHARD_REPORT } from './api-test-shard-reporter.mjs';
 import { apiJestConfig, apiSpecFiles, enforceThresholds, hitErrors, jestShard, main, reportErrors } from './api-test-shards.mjs';
+// The plan of the shards (./api-unit-affected.mjs) and the join's check of it.
+// They run here, in their own job, and not in the delivery suite: building the
+// api import graph takes seconds of CPU beside that suite's timing tests.
+import './api-unit-affected.test.mjs';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const { rootDir } = apiJestConfig(repoRoot);

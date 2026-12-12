@@ -73,14 +73,14 @@ export const PIPELINE = [
 export const FULL_SHARE = 0.5;
 /** The api test shard jobs in .depot/workflows/ci.yml; every shard needs a spec. */
 export const SHARDS = 3;
-export const SCOPES = ['full', 'affected'];
+const SCOPES = ['full', 'affected'];
 
 /**
  * The files a merge commit changes against its first parent, from
  * `git diff --name-status --no-renames HEAD^1 HEAD`: `{ status, file }` per
  * line (A, M, D, T; --no-renames turns a rename into D and A).
  */
-export function changedAgainstFirstParent(repoRoot = REPO_ROOT) {
+function changedAgainstFirstParent(repoRoot = REPO_ROOT) {
   const out = execFileSync('git', ['diff', '--name-status', '--no-renames', 'HEAD^1', 'HEAD'], {
     cwd: repoRoot,
     encoding: 'utf8',
