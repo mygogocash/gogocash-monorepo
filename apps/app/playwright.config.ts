@@ -11,6 +11,12 @@ const commerceCheckoutWebKitSpec = /commerce-checkout-webkit\.spec\.ts/;
 // apps/app/scripts/visual-screens.sh name those, and the local harness
 // (scripts/e2e-run-tests.sh) runs the backend-* projects, which skip them.
 const visualScreensSpec = /visual-screens\.spec\.ts/;
+// Window-width checks around the 1024 dp desktop line (slice 1.0 of
+// knowledge/surfaces/foldable-dual-pane.md). They run against account fixtures
+// and the shipped design, not a backend, so only the desktop-line project runs
+// them: set MOBILE_PLAYWRIGHT_ACCOUNT_DATA_SOURCE=fixtures and
+// EXPO_PUBLIC_DESIGN_MIX= (empty) for the web server it starts.
+const desktopLineSpecs = /desktop-line-.*\.spec\.ts/;
 
 export default defineConfig({
   testDir: "./e2e",
@@ -30,6 +36,7 @@ export default defineConfig({
         /design-parity\.spec\.ts/,
         commerceCheckoutWebKitSpec,
         visualScreensSpec,
+        desktopLineSpecs,
       ],
       use: {
         ...devices["Desktop Chrome"],
@@ -42,8 +49,18 @@ export default defineConfig({
         /design-parity\.spec\.ts/,
         commerceCheckoutWebKitSpec,
         visualScreensSpec,
+        desktopLineSpecs,
       ],
       use: { ...devices["iPhone 12"] },
+    },
+    {
+      // The specs resize the window themselves; this is only the first size.
+      name: "desktop-line",
+      testMatch: [desktopLineSpecs],
+      use: {
+        ...devices["Desktop Chrome"],
+        viewport: { width: 1024, height: 900 },
+      },
     },
     {
       name: "design-parity-desktop",
@@ -91,7 +108,8 @@ export default defineConfig({
           env: {
             EXPO_PUBLIC_API_URL:
               process.env.E2E_API_URL ?? "http://localhost:8080",
-            EXPO_PUBLIC_ACCOUNT_DATA_SOURCE: "backend",
+            EXPO_PUBLIC_ACCOUNT_DATA_SOURCE:
+              process.env.MOBILE_PLAYWRIGHT_ACCOUNT_DATA_SOURCE ?? "backend",
             EXPO_PUBLIC_FRONTEND_URL:
               process.env.MOBILE_PLAYWRIGHT_BASE_URL ?? "http://localhost:8081",
             EXPO_PUBLIC_APP_ENV: "development",
