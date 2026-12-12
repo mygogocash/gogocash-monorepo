@@ -330,9 +330,13 @@ row, under the runner's advisory lock
   state is **unchecked**, for a release that adds a migration file and for one
   that does not. Tell the founder, report the check as SKIPPED, never PASS, and
   leave the choice to them: add the secret, read
-  `SELECT name FROM public.schema_migrations ORDER BY name` themselves and
-  compare it with the files in the migrations folder, or accept an unchecked
-  state for this release.
+  `SELECT name, sha256 FROM public.schema_migrations ORDER BY name` themselves
+  and compare both columns with the files in the migrations folder, or accept an
+  unchecked state for this release. The runner records the SHA-256 hex of each
+  file's bytes, so `shasum -a 256 <file>` gives the value to match: a name with
+  another hash is a changed file, a file with no row is pending, a row with no
+  file is missing. Names alone miss a file edited after it was applied, so
+  without the hash comparison the check stays SKIPPED.
 - **By hand (only on the founder's explicit choice for this release).** The
   founder used it on 12 Dec 2026 for migration 0067. One transaction on the
   production Neon database, with the statements in this order:
@@ -455,7 +459,7 @@ handoff format. The worker status read proves the Worker version and a started
 container, not worker health or the process version. Report worker health as
 SKIPPED, with that reason, unless the founder supplies the Worker log evidence
 described in "Prove what runs", and the process version and the crons' liveness
-as SKIPPED unless the founder supplies the heartbeat read described there. Never
+as SKIPPED unless the founder supplies the heartbeat reads described there. Never
 PASS any of them from the status alone, and never PASS health from the
 heartbeat.
 
@@ -604,12 +608,17 @@ curl -sS https://app.gogocash.co/env-manifest.json | jq -r .commit
       `SELECT id, boot_at, beat_at, now() AS read_at FROM public.scheduler_heartbeats WHERE id = 'gogocash-worker'`
       and every other row:
       `SELECT id, boot_at, beat_at, now() AS read_at FROM public.scheduler_heartbeats WHERE id <> 'gogocash-worker' ORDER BY beat_at DESC`
-      A worker row with a `beat_at` in the last two minutes and a `boot_at`
-      later than the end of the deploy step shows a replaced process that owns
-      the crons and reaches Postgres. No worker row, or a `beat_at` older than
-      two minutes once the process has had two minutes to boot, is a FAIL for
-      the crons. A fresh row under another `id` is a second service running the
-      crons: report it, and never count it as evidence for the worker.
+      One read shows only the last beat: the writer never deletes its row, so a
+      process that stopped just after a beat still leaves a fresh one. Ask for
+      the worker statement twice, at least a minute apart. A worker row whose
+      `beat_at` advanced between the two reads (it moves every 30 seconds), with
+      the same `boot_at` later than the end of the deploy step, shows a replaced
+      process that owns the crons and reaches Postgres. No worker row, or a
+      `beat_at` that is older than two minutes or did not advance between the
+      reads (once the process has had two minutes to boot), is a FAIL for the
+      crons. With one read only, report the crons' liveness as SKIPPED. A fresh
+      row under another `id` is a second service running the crons: report it,
+      and never count it as evidence for the worker.
     - **The heartbeat is not worker health.** The writer checks that this
       process owns the crons and writes to Postgres. It never calls the
       container's `/health` listener, so a worker whose listener hangs can keep
@@ -631,10 +640,10 @@ curl -sS https://app.gogocash.co/env-manifest.json | jq -r .commit
       prints.
     - Report worker health PASS only with that log evidence. Without it, report
       it as SKIPPED, with that reason, never PASS from the heartbeat or the
-      status. Report the crons' liveness PASS only with the worker-row read,
-      SKIPPED without it. The process version needs the worker row's `boot_at`,
-      a `lastStartedAt` later than the deploy step, or the Cloudflare record;
-      with none of them it is SKIPPED too.
+      status. Report the crons' liveness PASS only with two worker-row reads
+      that show `beat_at` advancing, SKIPPED without them. The process version
+      needs the worker row's `boot_at`, a `lastStartedAt` later than the deploy
+      step, or the Cloudflare record; with none of them it is SKIPPED too.
     - Redeploying a commit that is already live replaces nothing, so there
       `lastStartedAt` may stay as it was.
   - `revision` in `/offer/deployment-proof` is the commit the API process was
