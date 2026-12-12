@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 
 import { isAdminDesignMixOn } from "@/config/adminDesignMix";
 
+import { isLoopoThemeOn } from "../loopoTheme";
 import CountUp from "./CountUp";
 import { riseProps, useRiseOnce } from "./riseOnce";
 
@@ -88,6 +89,17 @@ const FRAME = "rounded-ggc-2xl border bg-ggc-surface min-w-0";
 const FRAME_BUTTON =
   "font-ggc cursor-pointer text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ggc-focus";
 
+/**
+ * A big frame in the Loopo look (`loopo` piece), as Loopo's KPI card draws it
+ * (`components/kpi-card.tsx`, Ingot UI, MIT): the label on the card and the
+ * figure, its foot and its bar in an inner well, the card shadow under the
+ * hairline.
+ */
+const TOTAL_LOOPO = "gap-3 p-3 shadow-ggc-selected";
+const TOTAL_LABEL_LOOPO = "text-ggc-body text-ggc-ink-muted px-1";
+const TOTAL_WELL_LOOPO =
+  "rounded-ggc-md bg-ggc-subtle flex min-w-0 flex-auto flex-col gap-1.5 p-3";
+
 const TYPE_COLUMNS = {
   180: "grid-cols-[repeat(auto-fit,minmax(180px,1fr))]",
   220: "grid-cols-[repeat(auto-fit,minmax(220px,1fr))]",
@@ -168,13 +180,38 @@ export default function SummaryFrames({
   const wave = useRiseOnce(totals.length + (types?.length ?? 0));
   // An action's answer never rises: nothing may delay it.
   const rise = still ? { rise: false, start: 0 } : wave;
+  const loopo = isLoopoThemeOn();
   return (
     <div className="flex flex-col gap-4">
       <div className="grid grid-cols-[repeat(auto-fit,minmax(min(300px,100%),1fr))] items-stretch gap-4">
         {totals.map((total, index) => {
           const { className: riseClass, style } = riseProps(rise, index);
-          const frame = `${FRAME} border-ggc-line text-ggc-ink flex flex-col gap-1.5 px-6 py-5${riseClass ? ` ${riseClass}` : ""}`;
-          const body = (
+          const frame = `${FRAME} border-ggc-line text-ggc-ink flex flex-col ${loopo ? TOTAL_LOOPO : "gap-1.5 px-6 py-5"}${riseClass ? ` ${riseClass}` : ""}`;
+          const body = loopo ? (
+            <>
+              <span className={TOTAL_LABEL_LOOPO}>{total.label}</span>
+              <span className={TOTAL_WELL_LOOPO}>
+                <NumberLine
+                  value={total.value}
+                  unit={total.unit}
+                  sub={total.sub}
+                  large
+                  still={still}
+                />
+                {total.foot ? (
+                  <span className="text-ggc-caption text-ggc-ink-faint mt-2 tabular-nums">
+                    {total.foot}
+                  </span>
+                ) : null}
+                {total.segments ? (
+                  <CompositionBar
+                    label={total.barLabel ?? total.label}
+                    segments={total.segments}
+                  />
+                ) : null}
+              </span>
+            </>
+          ) : (
             <>
               <span className="text-ggc-body text-ggc-ink-muted">
                 {total.label}
