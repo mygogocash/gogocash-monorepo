@@ -2976,6 +2976,30 @@ test('the delivery guards stay on 4 vCPU: one fewer core runs their test files o
   );
 });
 
+test('the delivery suite runs as two shard jobs that together cover every file, on the same paths, size and gate as before (GGC-2237)', () => {
+  // One `node --test` run of the whole suite took about 7.5 minutes and
+  // finished last in every CI run it was in. Each job runs half the files
+  // through scripts/ci/delivery-suite.mjs, which passes --test-shard before
+  // the file names (node ignores it after them and runs every file).
+  const ci = read(CI);
+  const first = jobBlock(ci, 'delivery');
+  const second = jobBlock(ci, 'delivery-2');
+  assert.match(first, /^ {6}- run: node scripts\/ci\/delivery-suite\.mjs --shard 1\/2$/m);
+  assert.match(second, /^ {6}- run: node scripts\/ci\/delivery-suite\.mjs --shard 2\/2$/m);
+  assert.doesNotMatch(first, /npm run test:delivery-scripts/, 'delivery must not run the whole suite again');
+  assert.doesNotMatch(second, /npm run test:delivery-scripts/, 'delivery-2 must not run the whole suite');
+  assert.equal(ciJobIf(ci, 'delivery-2'), ciJobIf(ci, 'delivery'), 'delivery-2 runs exactly when delivery runs');
+  assert.match(second, /^\s{4}runs-on:\s*depot-ubuntu-24\.04-4\s*$/m, 'delivery-2 must run on depot-ubuntu-24.04-4');
+  assert.match(second, /^\s{4}timeout-minutes:\s*10\s*$/m);
+  const gate = jobBlock(ci, 'ci-gate');
+  assert.ok(gateDependencies(gate).includes('delivery-2'), 'ci-gate must need delivery-2');
+  assert.ok(gateResultReferences(gate).includes('delivery-2'), 'ci-gate must inspect the delivery-2 result');
+  const area = loadAreasManifest().areas.find(({ id }) => id === 'delivery');
+  assert.ok(area.ciJobs.includes('delivery-2'), 'the delivery area must name delivery-2');
+  const scripts = JSON.parse(read('package.json')).scripts;
+  assert.match(scripts['test:delivery-scripts'], /scripts\/ci\/delivery-suite\.test\.mjs/);
+});
+
 test('setup-node composite pins Node 26.5.1 and installs with npm ci', () => {
   const s = read(SETUP);
   assert.match(s, /node-version:\s*["']?26\.5\.1["']?/, 'composite must pin patched Node 26.5.1');

@@ -798,7 +798,11 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.depot/actions/setup-node-monorepo
-      - run: npm run test:delivery-scripts
+      # Half the delivery suite's files; delivery-2 runs the other half. The one
+      # `node --test` run took about 7.5 minutes on 4 vCPU and finished last in
+      # every CI run it was in (GGC-2237). The runner passes --test-shard before
+      # the file names, where node reads it (scripts/ci/delivery-suite.mjs).
+      - run: node scripts/ci/delivery-suite.mjs --shard 1/2
       # The card-delivery skill's closeout, gate, ship and card-check scripts and its
       # workflows: offline tests with throwaway repos and a stub gh (git, jq, python3, node;
       # the zsh passes are skipped when the runner has no zsh).
@@ -814,6 +818,22 @@ jobs:
       # tests still run.
       - name: Preview-check skill tests (browser tests skip without Google Chrome)
         run: shopt -s failglob; node --test .claude/skills/gogocash-preview-check/scripts/*.test.mjs
+
+  # The other half of the delivery suite's files, on the same paths and runner
+  # size as delivery. Together the two jobs run every file of
+  # `npm run test:delivery-scripts` exactly once (node's --test-shard).
+  delivery-2:
+    name: delivery scripts · guards (part 2)
+    needs: changes
+    if: needs.changes.outputs.reuse != 'true' && needs.changes.outputs.delivery == 'true'
+    runs-on: depot-ubuntu-24.04-4
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.depot/actions/setup-node-monorepo
+      - run: node scripts/ci/delivery-suite.mjs --shard 2/2
 
   # The api test shard contract (scripts/ci/api-test-shards.test.mjs) runs jest
   # for real: four --listTests calls and a shard run that builds coverage for
@@ -1099,6 +1119,7 @@ jobs:
         knowledge,
         migration-lint,
         delivery,
+        delivery-2,
         delivery-api-shards,
         workflows,
         repo-wide,
@@ -1128,6 +1149,7 @@ jobs:
             "${{ needs.knowledge.result }}"
             "${{ needs.migration-lint.result }}"
             "${{ needs.delivery.result }}"
+            "${{ needs.delivery-2.result }}"
             "${{ needs.delivery-api-shards.result }}"
             "${{ needs.workflows.result }}"
             "${{ needs.repo-wide.result }}"
