@@ -640,9 +640,12 @@ export class PointService {
    * first, so a paid key never pays twice, and it must hold this same effect,
    * as in `addPointsToUser` (409 POINT_IDEMPOTENCY_KEY_CONFLICT otherwise). A
    * new row locks the member with NOT_MERGED in its own transaction and
-   * refuses any merge pointer, then (when refused) a closed member, on the
-   * locked row. `merged`, `closed` and `missing` wrote nothing; the caller
-   * decides what follows.
+   * refuses any merge pointer, then a refusal `refusals.record` already holds
+   * (`refused`), then (when refused) a closed member, on the locked row; the
+   * record stores a closed member's refusal, and the paid mark of a new row,
+   * in that same transaction (#9095 follow-up). `merged`, `closed`,
+   * `missing` and `refused` wrote no points; the caller decides what
+   * follows.
    */
   async addPointsUnderMemberLock(
     userId: string,
@@ -651,7 +654,9 @@ export class PointService {
     action: string,
     idempotencyKey: string,
     refusals: MemberLockedCreditRefusals,
-  ): Promise<'inserted' | 'replayed' | 'merged' | 'closed' | 'missing'> {
+  ): Promise<
+    'inserted' | 'replayed' | 'merged' | 'closed' | 'missing' | 'refused'
+  > {
     const key = idempotencyKey.trim();
     if (!key || key.length > 512) {
       throw new BadRequestException('idempotencyKey must be a nonempty string');
@@ -676,7 +681,8 @@ export class PointService {
     if (
       credit.outcome === 'merged' ||
       credit.outcome === 'closed' ||
-      credit.outcome === 'missing'
+      credit.outcome === 'missing' ||
+      credit.outcome === 'refused'
     ) {
       return credit.outcome;
     }

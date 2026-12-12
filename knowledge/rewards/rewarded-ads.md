@@ -64,7 +64,8 @@ consumed permit that paid nothing, and Google's retry was answered
   key, so a write that already landed adds no row, and a rate change in
   between cannot bind the key to a second amount. A daily permit consumed
   before amounts were stored pays today's `REWARDED_ADS_POINTS`.
-- After the points are written the permit gets `points_settled_at`. The mark
+- The permit gets `points_settled_at` in the transaction that writes its
+  points (a quest double's waits for its reversal check, below). The mark
   never moves `updated_at`, which stays the member's last grant time. A
   permit marked without its points, or with points a person must check,
   also gets `points_settled_reason` in the same write (below); a permit paid
@@ -116,30 +117,36 @@ consumed permit that paid nothing, and Google's retry was answered
   Points already written under the permit's key still replay as paid. A
   member reopened that way gets those points only through an admin grant.
 - A closure can be undone, so the callback answers a closed refusal as final
-  only once its mark is stored (#9095 review). When the mark cannot be stored
-  (a store error, or a Postgres database before migration 0067), it answers
-  503 `REWARDED_ADS_REFUSAL_UNRECORDED` instead and logs
+  only once it is stored (#9095 review). Since the #9095 follow-up (the
+  founder chose on 12 Dec 2026 to close the residuals), the locked write
+  stores it in its own transaction, under the member lock: the refusal
+  commits with the lock, or nothing does. When it cannot be stored (a store
+  error, or a Postgres database before migration 0067), nothing of the write
+  commits: the callback answers 503 `REWARDED_ADS_REFUSAL_UNRECORDED`, logs
   `rewarded_ads_ssv_refusal_unrecorded reason=member_closed` with the error
   class and code only, and Google retries. No refusal was made then: a later
   delivery decides again, as a first delivery arriving then would, so a member
   who cancelled the deletion by then is paid. A merge or a missing member
   cannot be undone and a retry refuses it again, so that mark stays best
-  effort. Only a permit's first mark stays: when the member cancelled the
-  deletion and Google's retry of the same ad paid and marked the permit
-  before the refused delivery's mark, that mark changes nothing. So after
-  storing a closed refusal the callback reads the permit's key in the ledger.
-  When the points are there, it answers the paid replay (`minted: true`,
-  `replay: true`), logged without ids as
-  `rewarded_ads_ssv_refusal_overtaken reason=member_closed`, never as
-  `rewarded_ads_ssv_unpaid`. The sweep reads the stored refusal again just
-  before its write: a refusal a retried callback stored before that read
-  stands, is counted `final` and logged
-  `rewarded_ads_settlement_refusal_stands reason=<reason>` (the callback
-  logged the refusal already). What remains, in the sweep and in two
-  deliveries of one ad that race, is a deletion cancelled in the milliseconds
-  between a refusal check and the locked write: the refusal is stored and the
-  points are written too. Closing it needs the stored refusal read inside the
-  locked point write.
+  effort, after the write.
+- The locked write also reads the permit's stored refusal under the member
+  lock, after the paid-key replay and the merge check and before the closed
+  check (#9095 follow-up). A refusal stored there stands against every later
+  write of the permit, a retried callback's or the sweep's, even for a
+  member open again by then. Nothing is written: the callback answers the
+  refusal again (`rewarded_ads_ssv_refusal_stands`), and the sweep counts it
+  `final` and logs `rewarded_ads_settlement_refusal_stands reason=<reason>`
+  (the callback logged the refusal already). So two deliveries of one ad, or
+  a delivery and the sweep, take the lock one at a time: the first decides,
+  and the other replays the points or keeps the refusal. The reads of the
+  stored refusal before the lock only spare a retry the lock.
+- A paid write commits the permit's settle mark with its points, in the same
+  transaction (#9095 follow-up), so the ad reads as granted as soon as its
+  points exist. A quest double's mark still waits for its reversal check,
+  after the write: marked with the points, a check that never ran (a crash,
+  a stopped sweep attempt) would never run again. A Postgres database that
+  migration 0067 has not reached holds no mark, and the points are paid as
+  before.
 - Only an ad whose points were written reads as granted (founder's
   server-only rule, 12 Dec 2026, #9095). The status's `lastGrantAt` is the
   last consumed permit with a settle mark and no reason (or
@@ -177,10 +184,10 @@ consumed permit that paid nothing, and Google's retry was answered
   within 30 seconds (`SETTLE_PERMIT_MAX_MS`) counts as failed too
   (`name=SettlePermitTimedOutError`), so one stalled permit never holds back
   the permits after it. That write is not cancelled; if it lands, it lands
-  under its key, and the next scan adds no row. The attempt starts nothing
-  after it: no reversal check of a quest double and no settle mark (#9046
-  review). The permit stays unmarked, and a later run replays its paid key,
-  runs the check and marks it.
+  under its key with its paid mark, and the next scan finds nothing to do.
+  The attempt starts nothing after it (#9046 review): a quest double, whose
+  mark waits for its reversal check, stays unmarked, and a later run replays
+  its paid key, runs the check and marks it.
 - A run that the database never answers is given up after 5 minutes
   (`SETTLEMENT_RUN_BOUND_MS`): it logs
   `rewarded_ads_settlement_run_timed_out bound_ms=300000`, and the next tick
@@ -191,15 +198,15 @@ consumed permit that paid nothing, and Google's retry was answered
   stopped run counts among the five resumed runs before a retry from the
   oldest, and a stopped retry run keeps the place where it was. If the next
   run has already started, the stopped run leaves the place to it. A write
-  already under way is not cancelled; if it lands, it lands under its key,
-  so the next run adds no row, but nothing after it starts: that permit is
-  not marked (it counts as failed, `name=SettleAttemptStoppedError`), and a
-  later run finishes it. Each page read is also bounded on the database at
-  20 seconds (`UNSETTLED_READ_MAX_MS`: MongoDB `maxTimeMS`, PostgreSQL
-  `statement_timeout`), so a read with no answer fails the run instead of
-  holding it. A run whose page read fails keeps the walk's place after the
-  last permit it tried, as a stopped run does, so the next run does not try
-  the pages before it again (#9046 review).
+  already under way is not cancelled; if it lands, it lands under its key
+  with its paid mark, but nothing after it starts: it counts as failed
+  (`name=SettleAttemptStoppedError`), and a later run finishes a quest
+  double, whose mark waits for its reversal check. Each page read is also
+  bounded on the database at 20 seconds (`UNSETTLED_READ_MAX_MS`: MongoDB
+  `maxTimeMS`, PostgreSQL `statement_timeout`), so a read with no answer
+  fails the run instead of holding it. A run whose page read fails keeps the
+  walk's place after the last permit it tried, as a stopped run does, so the
+  next run does not try the pages before it again (#9046 review).
 
 No settlement log carries a member, permit or transaction id. A run that found
 work logs `rewarded_ads_settlement scanned= settled= final= failed= deferred=`.

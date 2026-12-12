@@ -2,6 +2,9 @@ import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import type { Model, Types } from 'mongoose';
 
+import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
+import type { TransactionToken } from 'src/data-access/transaction.port';
+
 import {
   RewardedAdPermitPort,
   type ConsumeDoubleResult,
@@ -9,6 +12,7 @@ import {
   type DoubleReceipt,
   type NewRewardedAdPermit,
   type PermitSettledReason,
+  type PermitSettleMark,
   type StoredRewardedAdPermit,
   type UnsettledCursor,
   PAID_SETTLED_REASON,
@@ -207,10 +211,28 @@ export class MongoRewardedAdPermitAdapter extends RewardedAdPermitPort {
     return typeof reason === 'string' ? (reason as PermitSettledReason) : null;
   }
 
+  async findSettleMark(
+    permitId: string,
+    tx: TransactionToken | null,
+  ): Promise<PermitSettleMark> {
+    const read = this.permitModel.findOne({ permit_id: permitId });
+    const doc = await (tx ? read.session(mongoSessionOf(tx)) : read).exec();
+    const reason = (
+      toPlainPermit(doc) as { points_settled_reason?: unknown } | null
+    )?.points_settled_reason;
+    return {
+      reason:
+        typeof reason === 'string' ? (reason as PermitSettledReason) : null,
+      // Any stored permit can hold a mark here.
+      markable: doc !== null,
+    };
+  }
+
   async markSettled(
     permitId: string,
     at: Date,
     reason?: PermitSettledReason,
+    tx?: TransactionToken | null,
   ): Promise<void> {
     await this.permitModel
       .updateOne(
@@ -221,7 +243,9 @@ export class MongoRewardedAdPermitAdapter extends RewardedAdPermitPort {
             : { points_settled_at: at },
         },
         // updatedAt stays the consume time, the member's last grant time.
-        { timestamps: false },
+        tx
+          ? { timestamps: false, session: mongoSessionOf(tx) }
+          : { timestamps: false },
       )
       .exec();
   }

@@ -20,7 +20,13 @@ import { Brand } from 'src/brand/schemas/brand.schema';
 import { applyAllMigrations } from 'src/data-access/postgres/money-core.testing';
 import { POSTGRES_POOL } from 'src/data-access/data-access.module';
 import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
-import { pgSql, pgTable, toPgExecutor } from 'src/data-access/postgres/pg-sql';
+import {
+  pgDirectExecutorOf,
+  pgSql,
+  pgTable,
+  toPgExecutor,
+} from 'src/data-access/postgres/pg-sql';
+import type { TransactionToken } from 'src/data-access/transaction.port';
 import { Deeplink } from 'src/involve/schemas/deeplink.schema';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import {
@@ -38,7 +44,11 @@ import {
   MongoPointStoreAdapter,
   POINT_STORE_PORT_PROVIDER,
 } from './point-store.mongo.adapter';
-import { PointStorePort } from './point-store.port';
+import {
+  PointStorePort,
+  type MemberLockedCreditRecord,
+  type MemberLockedCreditRefusals,
+} from './point-store.port';
 import { PostgresPointStoreAdapter } from './point-store.postgres.adapter';
 import { PointService } from './point.service';
 import { PURCHASE_BALANCE_ONLY_ACTION } from './purchase-balance-only';
@@ -283,7 +293,11 @@ describePostgres('PointStorePort Postgres contract (PG19)', () => {
           SELECT withdraw_lock_seq::int AS seq FROM ${usersTable} WHERE id = ${id}
         `)
       )?.seq;
-    const credit = (userId: string, key: string, refusals = { closed: true }) =>
+    const credit = (
+      userId: string,
+      key: string,
+      refusals: MemberLockedCreditRefusals = { closed: true },
+    ) =>
       adapter.creditPointsUnderMemberLock(
         {
           userId,
@@ -625,6 +639,430 @@ describePostgres('PointStorePort Postgres contract (PG19)', () => {
       merge.release(true);
       await pool.end();
     }
+  });
+
+  /**
+   * A permit's record for the locked credit (#9095 follow-up), kept in a
+   * table of its own in the credit's schema, so the contract sees what
+   * commits with the credit and what rolls back with it. Each step runs on
+   * the transaction the credit hands it; a step set to fail writes first.
+   */
+  async function recordProbe(pool: Pool, schema: string) {
+    const db = toPgExecutor(pool);
+    const table = pgTable('credit_record_probe', schema);
+    await db.execute(pgSql`
+      CREATE TABLE ${table} (
+        id text PRIMARY KEY,
+        reason text,
+        paid boolean NOT NULL DEFAULT false
+      )
+    `);
+    const inTx = (tx: TransactionToken | null) => {
+      if (!tx) throw new Error('the locked credit passes its transaction');
+      return pgDirectExecutorOf(tx);
+    };
+    const recordOf = (
+      id: string,
+      fails: { store?: Error; mark?: Error } = {},
+    ) => {
+      const seen = { reads: 0 };
+      const record: MemberLockedCreditRecord = {
+        async refusedBefore(tx) {
+          seen.reads += 1;
+          const row = await inTx(tx).queryOne<{ reason: string | null }>(
+            pgSql`SELECT reason FROM ${table} WHERE id = ${id}`,
+          );
+          return typeof row?.reason === 'string';
+        },
+        async storeClosedRefusal(tx) {
+          await inTx(tx).execute(pgSql`
+            INSERT INTO ${table} (id, reason) VALUES (${id}, 'member_closed')
+          `);
+          if (fails.store) throw fails.store;
+        },
+        async markPaid(tx) {
+          await inTx(tx).execute(pgSql`
+            INSERT INTO ${table} (id, paid) VALUES (${id}, true)
+          `);
+          if (fails.mark) throw fails.mark;
+        },
+      };
+      return { record, seen };
+    };
+    const stateOf = (id: string) =>
+      db.queryOne<{ reason: string | null; paid: boolean }>(
+        pgSql`SELECT reason, paid FROM ${table} WHERE id = ${id}`,
+      );
+    return { table, recordOf, stateOf };
+  }
+
+  describe('the permit record a rewarded-ad credit passes (#9095 follow-up)', () => {
+    async function recordFixture(pool: Pool) {
+      const fixture = await memberLockFixture(pool);
+      const probe = await recordProbe(pool, fixture.schema);
+      const { db, usersTable, pointsTable } = fixture;
+      const addMember = async (
+        id: string,
+        member: { lockSeq?: number; closed?: boolean } = {},
+      ) => {
+        await db.execute(pgSql`
+          INSERT INTO ${usersTable} (id, id_firebase, email, withdraw_lock_seq, deletion_scheduled_for)
+          VALUES (
+            ${id},
+            ${`fb-${id}`},
+            ${`member-${id}@example.com`},
+            ${member.lockSeq ?? null}::bigint,
+            ${member.closed ? new Date().toISOString() : null}::timestamptz
+          )
+        `);
+      };
+      const reopen = (id: string) =>
+        db.execute(pgSql`
+          UPDATE ${usersTable} SET deletion_scheduled_for = NULL WHERE id = ${id}
+        `);
+      const rowsUnder = async (key: string) =>
+        (
+          await db.queryOne<{ n: number }>(pgSql`
+            SELECT count(*)::int AS n FROM ${pointsTable}
+            WHERE idempotency_key = ${key}
+          `)
+        )?.n;
+      // Sessions waiting on a lock, on this schema's tables only.
+      const untilWaiting = async (sessions: number) => {
+        for (let tries = 0; ; tries += 1) {
+          const waiting = await db.queryOne<{ n: number }>(pgSql`
+            SELECT count(*)::int AS n
+            FROM pg_stat_activity
+            WHERE wait_event_type = 'Lock'
+              AND query LIKE ${`%"${fixture.schema}".%`}
+          `);
+          if ((waiting?.n ?? 0) >= sessions) return;
+          if (tries >= 500) {
+            throw new Error(`${sessions} session(s) never waited on the row`);
+          }
+          await new Promise((resolve) => setTimeout(resolve, 10));
+        }
+      };
+      return {
+        ...fixture,
+        ...probe,
+        addMember,
+        reopen,
+        rowsUnder,
+        untilWaiting,
+      };
+    }
+
+    it('refuses a credit whose record holds a refusal, read under the lock, though the member is open now: nothing written, no lock bump', async () => {
+      const pool = pg.newPool(2);
+      try {
+        const { db, table, recordOf, addMember, lockSeq, rowsUnder, credit } =
+          await recordFixture(pool);
+        const memberId = newHexId();
+        await addMember(memberId, { lockSeq: 1 });
+        await db.execute(pgSql`
+          INSERT INTO ${table} (id, reason) VALUES ('permit-refused', 'member_closed')
+        `);
+
+        // A caller that refuses no closed member reads the record as well.
+        for (const closed of [true, false]) {
+          const { record, seen } = recordOf('permit-refused');
+          await expect(
+            credit(memberId, 'ssv:rec-refused', { closed, record }),
+          ).resolves.toEqual({ outcome: 'refused' });
+          expect(seen.reads).toBe(1);
+        }
+        expect(await lockSeq(memberId)).toBe(1);
+        expect(await rowsUnder('ssv:rec-refused')).toBe(0);
+      } finally {
+        await pool.end();
+      }
+    });
+
+    it("stores a closed member's refusal with the lock bump in one transaction, and the next credit of the record reads it after the member reopens", async () => {
+      const pool = pg.newPool(2);
+      try {
+        const {
+          recordOf,
+          stateOf,
+          addMember,
+          reopen,
+          lockSeq,
+          rowsUnder,
+          credit,
+        } = await recordFixture(pool);
+        const memberId = newHexId();
+        await addMember(memberId, { lockSeq: 1, closed: true });
+
+        await expect(
+          credit(memberId, 'ssv:rec-closed', {
+            closed: true,
+            record: recordOf('permit-closed').record,
+          }),
+        ).resolves.toEqual({ outcome: 'closed' });
+        expect(await lockSeq(memberId)).toBe(2);
+        expect(await stateOf('permit-closed')).toEqual({
+          reason: 'member_closed',
+          paid: false,
+        });
+
+        await reopen(memberId);
+        await expect(
+          credit(memberId, 'ssv:rec-closed', {
+            closed: true,
+            record: recordOf('permit-closed').record,
+          }),
+        ).resolves.toEqual({ outcome: 'refused' });
+        expect(await lockSeq(memberId)).toBe(2);
+        expect(await rowsUnder('ssv:rec-closed')).toBe(0);
+      } finally {
+        await pool.end();
+      }
+    });
+
+    it("rolls the lock bump back and rejects with the store's own error when a closed member's refusal cannot be stored", async () => {
+      const pool = pg.newPool(2);
+      try {
+        const { recordOf, stateOf, addMember, lockSeq, rowsUnder, credit } =
+          await recordFixture(pool);
+        const memberId = newHexId();
+        await addMember(memberId, { lockSeq: 1, closed: true });
+        const failure = new Error('refusal store failed');
+
+        await expect(
+          credit(memberId, 'ssv:rec-unstored', {
+            closed: true,
+            record: recordOf('permit-unstored', { store: failure }).record,
+          }),
+        ).rejects.toBe(failure);
+        expect(await lockSeq(memberId)).toBe(1);
+        expect(await stateOf('permit-unstored')).toBeNull();
+        expect(await rowsUnder('ssv:rec-unstored')).toBe(0);
+      } finally {
+        await pool.end();
+      }
+    });
+
+    it("writes the paid mark with the points, and neither when the mark fails, rejecting with the mark's own error", async () => {
+      const pool = pg.newPool(2);
+      try {
+        const { recordOf, stateOf, addMember, lockSeq, rowsUnder, credit } =
+          await recordFixture(pool);
+        const memberId = newHexId();
+        await addMember(memberId);
+
+        await expect(
+          credit(memberId, 'ssv:rec-paid', {
+            closed: true,
+            record: recordOf('permit-paid').record,
+          }),
+        ).resolves.toMatchObject({
+          outcome: 'inserted',
+          value: { idempotency_key: 'ssv:rec-paid' },
+        });
+        expect(await stateOf('permit-paid')).toEqual({
+          reason: null,
+          paid: true,
+        });
+        expect(await lockSeq(memberId)).toBe(1);
+
+        const failure = new Error('paid mark failed');
+        await expect(
+          credit(memberId, 'ssv:rec-unmarked', {
+            closed: true,
+            record: recordOf('permit-unmarked', { mark: failure }).record,
+          }),
+        ).rejects.toBe(failure);
+        expect(await rowsUnder('ssv:rec-unmarked')).toBe(0);
+        expect(await stateOf('permit-unmarked')).toBeNull();
+        expect(await lockSeq(memberId)).toBe(1);
+
+        // The retry pays, with its mark.
+        await expect(
+          credit(memberId, 'ssv:rec-unmarked', {
+            closed: true,
+            record: recordOf('permit-unmarked').record,
+          }),
+        ).resolves.toMatchObject({ outcome: 'inserted' });
+        expect(await stateOf('permit-unmarked')).toEqual({
+          reason: null,
+          paid: true,
+        });
+        expect(await lockSeq(memberId)).toBe(2);
+      } finally {
+        await pool.end();
+      }
+    });
+
+    it('answers a key paid before the credit as the replay, and never reads or writes the record', async () => {
+      const pool = pg.newPool(2);
+      try {
+        const {
+          db,
+          table,
+          recordOf,
+          stateOf,
+          addMember,
+          lockSeq,
+          rowsUnder,
+          credit,
+        } = await recordFixture(pool);
+        const memberId = newHexId();
+        await addMember(memberId, { lockSeq: 1 });
+        await expect(credit(memberId, 'ssv:rec-replay')).resolves.toMatchObject(
+          { outcome: 'inserted' },
+        );
+        await db.execute(pgSql`
+          INSERT INTO ${table} (id, reason) VALUES ('permit-replay', 'member_closed')
+        `);
+
+        const { record, seen } = recordOf('permit-replay');
+        await expect(
+          credit(memberId, 'ssv:rec-replay', { closed: true, record }),
+        ).resolves.toMatchObject({
+          outcome: 'replayed',
+          value: { idempotency_key: 'ssv:rec-replay' },
+        });
+        expect(seen.reads).toBe(0);
+        expect(await stateOf('permit-replay')).toEqual({
+          reason: 'member_closed',
+          paid: false,
+        });
+        expect(await lockSeq(memberId)).toBe(2);
+        expect(await rowsUnder('ssv:rec-replay')).toBe(1);
+      } finally {
+        await pool.end();
+      }
+    });
+
+    it('reads a refusal a rival credit of the record committed while this one waited for the lock, though the member reopened before this one took it', async () => {
+      // Three sessions on one member row. A rival credit of the same record
+      // holds it: the closed member's refusal stored, not committed. The
+      // member's reopen queues behind the rival; this credit reads no key,
+      // then queues behind both. The rival commits, the reopen commits, and
+      // this credit takes the lock on an open member: it reads the rival's
+      // refusal under the lock, and writes nothing.
+      const pool = pg.newPool(6);
+      const rival = await pool.connect();
+      const reopener = await pool.connect();
+      try {
+        const {
+          usersTable,
+          table,
+          recordOf,
+          stateOf,
+          addMember,
+          lockSeq,
+          rowsUnder,
+          untilWaiting,
+          credit,
+        } = await recordFixture(pool);
+        const memberId = newHexId();
+        await addMember(memberId, { lockSeq: 2, closed: true });
+
+        const rivalDb = toPgExecutor(rival);
+        await rivalDb.execute(pgSql`BEGIN`);
+        await rivalDb.execute(pgSql`
+          UPDATE ${usersTable}
+          SET withdraw_lock_seq = withdraw_lock_seq + 1
+          WHERE id = ${memberId}
+        `);
+        await rivalDb.execute(pgSql`
+          INSERT INTO ${table} (id, reason) VALUES ('permit-raced', 'member_closed')
+        `);
+
+        const reopenDb = toPgExecutor(reopener);
+        const reopening = reopenDb.execute(pgSql`
+          UPDATE ${usersTable} SET deletion_scheduled_for = NULL WHERE id = ${memberId}
+        `);
+        await untilWaiting(1);
+
+        const { record, seen } = recordOf('permit-raced');
+        const answer = credit(memberId, 'ssv:rec-raced', {
+          closed: true,
+          record,
+        });
+        await untilWaiting(2);
+
+        await rivalDb.execute(pgSql`COMMIT`);
+        await reopening;
+
+        await expect(answer).resolves.toEqual({ outcome: 'refused' });
+        expect(seen.reads).toBe(1);
+        // Only the rival's bump: the refused credit rolled its own back.
+        expect(await lockSeq(memberId)).toBe(3);
+        expect(await rowsUnder('ssv:rec-raced')).toBe(0);
+        expect(await stateOf('permit-raced')).toEqual({
+          reason: 'member_closed',
+          paid: false,
+        });
+      } finally {
+        // Destroyed, not returned: a failed test may leave either open.
+        rival.release(true);
+        reopener.release(true);
+        await pool.end();
+      }
+    });
+
+    it('answers the replay, before reading the record, when a rival paid the key while this credit waited for the lock', async () => {
+      const pool = pg.newPool(4);
+      const rival = await pool.connect();
+      try {
+        const {
+          usersTable,
+          pointsTable,
+          table,
+          db,
+          recordOf,
+          addMember,
+          lockSeq,
+          rowsUnder,
+          untilWaiting,
+          credit,
+        } = await recordFixture(pool);
+        const memberId = newHexId();
+        await addMember(memberId, { lockSeq: 2 });
+        await db.execute(pgSql`
+          INSERT INTO ${table} (id, reason) VALUES ('permit-paid-first', 'member_closed')
+        `);
+
+        const rivalDb = toPgExecutor(rival);
+        await rivalDb.execute(pgSql`BEGIN`);
+        await rivalDb.execute(pgSql`
+          UPDATE ${usersTable}
+          SET withdraw_lock_seq = withdraw_lock_seq + 1
+          WHERE id = ${memberId}
+        `);
+        await rivalDb.execute(pgSql`
+          INSERT INTO ${pointsTable} (
+            id, user_id, user_id_kind, point, conversion_id, "type", action,
+            idempotency_key, created_at, updated_at
+          ) VALUES (
+            ${new Types.ObjectId().toHexString()}, ${memberId}, 'objectid', 3, 0,
+            'add', 'ad_reward', 'ssv:rec-paid-first', now(), now()
+          )
+        `);
+
+        const { record, seen } = recordOf('permit-paid-first');
+        const answer = credit(memberId, 'ssv:rec-paid-first', {
+          closed: true,
+          record,
+        });
+        await untilWaiting(1);
+        await rivalDb.execute(pgSql`COMMIT`);
+
+        await expect(answer).resolves.toMatchObject({
+          outcome: 'replayed',
+          value: { idempotency_key: 'ssv:rec-paid-first' },
+        });
+        expect(seen.reads).toBe(0);
+        expect(await lockSeq(memberId)).toBe(3);
+        expect(await rowsUnder('ssv:rec-paid-first')).toBe(1);
+      } finally {
+        rival.release(true);
+        await pool.end();
+      }
+    });
   });
 
   describeZones.each(['UTC', 'America/New_York'])('timezone=%s', (tz) => {

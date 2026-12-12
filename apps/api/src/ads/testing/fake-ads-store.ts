@@ -2,6 +2,7 @@ import { BadRequestException } from '@nestjs/common';
 import { Types } from 'mongoose';
 
 import { assertSamePointLedgerEffect } from 'src/point/point-ledger-idempotency';
+import type { MemberLockedCreditRecord } from 'src/point/point-store.port';
 import { sumNetLedgerPoints } from 'src/point/net-ledger-points';
 
 /**
@@ -574,7 +575,9 @@ function pointModel(collection: FakeCollection) {
  * The members the locked write sees (#9046 round 3): a merged or a missing
  * member refuses a new row, a closed one too when the caller refuses closed
  * members, and each new row bumps the member's lock count, as
- * `withdraw_lock_seq` does on the real member row.
+ * `withdraw_lock_seq` does on the real member row. A closed refusal the
+ * caller's record stores bumps it too (#9095 follow-up), as it commits with
+ * the lock on the real row.
  */
 type FakeAdsMembers = {
   merged: Set<string>;
@@ -584,11 +587,43 @@ type FakeAdsMembers = {
 };
 
 /**
+ * The member row lock the real locked write holds from its lock to its
+ * commit: one holder per member at a time, the rest wait in turn. The fake
+ * holds it across the record's reads and writes, which yield, so a rival
+ * write of the same member waits for them, as it does on the real row.
+ */
+function memberLocks() {
+  const tails = new Map<string, Promise<void>>();
+  return async function underMemberLock<T>(
+    userId: string,
+    work: () => Promise<T>,
+  ): Promise<T> {
+    const before = tails.get(userId) ?? Promise.resolve();
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const tail = before.then(() => held);
+    tails.set(userId, tail);
+    await before;
+    try {
+      return await work();
+    } finally {
+      release();
+      if (tails.get(userId) === tail) tails.delete(userId);
+    }
+  };
+}
+
+/**
  * The idempotent branch of `PointService.addPointsToUser`,
  * `PointService.addPointsUnderMemberLock`, `PointService.memberMergeState`
  * and `PointService.netPointsForAction`, over the fake ledger.
  */
 function pointService(collection: FakeCollection, members: FakeAdsMembers) {
+  const underMemberLock = memberLocks();
+  const bumpLock = (userId: string) =>
+    members.lockSeq.set(userId, (members.lockSeq.get(userId) ?? 0) + 1);
   return {
     netPointsForAction: jest.fn(async (userId: string, action: string) => {
       await yieldTurn();
@@ -631,9 +666,15 @@ function pointService(collection: FakeCollection, members: FakeAdsMembers) {
      * The real order: the key is trimmed and must be 1 to 512 characters
      * (400), the points must be a whole number of at least 0 (400), a row
      * already under it replays first (and must hold this effect, or 409),
-     * then a merged or missing member writes nothing, then a closed member,
-     * when the caller refuses one, is refused on the locked row (its lock
-     * rolled back), then the row is inserted.
+     * then, under the member lock, a merged or missing member writes nothing;
+     * with a record, a row under the key replays again and a refusal the
+     * record already holds answers `refused` (nothing written); then a closed
+     * member, when the caller refuses one, is refused on the locked row (its
+     * lock rolled back, or, with a record, committed with the refusal the
+     * record stores), then the record's paid mark and the row are written.
+     * The fake has no transaction (the record gets a null token), so it
+     * writes the mark before the row and the lock: a record that fails
+     * leaves nothing written, as the real rollback does.
      */
     addPointsUnderMemberLock: jest.fn(
       async (
@@ -642,8 +683,10 @@ function pointService(collection: FakeCollection, members: FakeAdsMembers) {
         conversionId: number,
         action: string,
         idempotencyKey: string,
-        refusals: { closed: boolean },
-      ): Promise<'inserted' | 'replayed' | 'merged' | 'closed' | 'missing'> => {
+        refusals: { closed: boolean; record?: MemberLockedCreditRecord },
+      ): Promise<
+        'inserted' | 'replayed' | 'merged' | 'closed' | 'missing' | 'refused'
+      > => {
         const key = idempotencyKey.trim();
         if (!key || key.length > 512) {
           throw new BadRequestException(
@@ -669,19 +712,36 @@ function pointService(collection: FakeCollection, members: FakeAdsMembers) {
           assertSamePointLedgerEffect(spent, effect);
           return 'replayed';
         }
-        if (members.merged.has(userId)) return 'merged';
-        if (members.missing.has(userId)) return 'missing';
-        if (refusals.closed && members.closed.has(userId)) return 'closed';
-        members.lockSeq.set(userId, (members.lockSeq.get(userId) ?? 0) + 1);
-        try {
-          collection.insert(effect);
-          return 'inserted';
-        } catch (error) {
-          if ((error as { code?: number }).code !== 11000) throw error;
-          const [winner] = collection.find({ idempotency_key: key });
-          assertSamePointLedgerEffect(winner, effect);
-          return 'replayed';
-        }
+        return underMemberLock(userId, async () => {
+          if (members.merged.has(userId)) return 'merged';
+          if (members.missing.has(userId)) return 'missing';
+          const { record } = refusals;
+          if (record) {
+            const [paid] = collection.find({ idempotency_key: key });
+            if (paid) {
+              assertSamePointLedgerEffect(paid, effect);
+              return 'replayed';
+            }
+            if (await record.refusedBefore(null)) return 'refused';
+          }
+          if (refusals.closed && members.closed.has(userId)) {
+            if (!record) return 'closed';
+            await record.storeClosedRefusal(null);
+            bumpLock(userId);
+            return 'closed';
+          }
+          await record?.markPaid(null);
+          bumpLock(userId);
+          try {
+            collection.insert(effect);
+            return 'inserted';
+          } catch (error) {
+            if ((error as { code?: number }).code !== 11000) throw error;
+            const [winner] = collection.find({ idempotency_key: key });
+            assertSamePointLedgerEffect(winner, effect);
+            return 'replayed';
+          }
+        });
       },
     ),
     /** Any merge pointer reads as merged; a member the store lacks is missing. */

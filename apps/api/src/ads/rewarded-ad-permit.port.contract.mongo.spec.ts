@@ -4,9 +4,16 @@ import {
   localMongoDatabaseUri,
   optionalLocalMongoUri,
 } from 'src/test-support/local-mongo-uri';
+import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
 import { createFailingView } from 'src/test-support/mongo-port-contract';
 import { MongoRewardedAdPermitAdapter } from './rewarded-ad-permit.mongo.adapter';
-import { describeRewardedAdPermitPortContract } from './rewarded-ad-permit.port.contract';
+import {
+  describeRewardedAdPermitPortContract,
+  describeRewardedAdPermitTransactionContract,
+  inTransactionOf,
+  type RewardedAdPermitContractHarness,
+  type RewardedAdPermitTransactionHarness,
+} from './rewarded-ad-permit.port.contract';
 import { RewardedAdsService } from './rewarded-ads.service';
 import {
   RewardedAdPermit,
@@ -62,7 +69,7 @@ describeLocalMongo(
       await connection?.close();
     });
 
-    describeRewardedAdPermitPortContract('MongoDB', () => ({
+    const harness = (): RewardedAdPermitContractHarness => ({
       port: () => new MongoRewardedAdPermitAdapter(permits as never),
       reset: async () => {
         await permits.deleteMany({});
@@ -81,7 +88,22 @@ describeLocalMongo(
         await connection.collection(permits.collection.name).insertMany(rows);
       },
       brokenPort: () => new MongoRewardedAdPermitAdapter(broken as never),
-    }));
+    });
+
+    describeRewardedAdPermitPortContract('MongoDB', harness);
+
+    describeRewardedAdPermitTransactionContract(
+      'MongoDB',
+      (): RewardedAdPermitTransactionHarness => ({
+        ...harness(),
+        inTransaction: (work, outcome) =>
+          inTransactionOf(
+            new MongoTransactionAdapter(connection),
+            work,
+            outcome,
+          ),
+      }),
+    );
 
     describe('RewardedAdsService on its port', () => {
       const previous = { ...process.env };

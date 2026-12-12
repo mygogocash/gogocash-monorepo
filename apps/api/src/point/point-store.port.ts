@@ -12,6 +12,7 @@ import {
   isWalletFrozen,
 } from 'src/admin/wallets/frozen-wallet-refusal';
 import { assertNotOwnMemberCredit } from 'src/admin/two-person-approval';
+import type { TransactionToken } from 'src/data-access/transaction.port';
 import type { LinkedBrandNames } from 'src/offer/customer-offer-names';
 
 import {
@@ -38,22 +39,57 @@ export type UpsertIdempotentPointResult = {
  * `creditPointsUnderMemberLock`: `inserted` or `replayed` carry the ledger row
  * under the key; `merged` (the member holds a merge pointer), `closed`
  * (`isAccountClosed`: anonymized, or a deletion scheduled; only when the
- * caller refuses closed members) and `missing` (no such member) wrote
- * nothing, the lock included.
+ * caller refuses closed members) and `missing` (no such member) wrote no
+ * points; `refused` (a refusal the caller's record had already stored, read
+ * under the lock) wrote nothing. Without a record nothing is written on a
+ * refusal, the lock included; with one, `closed` commits the lock bump with
+ * the refusal the record stored.
  */
 export type MemberLockedPointCreditResult =
   | { outcome: 'inserted'; value: Record<string, unknown> }
   | { outcome: 'replayed'; value: Record<string, unknown> }
   | { outcome: 'merged' }
   | { outcome: 'closed' }
-  | { outcome: 'missing' };
+  | { outcome: 'missing' }
+  | { outcome: 'refused' };
+
+/**
+ * The caller's own record of what a locked credit decided, read and written
+ * inside the credit's transaction, under the member lock (#9095 follow-up).
+ * The rewarded-ad writers keep it on the permit, so a refusal and the credit
+ * it refused can no longer pass each other: a refusal stored under the lock
+ * stands against every later credit of that permit, and a paid credit commits
+ * with its paid mark. `tx` is the store's token for the credit's transaction
+ * (null on a store that has none, such as the fake). A rejection from any of
+ * the three rolls the whole credit back and reaches the caller as the same
+ * error, the record's own included.
+ */
+export type MemberLockedCreditRecord = {
+  /**
+   * Read on the locked row, after the merge check: true when a refusal is
+   * already stored, and the credit answers `refused` and writes nothing.
+   */
+  refusedBefore(tx: TransactionToken | null): Promise<boolean>;
+  /**
+   * Called for a closed member, when refused: stores the refusal in the
+   * transaction that holds the lock, which then commits and answers `closed`.
+   */
+  storeClosedRefusal(tx: TransactionToken | null): Promise<void>;
+  /** Called after the insert: the paid mark, committed with the row. */
+  markPaid(tx: TransactionToken | null): Promise<void>;
+};
 
 /**
  * What a locked credit refuses besides a merged or missing member: a closed
- * member (`isAccountClosed`) only when `closed` is true. The settlement sweep
- * refuses closed members; the SSV callback still pays them (#9046).
+ * member (`isAccountClosed`) only when `closed` is true, and, with a
+ * `record`, a credit whose refusal the record already holds. The rewarded-ad
+ * writers (the SSV callback and the settlement sweep) refuse closed members
+ * and pass the permit's record (#9095 follow-up).
  */
-export type MemberLockedCreditRefusals = { closed: boolean };
+export type MemberLockedCreditRefusals = {
+  closed: boolean;
+  record?: MemberLockedCreditRecord;
+};
 
 /** `memberMergeState`: a stored merge pointer of any shape is `merged`. */
 export type MemberMergeState = 'merged' | 'open' | 'missing';
@@ -222,12 +258,16 @@ export abstract class PointStorePort {
    * closed one when `refusals.closed`. In one transaction: a row already
    * under the key answers first (`replayed`, no second write, wherever a
    * merge has moved it); else the member row is locked (`withdraw_lock_seq`,
-   * as the admin grant does) with NOT_MERGED, any stored merge pointer and
-   * then (when refused) a closed member are refused on the locked row, and
-   * the row is inserted. A refused or missing member writes nothing, the lock
-   * included (a refusal on the locked row rolls the lock back). A row under
-   * the key that a rival committed meanwhile, or a rival insert of the same
-   * key, answers `replayed` with its row, before any refusal.
+   * as the admin grant does) with NOT_MERGED, any stored merge pointer is
+   * refused on the locked row, then a refusal `refusals.record` already
+   * holds (`refused`), then (when refused) a closed member, and the row is
+   * inserted, with the record's paid mark. A refused or missing member writes
+   * no points. Without a record it writes nothing, the lock included (a
+   * refusal on the locked row rolls the lock back); with one, a closed member
+   * commits the lock bump with the refusal the record stores, and `refused`
+   * still writes nothing. A row under the key that a rival committed
+   * meanwhile, or a rival insert of the same key, answers `replayed` with
+   * its row, before any refusal.
    */
   abstract creditPointsUnderMemberLock(
     input: UpsertIdempotentPointInput,
