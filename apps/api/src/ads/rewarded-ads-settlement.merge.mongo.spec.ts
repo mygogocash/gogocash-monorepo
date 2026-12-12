@@ -1136,6 +1136,39 @@ describeLocalMongo(
         expect(await settledAtOf(permitId)).toBeInstanceOf(Date);
         expect(await reasonOf(permitId)).toBeUndefined();
       });
+
+      it('counts a permit the sweep paid as settled though a mark after the write would fail: the paid mark committed with the points (#9164 review)', async () => {
+        const warn = jest
+          .spyOn(Logger.prototype, 'warn')
+          .mockImplementation(() => undefined);
+        const member = new Types.ObjectId();
+        await users.collection.insertOne({ _id: member, withdraw_lock_seq: 1 });
+        const { permitId, at } = await consumedPermit(
+          member,
+          'tx-sweep-paid-mark',
+        );
+        // Only a mark outside the write's transaction fails.
+        const mark = permits.markSettled.bind(permits);
+        const marks = jest
+          .spyOn(permits, 'markSettled')
+          .mockImplementation(async (...args) =>
+            args[3]
+              ? mark(...args)
+              : Promise.reject(new Error('settle store down')),
+          );
+
+        await expect(
+          service.settleUnsettledPermits(new Date(at.getTime() + 30 * MINUTE)),
+        ).resolves.toEqual({ ...NONE, scanned: 1, settled: 1 });
+        expect(await points.countDocuments({ user_id: member })).toBe(1);
+        expect(await settledAtOf(permitId)).toBeInstanceOf(Date);
+        expect(await reasonOf(permitId)).toBeUndefined();
+        // One mark, in the write's transaction; none after it.
+        expect(marks.mock.calls.map((args) => args[3] !== null)).toEqual([
+          true,
+        ]);
+        expect(warn).not.toHaveBeenCalled();
+      });
     });
 
     // The point store's side of the follow-up: the record the rewarded-ad

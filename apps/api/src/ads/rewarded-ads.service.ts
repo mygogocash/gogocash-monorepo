@@ -296,6 +296,14 @@ class PermitCreditRecord implements MemberLockedCreditRecord {
   stood: Exclude<LockedCredit, 'paid'> | null = null;
   private markable: boolean | null = null;
   private storeFailure: { error: unknown } | null = null;
+  /**
+   * What the write's attempt stored on the permit in its own transaction:
+   * the paid mark (reason null) or a closed member's refusal. Cleared at
+   * each attempt's first read under the lock, since a store may run a whole
+   * attempt again (MongoDB on a write conflict, Postgres on a deadlock), and
+   * a mark of an attempt that did not commit counts for nothing.
+   */
+  private stored: { reason: PermitSettledReason | null } | null = null;
 
   constructor(
     private readonly permits: RewardedAdPermitPort,
@@ -305,6 +313,7 @@ class PermitCreditRecord implements MemberLockedCreditRecord {
   ) {}
 
   async refusedBefore(tx: TransactionToken | null): Promise<boolean> {
+    this.stored = null;
     const mark = await this.permits.findSettleMark(this.permitId, tx);
     this.markable = mark.markable;
     this.stood = isRefusalReason(mark.reason) ? mark.reason : null;
@@ -323,6 +332,7 @@ class PermitCreditRecord implements MemberLockedCreditRecord {
       this.storeFailure = { error };
       throw error;
     }
+    this.stored = { reason: 'member_closed' };
   }
 
   async markPaid(tx: TransactionToken | null): Promise<void> {
@@ -332,12 +342,24 @@ class PermitCreditRecord implements MemberLockedCreditRecord {
       (await this.permits.findSettleMark(this.permitId, tx)).markable;
     if (markable) {
       await this.permits.markSettled(this.permitId, this.at, null, tx);
+      this.stored = { reason: null };
     }
   }
 
   /** True when `error` is the rejection of this record's refusal store. */
   storeFailed(error: unknown): boolean {
     return this.storeFailure !== null && this.storeFailure.error === error;
+  }
+
+  /**
+   * True when the write's own transaction stored `reason` on the permit
+   * (null: its paid mark), so no mark is left to write after it (#9164
+   * review). False for a key paid before the write (a replay), a quest
+   * double whose mark waits for its reversal check, and a reason the write
+   * does not store.
+   */
+  settled(reason: PermitSettledReason | null): boolean {
+    return this.stored !== null && this.stored.reason === reason;
   }
 }
 
@@ -1035,10 +1057,13 @@ export class RewardedAdsService {
    * in its own transaction, so a refusal stored after the re-read here (by a
    * deletion then cancelled before the locked write) stands too (#9095
    * follow-up). A closed member's refusal is stored by the write itself, and
-   * a daily permit or a double with no reversal check is marked paid by it.
-   * Once `attempt` aborts (the permit's bound passed, or the run was told to
-   * stop), it starts no step after the write under way: no reversal check,
-   * no mark. A quest double then stays unmarked, and a later run replays its
+   * a daily permit or a double with no reversal check is marked paid by it:
+   * no mark is written after it then, so none can count a settled permit
+   * failed (#9164 review). Once `attempt` aborts (the permit's bound passed,
+   * or the run was told to stop), it starts no step after the read or write
+   * under way: no write, no reversal check, no mark. A late first read thus
+   * stores no refusal for a run that has counted the permit failed (#9164
+   * review), and a quest double stays unmarked, so a later run replays its
    * key and runs its check.
    */
   private async settlePermit(
@@ -1049,6 +1074,7 @@ export class RewardedAdsService {
   ): Promise<'settled' | 'final'> {
     const stored = await this.permits.findSettledReason(permit.permit_id);
     if (isRefusalReason(stored)) return this.settlementRefusalStands(stored);
+    assertAttemptGoesOn(attempt);
     const userId = String(permit.user_id);
     const record = this.creditRecord(permit, now);
     let reason: PermitSettledReason | null = null;
@@ -1087,7 +1113,9 @@ export class RewardedAdsService {
       reason = 'key_conflict';
     }
     assertAttemptGoesOn(attempt);
-    await this.permits.markSettled(permit.permit_id, now, reason, null);
+    if (!record.settled(reason)) {
+      await this.permits.markSettled(permit.permit_id, now, reason, null);
+    }
     if (reason === null) return 'settled';
     this.logger.error(`rewarded_ads_settlement_final reason=${reason}`);
     return 'final';

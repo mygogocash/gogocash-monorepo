@@ -569,6 +569,56 @@ describePostgres(
           points_settled_reason: null,
         });
       });
+
+      it('counts a permit the sweep paid as settled though a mark after the write would fail: the paid mark committed with the points (#9164 review)', async () => {
+        const warn = jest
+          .spyOn(Logger.prototype, 'warn')
+          .mockImplementation(() => undefined);
+        // A schema of its own: the sweep reads every unsettled permit.
+        const own = await server.createSchema('rewardedadcallbacksweepmark');
+        await applyAllMigrations(pool, own);
+        const h = harness(own);
+        const memberId = newHexId();
+        await h.addMember(memberId, 'sweep-paid-mark@example.com');
+        const permitId = await h.issued(memberId);
+        const tx = 'pg-tx-sweep-paid-mark';
+        await expect(
+          h.permits.consumeDailyBonus(permitId, new Date(), {
+            ssvTransactionId: tx,
+            pointIdempotencyKey: `ssv:${tx}`,
+            rewardPoints: 10,
+          }),
+        ).resolves.toMatchObject({ status: 'consumed' });
+        // Only a mark outside the write's transaction fails.
+        const mark = h.permits.markSettled.bind(h.permits);
+        const marks = jest
+          .spyOn(h.permits, 'markSettled')
+          .mockImplementation(async (...args) =>
+            args[3]
+              ? mark(...args)
+              : Promise.reject(new Error('settle store down')),
+          );
+
+        await expect(
+          h.service.settleUnsettledPermits(new Date(Date.now() + 11 * 60_000)),
+        ).resolves.toEqual({
+          scanned: 1,
+          settled: 1,
+          final: 0,
+          failed: 0,
+          deferred: 0,
+        });
+        expect(await h.rowsUnder(`ssv:${tx}`)).toBe(1);
+        expect(await h.permitOf(permitId)).toMatchObject({
+          points_settled_at: expect.any(Date),
+          points_settled_reason: null,
+        });
+        // One mark, in the write's transaction; none after it.
+        expect(marks.mock.calls.map((args) => args[3] !== null)).toEqual([
+          true,
+        ]);
+        expect(warn).not.toHaveBeenCalled();
+      });
     });
   },
 );

@@ -146,7 +146,9 @@ consumed permit that paid nothing, and Google's retry was answered
   after the write: marked with the points, a check that never ran (a crash,
   a stopped sweep attempt) would never run again. A Postgres database that
   migration 0067 has not reached holds no mark, and the points are paid as
-  before.
+  before. The sweep writes no second mark after a write that stored its
+  own, the paid mark or a closed member's refusal, so a store error just
+  after it cannot count a settled permit failed (#9164 review).
 - Only an ad whose points were written reads as granted (founder's
   server-only rule, 12 Dec 2026, #9095). The status's `lastGrantAt` is the
   last consumed permit with a settle mark and no reason (or
@@ -187,7 +189,11 @@ consumed permit that paid nothing, and Google's retry was answered
   under its key with its paid mark, and the next scan finds nothing to do.
   The attempt starts nothing after it (#9046 review): a quest double, whose
   mark waits for its reversal check, stays unmarked, and a later run replays
-  its paid key, runs the check and marks it.
+  its paid key, runs the check and marks it. Nor does it start the write
+  when its first read, of a refusal stored before the lock, answers after
+  the 30 seconds: no closed member's refusal is then stored for a permit
+  the run has counted failed, and a member who cancels the deletion is
+  paid by the next run (#9164 review).
 - A run that the database never answers is given up after 5 minutes
   (`SETTLEMENT_RUN_BOUND_MS`): it logs
   `rewarded_ads_settlement_run_timed_out bound_ms=300000`, and the next tick
