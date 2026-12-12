@@ -2,6 +2,7 @@
   "name": "@gogocash/tsconfig",
   "version": "0.1.0",
   "private": true,
+  "license": "UNLICENSED",
   "description": "Shared TypeScript config presets for the GoGoCash monorepo (issue #19, P4-3)",
   "files": [
     "base.json",

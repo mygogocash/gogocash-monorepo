@@ -371,6 +371,14 @@ When in doubt, treat it as one tier higher.
 - **[`apps/app/README.md`](apps/app/README.md)** — GoGoTrack Android
   cashback-detection internals
 
+## License
+
+Proprietary. Copyright (c) 2026 GOGO HOLDING Thailand Limited Partnership. All
+rights reserved. This code is not open source: no one may use, copy, modify or
+distribute it without written permission. See [`LICENSE`](LICENSE). Third-party
+parts keep their own licences, listed in
+[`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
+
 ---
 
 <div align="center">
