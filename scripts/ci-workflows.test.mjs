@@ -1299,10 +1299,11 @@ test('the CodeQL workflow scans main and a weekly schedule only, never pull requ
   const body = stripComments(read(`${GH_WORKFLOWS_DIR}/codeql.yml`));
   assert.doesNotMatch(body, /^\s*pull_request(_target)?:/m, 'CodeQL must not run on pull requests: it would add a 12 to 20 minute check to every PR');
   assert.match(body, /^\s*push:\s*\n\s*branches:\s*\[main\]/m, 'CodeQL scans pushes to main only');
+  const onBlock = body.match(/^on:\s*\n([\s\S]*?)(?=\n\S)/m)?.[1] ?? '';
   assert.match(
-    body,
-    /^\s*schedule:\s*\n\s*-\s*cron:\s*["']30 3 \* \* 1["']/m,
-    'CodeQL keeps its weekly scan on Monday 03:30 UTC',
+    onBlock,
+    /^\s+schedule:\s*\n\s+-\s*cron:\s*["']30 3 \* \* 1["']/m,
+    'CodeQL keeps its weekly scan on Monday 03:30 UTC, under on.schedule',
   );
   assert.match(body, /runs-on:\s*ubuntu-latest\b/, 'CodeQL runs on the free GitHub-hosted runner for this public repo');
   assert.match(body, /^permissions:\s*\{\}/m, 'workflow-level permissions start empty');
@@ -1313,7 +1314,7 @@ test('the CodeQL workflow scans main and a weekly schedule only, never pull requ
     assert.match(ref, /@[0-9a-f]{40}$/, `${ref} must be pinned to a full commit SHA`);
   }
   assert.doesNotMatch(body, /java-kotlin|swift/, 'Kotlin and Swift need an Expo prebuild; they are not scanned here');
-  const configFile = body.match(/config-file:\s*\.?\/?([^\s#]+)/)?.[1];
+  const configFile = body.match(/config-file:\s*(?:\.\/)?([^\s#]+)/)?.[1];
   assert.equal(configFile, '.github/codeql/codeql-config.yml', 'the workflow names the repo CodeQL config');
   assert.ok(exists(configFile), 'the config the workflow names must exist');
   assert.ok(

@@ -1248,6 +1248,9 @@ test("lockfile > mongodb > every copy is >= 7.9.0 and the mongoose override pins
     "mongodb below 7.9.0 (GHSA-c5cf-gf4q-92vj, OIDC ENVIRONMENT confusion). Keep the mongoose@9.12.3 override and regenerate package-lock.json (see Dependabot #267)",
   );
   assert.equal(manifest.overrides?.["mongoose@9.12.3"]?.mongodb, "7.9.1");
+  // A 7.9.0 prerelease still carries the flaw; the floor must reject it.
+  assert.equal(isBelowStableRelease("7.9.0-rc.1", "7.9.0"), true);
+  assert.equal(isBelowStableRelease("7.9.1", "7.9.0"), false);
 });
 
 // Dependabot #264/#265/#266 (GHSA-4x64-245j-54h4, GHSA-2xp8-p559-r942,
