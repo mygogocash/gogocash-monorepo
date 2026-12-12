@@ -964,7 +964,7 @@ describe('AdminInviteService', () => {
         token: {
           findOne: mockQuery({
             _id: 't1',
-            email: 'lady.kirsah@gmail.com',
+            email: 'admin.editor@example.com',
             role: 'editor',
           }),
         },
@@ -973,7 +973,7 @@ describe('AdminInviteService', () => {
       await expect(
         service.acceptInvite({
           token: raw,
-          email: 'Lady.Kirsah@gmail.com',
+          email: 'Admin.Editor@example.com',
           password: 'sup3rsecret',
         }),
       ).resolves.toEqual(
