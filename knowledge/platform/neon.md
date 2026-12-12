@@ -32,7 +32,8 @@ behind the data-access layer:
 - Project `gogocash`, in AWS Singapore.
 - **PostgreSQL 19**, created on 8 Dec 2026 at 00:54 UTC (re-created per
   `#6864`).
-- Two protected branches: `production` (default/live) and `preview`.
+- As of 12 Dec 2026, neither `production` nor `preview` is protected. The
+  founder is deciding branch protection and the history window.
 - Each branch uses dedicated role credentials (`neondb_owner` for migrations;
   runtime app role `gogocash_api_rw` with DML grants).
 - Automated offsite backups run via `.depot/workflows/postgres-backup.yml`
