@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { FULL_SHARE, PIPELINE, SHARDS, jestArgs, main, planUnitSpecs, readPlan } from './api-unit-affected.mjs';
+import { FULL_SHARE, PIPELINE, SHARDS, jestArgs, main, parseNameStatusZ, planUnitSpecs, readPlan } from './api-unit-affected.mjs';
 import { apiSpecFiles, planErrors } from './api-test-shards.mjs';
 import { apiGraph, moduleFileLookup } from './mongo-specs.mjs';
 
@@ -17,6 +17,7 @@ const graph = apiGraph(apiDir);
 const hasModuleFile = moduleFileLookup(apiDir);
 const plan = (event, changed) => planUnitSpecs({ event, changed, repoRoot, specs, graph, hasModuleFile });
 const modified = (...files) => files.map((file) => ({ status: 'M', file }));
+const read = (file) => readFileSync(join(repoRoot, file), 'utf8');
 
 test('a push, a schedule or a manual run takes every spec', () => {
   for (const event of ['push', 'schedule', 'workflow_dispatch', '']) {
@@ -35,6 +36,9 @@ test('a pull request that changes one source file runs that module folder and it
   const result = plan('pull_request', modified('apps/api/src/common/escape-regex.ts'));
   assert.equal(result.scope, 'affected', result.reason);
   assert.ok(result.specs.includes('src/common/escape-regex.spec.ts'), 'the file\'s own spec');
+  // An importer outside the module folder: this spec imports ../common/escape-regex.
+  assert.match(read('apps/api/src/catalog/commerce-security.spec.ts'), /from '\.\.\/common\/escape-regex'/);
+  assert.ok(result.specs.includes('src/catalog/commerce-security.spec.ts'), 'a spec that imports the changed file');
   assert.ok(result.specs.length >= SHARDS && result.specs.length < specs.length * FULL_SHARE, `${result.specs.length} of ${specs.length}`);
   assert.ok(result.specs.every((spec) => spec.startsWith('src/') && spec.endsWith('.spec.ts')));
   assert.equal(new Set(result.specs).size, result.specs.length, 'no spec twice');
@@ -130,6 +134,9 @@ test('the join\'s plan check: a full plan lists nothing, an affected plan is exa
   assert.deepEqual(planErrors({ scope: 'full', specs: [] }, ['a.spec.ts']), []);
   assert.deepEqual(planErrors({ scope: 'full', specs: ['src/a.spec.ts'] }, ['a.spec.ts']), ['a full plan must list no specs']);
   assert.deepEqual(planErrors({ scope: 'some' }, []), ['the plan\'s scope "some" is not full or affected']);
+  // A plan file holding JSON null fails the check too; the join runs it on any value that parsed.
+  assert.deepEqual(planErrors(null, ['a.spec.ts']), ['the plan\'s scope "undefined" is not full or affected']);
+  assert.match(read('scripts/ci/api-test-shards.mjs'), /if \(plan !== undefined\) errors\.push\(\.\.\.planErrors\(plan, listed\)\);/);
   assert.deepEqual(planErrors({ scope: 'affected', specs: ['src/a.spec.ts', 'src/b.spec.ts'] }, ['a.spec.ts', 'b.spec.ts']), []);
   assert.deepEqual(planErrors({ scope: 'affected', specs: ['src/a.spec.ts', 'src/c.spec.ts'] }, ['a.spec.ts', 'b.spec.ts']), [
     'the plan picks c.spec.ts, but jest does not list it',
@@ -162,4 +169,18 @@ test('plan writes the file, the step output and the job summary; jest-args print
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('the change reader keeps every path as git stores it, a Thai name or a tab included', () => {
+  const thai = 'apps/api/src/catalog/fixtures/\u0e44\u0e17\u0e22.json';
+  assert.deepEqual(parseNameStatusZ(`D\0${thai}\0M\0apps/api/src/a\tb.ts\0`), [
+    { status: 'D', file: thai },
+    { status: 'M', file: 'apps/api/src/a\tb.ts' },
+  ]);
+  assert.deepEqual(parseNameStatusZ(''), []);
+  assert.throws(() => parseNameStatusZ('M\0'), /odd number of fields/);
+  // So a deleted Thai-named file under apps/api takes every spec.
+  const result = plan('pull_request', [...parseNameStatusZ(`D\0${thai}\0`), ...modified('apps/api/src/common/escape-regex.ts')]);
+  assert.equal(result.scope, 'full');
+  assert.match(result.reason, /is deleted or renamed$/);
 });

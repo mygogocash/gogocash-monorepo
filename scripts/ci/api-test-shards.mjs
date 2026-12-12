@@ -414,7 +414,9 @@ function join_(args, { repoRoot, log, error }) {
   const listed = underRoot(readJson(resolve(args.list), errors, "jest's list of spec files") ?? [], rootDir, errors, "jest's list");
   if (listed.length === 0) errors.push("jest's list of spec files is empty");
   const plan = readJson(resolve(args.plan), errors, "the shards' plan");
-  if (plan) errors.push(...planErrors(plan, listed));
+  // Any value that parsed, null included, must pass the check: only a file
+  // that did not read (already an error) skips it.
+  if (plan !== undefined) errors.push(...planErrors(plan, listed));
   const full = plan?.scope === 'full';
   log(`plan: ${plan?.scope} (${plan?.reason})`);
   const partition = partitionErrors(listed, shards);

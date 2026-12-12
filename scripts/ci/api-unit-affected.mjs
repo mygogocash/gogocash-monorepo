@@ -76,25 +76,34 @@ export const SHARDS = 3;
 const SCOPES = ['full', 'affected'];
 
 /**
+ * The records of `git diff --name-status -z`: a status, then its path, each
+ * ended by NUL, as `{ status, file }`. -z keeps every path as it is: without
+ * it git quotes a path with a tab, a quote or a non-ASCII letter, and the
+ * quoted path would not start with apps/api/.
+ */
+export function parseNameStatusZ(out) {
+  const fields = out.split('\0');
+  if (fields.at(-1) === '') fields.pop();
+  if (fields.length % 2 !== 0) throw new Error('git diff --name-status -z gave an odd number of fields');
+  const records = [];
+  for (let i = 0; i < fields.length; i += 2) records.push({ status: fields[i], file: fields[i + 1] });
+  return records;
+}
+
+/**
  * The files a merge commit changes against its first parent, from
- * `git diff --name-status --no-renames HEAD^1 HEAD`: `{ status, file }` per
- * line (A, M, D, T; --no-renames turns a rename into D and A).
+ * `git diff --name-status -z --no-renames HEAD^1 HEAD` (statuses A, M, D, T;
+ * --no-renames turns a rename into D and A).
  */
 function changedAgainstFirstParent(repoRoot = REPO_ROOT) {
-  const out = execFileSync('git', ['diff', '--name-status', '--no-renames', 'HEAD^1', 'HEAD'], {
+  const out = execFileSync('git', ['diff', '--name-status', '-z', '--no-renames', 'HEAD^1', 'HEAD'], {
     cwd: repoRoot,
     encoding: 'utf8',
     stdio: ['ignore', 'pipe', 'pipe'],
     env: scrubGitEnv(),
     maxBuffer: 64 * 1024 * 1024,
   });
-  return out
-    .split('\n')
-    .filter(Boolean)
-    .map((line) => {
-      const [status, ...rest] = line.split('\t');
-      return { status: status.trim(), file: rest.join('\t') };
-    });
+  return parseNameStatusZ(out);
 }
 
 /**
