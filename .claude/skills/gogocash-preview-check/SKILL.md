@@ -546,9 +546,14 @@ file paths and a few status lines, never the password.
   login and the password are typed only into a form whose own document is
   exactly on `https://preview.gogocash.co` (scheme, host and port), checked
   inside the page in the same step that sets the value (`typeOnPreview`), so
-  a page a redirect took off the preview gets nothing. Playwright's `fill()`
-  is not used: it focuses the field and then inserts the text through the page
-  keyboard, so a navigation in between would send the text to the new page.
+  a page a redirect took off the preview gets nothing. That step runs in an
+  isolated world the script creates over the DevTools protocol, not in the
+  page's own world: page scripts share the document but none of that world's
+  objects, so they cannot change what the check reads or see the value before
+  it is in the field. Playwright's `fill()` and `evaluate()` run in the page's
+  world and are not used; `fill()` also focuses the field and then inserts the
+  text through the page keyboard, so a navigation in between would send the
+  text to the new page.
   The browser's own Firebase key is bound to staging too: the
   password goes to Firebase before it reaches the preview API, so every request
   to Firebase Auth is held until its Web API key resolves, through Firebase's
@@ -605,7 +610,7 @@ file paths and a few status lines, never the password.
   `security delete-generic-password -s gogocash-preview-test-member -a pixel-test-member@example.com`.
   (`/account-deletion` on the web is an information page, not the action.)
 - **Tests:** `node --test .claude/skills/gogocash-preview-check/scripts/preview-member-lib.test.mjs .claude/skills/gogocash-preview-check/scripts/preview-member-capture.test.mjs`
-  (no network and no keychain). Four cases drive a local Chrome or Chromium
+  (no network and no keychain). Five cases drive a local Chrome or Chromium
   and fail when neither can start, as the capture needs one too: a skipped
   case would let a regression pass. One loads blank pages for the loading
   selector. One starts Chrome as the capture does and checks that no
@@ -615,7 +620,11 @@ file paths and a few status lines, never the password.
   without the rule does reach the stand-in, so the case proves the rule and
   not the request guard. One serves the sign-in form on the preview origin and
   on near misses (a trailing dot, another port, `http`, a look-alike host) and
-  checks that only the preview origin receives the value. The second file runs
+  checks that only the preview origin receives the value. One serves pages
+  whose scripts redefine the field's document to claim another origin and
+  replace the field's value setter: a page off the preview that claims to be
+  on it still gets nothing, and on the preview the value is typed without the
+  page's setter seeing it. The second file runs
   the real script on inputs it refuses before the network, the keychain and
   the browser, and checks that the script starts Chrome and types only through
   the guarded helpers. The member login case runs behind a dead local proxy,

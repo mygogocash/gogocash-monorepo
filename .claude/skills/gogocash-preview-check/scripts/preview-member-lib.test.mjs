@@ -760,6 +760,64 @@ test("the password is typed only into a form whose own document is exactly on ht
       await assert.rejects(typeOnPreview(page, "input[type=password]", SENTINEL, "password"), notTyped, attribute);
       assert.deepEqual(await formState(page), { value: "", changes: 0 }, attribute);
     }
+
+    // A typing step that throws (here, the selector names the form, not a field) is a refusal.
+    await page.goto("https://preview.gogocash.co/login");
+    await assert.rejects(typeOnPreview(page, "form", SENTINEL, "password"), notTyped, "a step that throws");
+    assert.deepEqual(await formState(page), { value: "", changes: 0 }, "a step that throws");
+  } finally {
+    await browser.close();
+  }
+});
+
+/**
+ * A page script that tries to steer the typing from the page's own world: it
+ * redefines `ownerDocument`, on the password field and on every node, as a
+ * document on `claim`, and replaces the inputs' native value setter with one
+ * that records each value it is given in `window.seen`. It runs after the
+ * form's own script, so the form still sees typing as React would.
+ */
+const steering = (claim) => `<script>
+  window.seen = [];
+  const claimed = { location: { origin: ${JSON.stringify(claim)} } };
+  const password = document.querySelector("input[type=password]");
+  Object.defineProperty(password, "ownerDocument", { get: () => claimed });
+  Object.defineProperty(Node.prototype, "ownerDocument", { get: () => claimed });
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value");
+  Object.defineProperty(HTMLInputElement.prototype, "value", {
+    configurable: true,
+    get() { return setter.get.call(this); },
+    set(v) { window.seen.push(String(v)); setter.set.call(this, v); },
+  });
+</script>`;
+
+test("page scripts can neither pass another origin off as the preview nor see the typing, which runs in a world of its own", async () => {
+  const browser = await launchMemberBrowser(chromium(), { extraRules: STAND_IN });
+  try {
+    const context = await browser.newContext();
+    // Every page is served from here. A page off the preview claims to be on
+    // it, and the preview page claims to be elsewhere.
+    await context.route("**/*", (route) => {
+      const onPreview = new URL(route.request().url()).hostname === "preview.gogocash.co";
+      const claim = onPreview ? "https://elsewhere.test" : "https://preview.gogocash.co";
+      return route.fulfill({ contentType: "text/html", body: SIGN_IN_FORM + steering(claim) });
+    });
+    const page = await context.newPage();
+    const claimed = () =>
+      page.evaluate(() => document.querySelector("input[type=password]").ownerDocument.location.origin);
+    const seen = () => page.evaluate(() => window.seen);
+
+    await page.goto("https://elsewhere.test/login");
+    assert.equal(await claimed(), "https://preview.gogocash.co", "the page claims the preview");
+    await assert.rejects(typeOnPreview(page, "input[type=password]", SENTINEL, "password"), notTyped);
+    assert.deepEqual(await formState(page), { value: "", changes: 0 });
+    assert.deepEqual(await seen(), []);
+
+    await page.goto("https://preview.gogocash.co/login");
+    assert.equal(await claimed(), "https://elsewhere.test", "the page claims to be elsewhere");
+    await typeOnPreview(page, "input[type=password]", SENTINEL, "password");
+    assert.deepEqual(await formState(page), { value: SENTINEL, changes: 1 }, "typed as React would see it");
+    assert.deepEqual(await seen(), [], "the page's own setter never saw the value");
   } finally {
     await browser.close();
   }

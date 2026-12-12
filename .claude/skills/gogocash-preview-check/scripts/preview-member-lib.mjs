@@ -136,18 +136,26 @@ export async function launchMemberBrowser(chromium, { extraRules = [] } = {}) {
   return chromium.launch({ channel: "chrome", ...options }).catch(() => chromium.launch(options));
 }
 
+/** The isolated world typeOnPreview types from. */
+const TYPING_WORLD = "gogocash-preview-typing";
+
 /**
- * Runs inside the page (Playwright serializes it, so it must stay
- * self-contained). Types `value` into the input `el` only when the input's own
- * document is exactly on `origin`. The check and the typing are one step, so
- * no navigation can come between them. The value goes in through the input's
+ * Runs in the page, in typeOnPreview's isolated world (sent as source, so it
+ * must stay self-contained). Types `value` into the field `selector` only when
+ * the document is exactly on `origin`. Returns null when it typed, else why it
+ * did not. The origin is read first, from `location`, which no page script can
+ * replace or shadow, and nothing a page could define runs before the
+ * comparison, so a call that landed in any other world would still refuse a
+ * document that is not on `origin`. The value goes in through the input's
  * native setter, then `input` and `change` events, which React (and so React
- * Native Web) reads as typing. Returns null when it typed, else why it did not.
+ * Native Web) reads as typing.
  */
-function typeIntoInputOn(el, { value, origin }) {
+function typeIntoFieldOn({ selector, value, origin }) {
+  const here = location.origin;
+  if (here !== origin) return `the form is on "${here}", not ${origin}`;
+  const el = document.querySelector(selector);
+  if (el === null) return "the field is gone";
   if (el.disabled || el.readOnly) return "the field cannot be edited";
-  const here = el.ownerDocument.location.origin;
-  if (here !== origin) return `the form is on ${JSON.stringify(here)}, not ${origin}`;
   el.focus();
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, value);
   el.dispatchEvent(new Event("input", { bubbles: true }));
@@ -156,18 +164,36 @@ function typeIntoInputOn(el, { value, origin }) {
 }
 
 /**
- * Types `value` into the sign-in field `selector` only when the field's
- * document is exactly on https://preview.gogocash.co, checked in the same step
- * as the typing (typeIntoInputOn). Playwright's fill() is not used: it focuses
- * the field and then types through the page's keyboard into whatever has focus,
- * so a navigation between the two would put the text into the new page.
- * Throws RefusedError, having typed nothing, when the origin is any other.
+ * Types `value` into the sign-in field `selector` only when the page's document
+ * is exactly on https://preview.gogocash.co. The check and the typing are one
+ * call (typeIntoFieldOn), so no navigation can come between them, and the call
+ * runs in an isolated world created over the DevTools protocol: page scripts
+ * share the document but none of that world's objects, so they can neither
+ * change what the check reads nor see the value before it is in the field.
+ * Playwright's fill() and evaluate() run in the page's own world, so neither is
+ * used. Throws RefusedError, having typed nothing, when the origin is any other.
  */
 export async function typeOnPreview(page, selector, value, what) {
-  const field = page.locator(selector);
-  await field.waitFor({ state: "visible" });
-  const reason = await field.evaluate(typeIntoInputOn, { value, origin: PREVIEW_WEB_ORIGIN });
-  if (reason !== null) throw new RefusedError(`the ${what} was not typed: ${reason}`);
+  await page.locator(selector).waitFor({ state: "visible" });
+  const cdp = await page.context().newCDPSession(page);
+  try {
+    const { frameTree } = await cdp.send("Page.getFrameTree");
+    const { executionContextId } = await cdp.send("Page.createIsolatedWorld", {
+      frameId: frameTree.frame.id,
+      worldName: TYPING_WORLD,
+    });
+    const { result, exceptionDetails } = await cdp.send("Runtime.callFunctionOn", {
+      functionDeclaration: String(typeIntoFieldOn),
+      executionContextId,
+      arguments: [{ value: { selector, value, origin: PREVIEW_WEB_ORIGIN } }],
+      returnByValue: true,
+    });
+    const reason = exceptionDetails ? "the typing step threw" : result.value;
+    if (reason !== null) throw new RefusedError(`the ${what} was not typed: ${reason}`);
+  } finally {
+    // A page that has closed has no session left to detach.
+    await cdp.detach().catch(() => {});
+  }
 }
 
 /**
