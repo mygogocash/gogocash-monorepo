@@ -84,10 +84,18 @@ export function FaqsGuide(props: FaqsGuideProps) {
   // The topic the page opened on (a ?section= link's group, or All), read once as before.
   // A topic pressed since is kept with it, so a link to another group still opens there.
   const [openedOn] = useState<FaqsGuideFilter>(props.initialFilter);
-  const filter =
+  const kept =
     view.topic !== null && view.topic.openedOn === openedOn
       ? view.topic.filter
       : openedOn;
+  // A topic whose group the market has hidden since (referral) falls back to the topic the
+  // page opened on, then to All, so the page never selects a button it no longer draws.
+  const topics = faqsGuideFilters(props.groups);
+  const filter = topics.includes(kept)
+    ? kept
+    : topics.includes(openedOn)
+      ? openedOn
+      : "all";
   const setFilter = (next: FaqsGuideFilter) =>
     setView((current) => ({ ...current, topic: { filter: next, openedOn } }));
   const setQuery = (next: string) =>
@@ -154,7 +162,7 @@ export function FaqsGuide(props: FaqsGuideProps) {
         {!searching ? (
           <>
             <ScrollView contentContainerStyle={styles.chips} horizontal showsHorizontalScrollIndicator={false} style={styles.chipsRow} testID="faqs-guide-chips">
-              {faqsGuideFilters(props.groups).map((id) => {
+              {topics.map((id) => {
                 const on = id === filter;
                 const label = tc(id === "all" ? "All" : FAQS_GUIDE_GROUP_WORDS[id].chip);
                 return (
