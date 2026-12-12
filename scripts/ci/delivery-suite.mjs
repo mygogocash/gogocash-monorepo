@@ -19,7 +19,9 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+// DELIVERY_SUITE_ROOT is for delivery-suite.test.mjs only: it points the
+// runner at a fixture package.json. CI never sets it.
+const ROOT = process.env.DELIVERY_SUITE_ROOT || join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 export const SCRIPT_NAME = 'test:delivery-scripts';
 
 /**

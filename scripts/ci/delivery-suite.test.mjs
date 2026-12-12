@@ -3,6 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { deliverySegments, parseShard, SCRIPT_NAME } from './delivery-suite.mjs';
 
@@ -35,24 +36,40 @@ test('parseShard takes index/total and refuses anything else', () => {
   }
 });
 
-test('the two shards together run every test file exactly once', () => {
+test('the runner\'s two shards together run every file of every node --test part exactly once', () => {
+  // The fixture root has its own package.json, so this runs
+  // delivery-suite.mjs itself: its parsing, its option order and its loop
+  // over the && parts.
   const dir = mkdtempSync(join(tmpdir(), 'delivery-suite-'));
-  const files = [];
   for (let i = 1; i <= 5; i += 1) {
-    const file = join(dir, `f${i}.test.mjs`);
-    writeFileSync(file, `import test from 'node:test';\ntest('file ${i}', () => {});\n`);
-    files.push(file);
+    writeFileSync(join(dir, `f${i}.test.mjs`), `import test from 'node:test';\ntest('file ${i}', () => {});\n`);
   }
+  writeFileSync(join(dir, 'package.json'), JSON.stringify({
+    scripts: { [SCRIPT_NAME]: 'node --test f1.test.mjs f2.test.mjs f3.test.mjs && node --test f4.test.mjs f5.test.mjs' },
+  }));
   // A child of a node --test run inherits NODE_TEST_CONTEXT and reports to the
-  // parent instead of printing, so the child gets an env without it. Node 23
-  // and later print the spec format by default, so the child asks for TAP.
-  const env = { ...process.env };
+  // parent instead of printing, so the child gets an env without it.
+  const env = { ...process.env, DELIVERY_SUITE_ROOT: dir };
   delete env.NODE_TEST_CONTEXT;
+  const runner = fileURLToPath(new URL('./delivery-suite.mjs', import.meta.url));
   const ran = [];
   for (const shard of ['1/2', '2/2']) {
-    const run = spawnSync(process.execPath, ['--test', '--test-reporter=tap', `--test-shard=${shard}`, ...files], { encoding: 'utf8', env });
-    assert.equal(run.status, 0, run.stderr);
-    ran.push(...[...run.stdout.matchAll(/^ok \d+ - (file \d+)$/gm)].map((m) => m[1]));
+    const run = spawnSync(process.execPath, [runner, '--shard', shard], { encoding: 'utf8', env });
+    assert.equal(run.status, 0, `${run.stdout}${run.stderr}`);
+    // Node 23 and later print the spec format when stdout is not a TTY too;
+    // older versions print TAP. Read either.
+    ran.push(...[...run.stdout.matchAll(/^(?:ok \d+ - |\u2714 )(file \d+)\b/gm)].map((m) => m[1]));
   }
   assert.deepEqual(ran.sort(), ['file 1', 'file 2', 'file 3', 'file 4', 'file 5']);
+});
+
+test('the runner fails when a shard fails', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'delivery-suite-fail-'));
+  writeFileSync(join(dir, 'f1.test.mjs'), "import test from 'node:test';\ntest('fails', () => { throw new Error('boom'); });\n");
+  writeFileSync(join(dir, 'package.json'), JSON.stringify({ scripts: { [SCRIPT_NAME]: 'node --test f1.test.mjs' } }));
+  const env = { ...process.env, DELIVERY_SUITE_ROOT: dir };
+  delete env.NODE_TEST_CONTEXT;
+  const runner = fileURLToPath(new URL('./delivery-suite.mjs', import.meta.url));
+  const run = spawnSync(process.execPath, [runner, '--shard', '1/1'], { encoding: 'utf8', env });
+  assert.notEqual(run.status, 0);
 });
