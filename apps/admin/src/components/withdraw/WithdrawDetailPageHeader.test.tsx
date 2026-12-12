@@ -227,13 +227,25 @@ describe("WithdrawDetailPageHeader heading", () => {
   });
 
   it("given the header alone > then it sends no request of its own", async () => {
+    // The header's queries name no query function, so a client with none
+    // could not show one running. This default stands in for any request:
+    // a header query that ran would call it.
+    const anyRequest = vi.fn(async () => null);
     for (const from of ["users", "mycashback"]) {
       mocks.searchParams = new URLSearchParams(`from=${from}`);
-      renderWith(newQueryClient());
+      renderWith(
+        new QueryClient({
+          defaultOptions: {
+            queries: { queryFn: anyRequest, retry: false },
+            mutations: { retry: false },
+          },
+        }),
+      );
       // Past a render and a microtask turn, where a query would have started.
       await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
       cleanup();
     }
+    expect(anyRequest).not.toHaveBeenCalled();
     expect(fetcher).not.toHaveBeenCalled();
     expect(fetcherPost).not.toHaveBeenCalled();
   });
