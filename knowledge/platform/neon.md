@@ -3,16 +3,20 @@ type: Policy
 title: Neon Postgres (live)
 description: Production and preview run on Neon PostgreSQL 19 in AWS Singapore. Rules for credentials, migrations, and the Railway Mongo rollback copy.
 tags: [audience:internal, platform, money-path]
-timestamp: 2026-12-10T00:00:00Z
+timestamp: 2026-12-12T00:00:00Z
 ---
 
 # Neon Postgres (live)
 
 **Production and preview are live on Neon PostgreSQL 19** (AWS Singapore,
-project `gogocash`). Cutover completed in Dec 2026 with `DATA_STORE=postgres`
-and `POSTGRES_PRODUCTION_ENABLED=1` active on `gogocash-api` and
-`gogocash-worker`. Railway MongoDB `rs0` (`MongoDB` / `mongo-preview`) is kept
-warm for rollback only during the soak window. See
+project `gogocash`; `production` is the default branch and `preview` is a
+child of `production`). Cutover completed in Dec 2026: the API and the worker
+run as Cloudflare Containers (`gogocash-api` and `gogocash-worker`) with
+`DATA_STORE=postgres` and `POSTGRES_PRODUCTION_ENABLED=1`. The four retired
+Railway services (`gogocash-api`, `gogocash-worker`, `gogocash-api-preview`,
+`mongo-preview`) were deleted on 10 Dec 2026. Only `MongoDB` and `mongo-backup`
+remain on Railway, as a read-only archive copy that is eligible for deletion
+after about 17 Dec 2026. See
 [production-cutover-status](../delivery/production-cutover-status.md),
 [environments](../delivery/environments.md), and [backups](./backups.md).
 
@@ -26,10 +30,17 @@ behind the data-access layer:
 ## State of the Neon project (live Dec 2026)
 
 - Project `gogocash`, in AWS Singapore.
-- **PostgreSQL 19** (re-created per `#6864`).
-- Two protected branches: `production` (default/live) and `preview`.
-- Each branch uses dedicated role credentials (`neondb_owner` for migrations;
-  runtime app role `gogocash_api_rw` with DML grants).
+- **PostgreSQL 19**, created on 8 Dec 2026 at 00:54 UTC (re-created per
+  `#6864`).
+- As of 12 Dec 2026, neither `production` nor `preview` is protected. The
+  founder is deciding branch protection and the history window.
+- Each branch uses dedicated role credentials. The roles are `gogocash_migrator`
+  (runs the migrations and owns the objects), `gogocash_api_a` and
+  `gogocash_api_b` (the API's rotation pair; `gogocash_api` is a single-slot
+  alias), `gogocash_worker` (the worker) and `gogocash_readonly` (audit and
+  analytics). The four app logins inherit `gogocash_api_rw`, a NOLOGIN
+  group that holds the DML grants and no DDL. See
+  [postgres-access-and-rotation](../../docs/runbooks/postgres-access-and-rotation.md).
 - Automated offsite backups run via `.depot/workflows/postgres-backup.yml`
   (`BACKUP_LABEL: depot-neon`, AES-256-GCM encrypted to private Cloudflare R2)
   and are verified weekly by `.depot/workflows/postgres-restore-drill.yml`.

@@ -11,7 +11,7 @@
  * rules (https://squawkhq.com/docs/rules).
  *
  * SETTINGS. tools/squawk/squawk.toml, always passed with --config, so no other
- * .squawk.toml is read: PostgreSQL 18; each file runs in one transaction,
+ * .squawk.toml is read: PostgreSQL 19; each file runs in one transaction,
  * because the runner wraps it in one (apply-migration.ts), so a migration sets
  * its timeouts with SET LOCAL; and prefer-bigint-over-int is off, because the
  * money-core files keep counts as integer on purpose (0005_core_users.sql).
