@@ -49,6 +49,11 @@ const LIVENESS_WATCHDOG_SCHEDULE_FILES = new Set([
   // worker would stop the note AND the alarm — the blind spot it exists to
   // close.
   'ops-alert/scheduler-healthy-digest.cron.ts',
+  // #6431 part B: reads the lock row and the database size and feeds two alerts.
+  // The API containers run with CRON_ENABLED=false and never hold the lock, so
+  // they are the ones that can notice a lock that ran out; a gated copy would
+  // run only on the worker whose lock it is meant to check.
+  'ops-alert/database-status.cron.ts',
 ]);
 const ACTIVE_SCHEDULE_DECORATOR = /^\s*@(Cron|Interval|Timeout)\(/;
 

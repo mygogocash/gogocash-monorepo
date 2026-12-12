@@ -362,7 +362,10 @@ describe('PostgresAlertMonitor (#6431)', () => {
 
   it('7) pg.scheduler_lock_owner: fires on missing/expired/wrong owner and resolves when expected owner holds valid lease', () => {
     const events: PostgresAlertEvent[] = [];
+    // One look is enough for this test. The wait for a second look has its own
+    // tests in the part B block at the end of the file.
     const monitor = new PostgresAlertMonitor({
+      schedulerLockAnomalyThreshold: 1,
       onAlert: (e) => events.push(e),
     });
 
@@ -871,5 +874,205 @@ describe('PostgresAlertMonitor delivery hooks (#6431)', () => {
     const events = monitor.getEvents();
     expect(events).toHaveLength(200);
     expect(events[events.length - 1]?.state).toBe('resolved');
+  });
+});
+
+describe('PostgresAlertMonitor scheduler lock and budget feeds (#6431, part B)', () => {
+  const MINE = 'owner-of-this-process';
+  const OTHER = 'owner-of-another-process';
+
+  const unexpectedOwner = {
+    expectedOwner: MINE,
+    actualOwner: OTHER,
+    expired: false,
+  };
+  const expiredLease = {
+    expectedOwner: MINE,
+    actualOwner: MINE,
+    expired: true,
+  };
+  const healthy = {
+    expectedOwner: MINE,
+    actualOwner: MINE,
+    expired: false,
+  };
+
+  describe('the scheduler lock waits for a second bad look', () => {
+    it('does not fire on the first anomalous look, and fires on the second in a row', () => {
+      const events: PostgresAlertEvent[] = [];
+      const monitor = new PostgresAlertMonitor({
+        onAlert: (e) => events.push(e),
+      });
+
+      expect(monitor.recordSchedulerLockStatus(unexpectedOwner)).toBeNull();
+      expect(monitor.getState('pg.scheduler_lock_owner')).toBe('ok');
+      // The metric follows the latest look; only the alert waits.
+      expect(monitor.getMetrics().schedulerLockHealthy).toBe(0);
+
+      const fired = monitor.recordSchedulerLockStatus(unexpectedOwner);
+      expect(fired).toMatchObject({
+        code: 'pg.scheduler_lock_owner',
+        state: 'firing',
+        message: 'Scheduler lock anomaly detected: unexpected owner.',
+      });
+      expect(events).toHaveLength(1);
+    });
+
+    it('counts only looks in a row: a healthy look in between starts the count again', () => {
+      const monitor = new PostgresAlertMonitor();
+
+      monitor.recordSchedulerLockStatus(unexpectedOwner);
+      monitor.recordSchedulerLockStatus(healthy);
+      expect(monitor.recordSchedulerLockStatus(unexpectedOwner)).toBeNull();
+      expect(monitor.getState('pg.scheduler_lock_owner')).toBe('ok');
+
+      expect(monitor.recordSchedulerLockStatus(unexpectedOwner)).toMatchObject({
+        state: 'firing',
+      });
+    });
+
+    it('counts two different anomalies in a row, and names the latest one', () => {
+      const monitor = new PostgresAlertMonitor();
+
+      monitor.recordSchedulerLockStatus(expiredLease);
+      const fired = monitor.recordSchedulerLockStatus(unexpectedOwner);
+
+      expect(fired).toMatchObject({
+        state: 'firing',
+        message: 'Scheduler lock anomaly detected: unexpected owner.',
+      });
+    });
+
+    it('resolves on the first healthy look: only raising waits', () => {
+      const monitor = new PostgresAlertMonitor();
+      monitor.recordSchedulerLockStatus(expiredLease);
+      monitor.recordSchedulerLockStatus(expiredLease);
+      expect(monitor.getState('pg.scheduler_lock_owner')).toBe('firing');
+
+      const resolved = monitor.recordSchedulerLockStatus(healthy);
+
+      expect(resolved).toMatchObject({
+        code: 'pg.scheduler_lock_owner',
+        state: 'resolved',
+      });
+      expect(monitor.getMetrics().schedulerLockHealthy).toBe(1);
+    });
+
+    it('keeps one firing event while the anomaly lasts, however many looks see it', () => {
+      const events: PostgresAlertEvent[] = [];
+      const monitor = new PostgresAlertMonitor({
+        onAlert: (e) => events.push(e),
+      });
+
+      for (let look = 0; look < 6; look += 1) {
+        monitor.recordSchedulerLockStatus(expiredLease);
+      }
+
+      expect(events.map((event) => event.state)).toEqual(['firing']);
+    });
+
+    it('fires on the first look when the threshold is 1', () => {
+      const monitor = new PostgresAlertMonitor({
+        schedulerLockAnomalyThreshold: 1,
+      });
+
+      expect(monitor.recordSchedulerLockStatus(expiredLease)).toMatchObject({
+        state: 'firing',
+      });
+    });
+
+    it('needs as many looks in a row as the threshold says', () => {
+      const monitor = new PostgresAlertMonitor({
+        schedulerLockAnomalyThreshold: 3,
+      });
+
+      expect(monitor.recordSchedulerLockStatus(expiredLease)).toBeNull();
+      expect(monitor.recordSchedulerLockStatus(expiredLease)).toBeNull();
+      expect(monitor.recordSchedulerLockStatus(expiredLease)).toMatchObject({
+        state: 'firing',
+      });
+    });
+  });
+
+  describe('the budget text names only what was fed', () => {
+    it('says storage and its limit when only storage is fed, and gives no cost figure', () => {
+      const events: PostgresAlertEvent[] = [];
+      const monitor = new PostgresAlertMonitor({
+        onAlert: (e) => events.push(e),
+      });
+
+      monitor.recordBudgetStatus({
+        storageUsedBytes: 850,
+        storageQuotaBytes: 1000,
+      });
+      monitor.recordBudgetStatus({
+        storageUsedBytes: 700,
+        storageQuotaBytes: 1000,
+      });
+
+      expect(events.map((event) => event.message)).toEqual([
+        'Database budget threshold exceeded (storage 85% of its limit).',
+        'Database storage (70%) back within budget.',
+      ]);
+    });
+
+    it('says cost and its budget when only cost is fed, and gives no storage figure', () => {
+      const events: PostgresAlertEvent[] = [];
+      const monitor = new PostgresAlertMonitor({
+        onAlert: (e) => events.push(e),
+      });
+
+      monitor.recordBudgetStatus({ costUsd: 85, costBudgetUsd: 100 });
+      monitor.recordBudgetStatus({ costUsd: 30, costBudgetUsd: 100 });
+
+      expect(events.map((event) => event.message)).toEqual([
+        'Database budget threshold exceeded (cost 85% of its budget).',
+        'Database cost (30%) back within budget.',
+      ]);
+    });
+
+    it('names both when both are fed', () => {
+      const events: PostgresAlertEvent[] = [];
+      const monitor = new PostgresAlertMonitor({
+        onAlert: (e) => events.push(e),
+      });
+
+      monitor.recordBudgetStatus({ storagePercent: 90, costBudgetPercent: 95 });
+      monitor.recordBudgetStatus({ storagePercent: 40, costBudgetPercent: 30 });
+
+      expect(events.map((event) => event.message)).toEqual([
+        'Database budget threshold exceeded (storage 90% of its limit, cost 95% of its budget).',
+        'Database storage (40%) and cost (30%) back within budget.',
+      ]);
+    });
+
+    it('keeps a figure it was given earlier when a later call feeds only the other input', () => {
+      const events: PostgresAlertEvent[] = [];
+      const monitor = new PostgresAlertMonitor({
+        onAlert: (e) => events.push(e),
+      });
+
+      monitor.recordBudgetStatus({ storagePercent: 90 });
+      monitor.recordBudgetStatus({ costBudgetPercent: 10 });
+      monitor.recordBudgetStatus({ storagePercent: 20 });
+
+      expect(events.map((event) => event.message)).toEqual([
+        'Database budget threshold exceeded (storage 90% of its limit).',
+        'Database storage (20%) and cost (10%) back within budget.',
+      ]);
+    });
+
+    it('never calls the database a Neon one: the figures come from the database itself', () => {
+      const events: PostgresAlertEvent[] = [];
+      const monitor = new PostgresAlertMonitor({
+        onAlert: (e) => events.push(e),
+      });
+
+      monitor.recordBudgetStatus({ storagePercent: 90 });
+      monitor.recordBudgetStatus({ storagePercent: 10 });
+
+      expect(events).toHaveLength(2);
+      for (const event of events) expect(event.message).not.toMatch(/neon/i);
+    });
   });
 });

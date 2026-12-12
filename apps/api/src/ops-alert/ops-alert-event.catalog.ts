@@ -2627,7 +2627,7 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
     label: 'Scheduled work lock is wrong (ops)',
     headline: 'scheduler lock',
     meaning:
-      'The record that says which machine runs the scheduled work is missing, has run out, or names a different machine than expected. Scheduled work may be running twice or not at all.',
+      'The record that says which machine runs the scheduled work has run out, or names a different machine than the one that should hold it. Scheduled work may be running twice or not at all.',
     firstCheck:
       'Check the scheduled work alerts (stopped, or two machines) and the API and worker container logs on Cloudflare.',
   }),

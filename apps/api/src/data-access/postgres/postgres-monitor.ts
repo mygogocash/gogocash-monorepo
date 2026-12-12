@@ -48,6 +48,13 @@ export interface PostgresMonitorOptions {
   storageBudgetPercentThreshold?: number;
   costBudgetPercentThreshold?: number;
   budgetRecoveryPercentThreshold?: number;
+  /**
+   * Looks at the scheduler lock that must find it wrong, one after another,
+   * before `pg.scheduler_lock_owner` fires (default 2). A deploy hands the lock
+   * from the old worker to the new one with a gap of a minute or two, and one
+   * look can land in it. Clearing never waits.
+   */
+  schedulerLockAnomalyThreshold?: number;
   onAlert?: (event: PostgresAlertEvent) => void;
   now?: () => Date;
 }
@@ -84,7 +91,8 @@ const DEFAULT_OPTIONS: Record<
   | 'computeRestartRecoveryCount'
   | 'storageBudgetPercentThreshold'
   | 'costBudgetPercentThreshold'
-  | 'budgetRecoveryPercentThreshold',
+  | 'budgetRecoveryPercentThreshold'
+  | 'schedulerLockAnomalyThreshold',
   number
 > = {
   connectionErrorThreshold: 3,
@@ -101,6 +109,7 @@ const DEFAULT_OPTIONS: Record<
   storageBudgetPercentThreshold: 80,
   costBudgetPercentThreshold: 80,
   budgetRecoveryPercentThreshold: 75,
+  schedulerLockAnomalyThreshold: 2,
 };
 
 const CODE_SHAPE = /^[A-Za-z0-9_]{1,32}$/;
@@ -347,7 +356,11 @@ export class PostgresAlertMonitor {
   private poolUtilizationPct = 0;
   private storagePct = 0;
   private costBudgetPct = 0;
+  /** Set once a storage or cost figure has been given, so the text names only those. */
+  private storageFed = false;
+  private costFed = false;
   private schedulerLockHealthy = 1;
+  private schedulerLockAnomalyStreak = 0;
 
   constructor(options: PostgresMonitorOptions = {}) {
     this.options = {
@@ -391,6 +404,9 @@ export class PostgresAlertMonitor {
       budgetRecoveryPercentThreshold:
         options.budgetRecoveryPercentThreshold ??
         DEFAULT_OPTIONS.budgetRecoveryPercentThreshold,
+      schedulerLockAnomalyThreshold:
+        options.schedulerLockAnomalyThreshold ??
+        DEFAULT_OPTIONS.schedulerLockAnomalyThreshold,
     };
     this.onAlert = options.onAlert;
     this.now = options.now ?? (() => new Date());
@@ -699,8 +715,14 @@ export class PostgresAlertMonitor {
       status.costBudgetUsd,
     );
 
-    if (storagePct !== undefined) this.storagePct = storagePct;
-    if (costPct !== undefined) this.costBudgetPct = costPct;
+    if (storagePct !== undefined) {
+      this.storagePct = storagePct;
+      this.storageFed = true;
+    }
+    if (costPct !== undefined) {
+      this.costBudgetPct = costPct;
+      this.costFed = true;
+    }
 
     const storageBreach =
       this.storagePct >= this.options.storageBudgetPercentThreshold;
@@ -710,12 +732,13 @@ export class PostgresAlertMonitor {
     if (storageBreach || costBreach) {
       const reasons: string[] = [];
       if (storageBreach)
-        reasons.push(`storage ${Math.round(this.storagePct)}%`);
-      if (costBreach) reasons.push(`cost ${Math.round(this.costBudgetPct)}%`);
+        reasons.push(`storage ${Math.round(this.storagePct)}% of its limit`);
+      if (costBreach)
+        reasons.push(`cost ${Math.round(this.costBudgetPct)}% of its budget`);
       return this.transition(
         'pg.storage_or_cost_budget',
         'firing',
-        `Neon budget threshold exceeded (${reasons.join(', ')}).`,
+        `Database budget threshold exceeded (${reasons.join(', ')}).`,
       );
     }
 
@@ -723,10 +746,16 @@ export class PostgresAlertMonitor {
       this.storagePct < this.options.budgetRecoveryPercentThreshold &&
       this.costBudgetPct < this.options.budgetRecoveryPercentThreshold
     ) {
+      // Only what was fed is named: a figure nobody has given would read as 0%.
+      // An alert that fired has a fed figure behind it, so `back` is never empty.
+      const back: string[] = [];
+      if (this.storageFed)
+        back.push(`storage (${Math.round(this.storagePct)}%)`);
+      if (this.costFed) back.push(`cost (${Math.round(this.costBudgetPct)}%)`);
       return this.transition(
         'pg.storage_or_cost_budget',
         'ok',
-        `Neon storage (${Math.round(this.storagePct)}%) and cost (${Math.round(this.costBudgetPct)}%) back within budget.`,
+        `Database ${back.join(' and ')} back within budget.`,
       );
     }
     return null;
@@ -742,7 +771,16 @@ export class PostgresAlertMonitor {
       !missing && status.actualOwner !== status.expectedOwner;
 
     if (missing || status.expired || ownerMismatch) {
+      // The metric follows the latest look. The alert waits for the anomaly to
+      // be seen on consecutive looks (`schedulerLockAnomalyThreshold`).
       this.schedulerLockHealthy = 0;
+      this.schedulerLockAnomalyStreak += 1;
+      if (
+        this.schedulerLockAnomalyStreak <
+        this.options.schedulerLockAnomalyThreshold
+      ) {
+        return null;
+      }
       const reason = missing
         ? 'missing owner'
         : status.expired
@@ -756,6 +794,7 @@ export class PostgresAlertMonitor {
     }
 
     this.schedulerLockHealthy = 1;
+    this.schedulerLockAnomalyStreak = 0;
     return this.transition(
       'pg.scheduler_lock_owner',
       'ok',

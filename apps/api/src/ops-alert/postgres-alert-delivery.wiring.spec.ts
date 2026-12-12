@@ -265,11 +265,14 @@ const ALERTS: readonly Alert[] = [
     severity: 'critical',
     owner: 'ops-oncall',
     raise: (m) => {
-      m.recordSchedulerLockStatus({
-        expectedOwner: 'this-machine',
-        actualOwner: null,
-        expired: false,
-      });
+      // Two looks in a row: the monitor waits for a second one (part B).
+      for (let look = 0; look < 2; look += 1) {
+        m.recordSchedulerLockStatus({
+          expectedOwner: 'this-machine',
+          actualOwner: null,
+          expired: false,
+        });
+      }
     },
     clear: (m) => {
       m.recordSchedulerLockStatus({
