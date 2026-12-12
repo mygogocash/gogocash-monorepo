@@ -99,6 +99,27 @@ runs:
         # run saved before then can match.
         key: nm-main-${{ runner.os }}-node26-npm12.0.1-${{ hashFiles('package-lock.json', 'apps/admin/scripts/patch-*.mjs', 'apps/admin/package.json') }}
 
+    # The switch for ci.yml pull request jobs (GGC-2237): restore main's
+    # node_modules entry, the one ci.yml cache-writer saves after its
+    # hidden-code scan, instead of running npm ci. Off until Fronk sets the
+    # Depot CI variable CI_PR_MAIN_NM_CACHE to "on", which he does only after
+    # Depot confirms that a pull request job cannot save an entry that another
+    # run restores (#7011, probe #7012). ci.yml maps the variable into env;
+    # no other workflow sets it. The node_modules entry only: no npm download
+    # store and no .turbo. A pull request run that restores this way says so
+    # in CI gate's summary, so no main push reuses it (scripts/ci/main-push-reuse.mjs
+    # matches only "installed from a clean tree").
+    - name: Restore main's node_modules (ci.yml switch)
+      id: nm-main-cache
+      if: github.event_name == 'pull_request' && inputs.cache-restore != 'true' && inputs.cache-write != 'true' && env.CI_PR_MAIN_NM_CACHE == 'on'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          node_modules
+          apps/*/node_modules
+          packages/*/node_modules
+        key: nm-main-${{ runner.os }}-node26-npm12.0.1-${{ hashFiles('package-lock.json', 'apps/admin/scripts/patch-*.mjs', 'apps/admin/package.json') }}
+
     # Node 26.5.1 may arrive with a bootstrap npm older than the repository pin.
     # The root devEngines range admits it because setup-node itself invokes npm before
     # this step. Repository commands still use the exact packageManager version.
@@ -136,7 +157,7 @@ runs:
     # writer, the node_modules restore is skipped, so its cache-hit output is
     # empty and this always runs.
     - name: Install (root, workspace-aware)
-      if: steps.nm-cache.outputs.cache-hit != 'true'
+      if: steps.nm-cache.outputs.cache-hit != 'true' && steps.nm-main-cache.outputs.cache-hit != 'true'
       shell: bash
       env:
         NODE_OPTIONS: ${{ inputs.node-options }}

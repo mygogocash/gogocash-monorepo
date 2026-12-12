@@ -7144,8 +7144,8 @@ test('cache keys start a main namespace that no pre-#6768 entry can match (#6768
   );
   assert.equal(
     cacheSteps.length,
-    10,
-    'composite 3 restores + 2 writer lookups + 2 saves, trivy restore + save, writer .turbo save',
+    11,
+    "composite 3 restores + main's node_modules switch + 2 writer lookups + 2 saves, trivy restore + save, writer .turbo save",
   );
   const asLinux = (template) =>
     template.replaceAll('${{ runner.os }}', 'Linux').replace(/\$\{\{[^}]*\}\}/g, 'x');
@@ -7356,12 +7356,15 @@ const placeOf = ({ file, job, step }) => `${file}${job ? ` ${job}` : ''}: ${step
 // steps (by id) that find an entry under their exact key. `cacheRestore` is
 // the caller's cache-restore input: "false", the default, unless it passes
 // one (#7020 cut 2).
-const simulateSetup = ({ event, cacheWrite, cacheRestore = 'false', hits = [] }) => {
+const simulateSetup = ({ event, cacheWrite, cacheRestore = 'false', hits = [], mainCache = '' }) => {
   const steps = compositeSteps(read(SETUP));
   const values = {
     'github.event_name': event,
     'inputs.cache-write': cacheWrite,
     'inputs.cache-restore': cacheRestore,
+    // ci.yml's CI_PR_MAIN_NM_CACHE switch (GGC-2237): empty unless the Depot
+    // CI variable is "on", and no other workflow sets it.
+    'env.CI_PR_MAIN_NM_CACHE': mainCache,
   };
   for (const step of steps) if (stepId(step)) values[`steps.${stepId(step)}.outputs.cache-hit`] = '';
   const ran = [];
@@ -7416,6 +7419,7 @@ test('only a pull request run restores a cache: every restore under .depot and i
   assert.deepEqual(
     restores.map(placeOf).sort(),
     [
+      `${SETUP}: ${MAIN_NM_SWITCH}`,
       `${SETUP}: Restore node_modules`,
       `${SETUP}: Restore npm download store`,
       `${SETUP}: Restore turbo cache`,
@@ -7531,6 +7535,7 @@ test('no workflow or composite uses a combined cache (actions/cache or a setup a
 // as strong as the main run it replaces when the pull request run installed
 // the same way.
 const SETUP_USES = './.depot/actions/setup-node-monorepo';
+const MAIN_NM_SWITCH = "Restore main's node_modules (ci.yml switch)";
 const usesSetup = (step) => usesOf(step) === SETUP_USES;
 // A setup step's `with:` inputs, as one object of unquoted values. Only
 // one-line values: a block value fails.
@@ -7550,12 +7555,74 @@ const setupStepInputs = (step) => {
   return inputs;
 };
 
+test("the switch that lets ci.yml pull request jobs restore main's node_modules is off unless the Depot CI variable is on, restores main's key only, and keeps its runs out of the main push reuse (GGC-2237)", () => {
+  const raw = read(SETUP);
+  const step = compositeSteps(raw).find((candidate) => stepTitle(candidate) === MAIN_NM_SWITCH);
+  assert.ok(step, 'the composite must have the switch step');
+  assert.equal(
+    stepCondition(step),
+    "github.event_name == 'pull_request' && inputs.cache-restore != 'true' && inputs.cache-write != 'true' && env.CI_PR_MAIN_NM_CACHE == 'on'",
+  );
+  assert.match(step, /uses:\s*actions\/cache\/restore@[0-9a-f]{40}/, 'it restores only, never saves');
+  const writerKey = cacheKey(compositeSteps(raw).find((candidate) => stepId(candidate) === 'nm-lookup'));
+  assert.equal(cacheKey(step), writerKey, "it restores exactly the key ci.yml cache-writer saves");
+  assert.deepEqual(restoreKeys(step), [], 'no prefix fallback: main\'s exact entry or a clean install');
+
+  // ci.yml maps the variable, and nothing else sets the env name.
+  const ci = read(CI);
+  assert.match(ci, /^env:\n(?: {2}.+\n)*? {2}CI_PR_MAIN_NM_CACHE: \$\{\{ vars\.CI_PR_MAIN_NM_CACHE \}\}$/m);
+  for (const file of activeFiles()) {
+    const hits = stripComments(read(file)).split('\n').filter((line) => /^\s*CI_PR_MAIN_NM_CACHE:/.test(line));
+    if (file === CI) assert.equal(hits.length, 1, 'ci.yml sets it once, at workflow level');
+    else assert.deepEqual(hits, [], `${file} must not set CI_PR_MAIN_NM_CACHE`);
+  }
+
+  // Off (the default): every ci.yml pull request job installs from a clean
+  // tree, as the #7020 cut 2 test below requires.
+  const everyKey = ['nm-cache', 'nm-main-cache', 'npm-store', 'nm-lookup', 'npm-store-lookup'];
+  const off = simulateSetup({ event: 'pull_request', cacheWrite: 'false', hits: everyKey });
+  assert.deepEqual(off.filter(unpacksCache).map(stepTitle), []);
+  // On: a pull request run restores main's node_modules and skips npm ci on a
+  // hit; it runs npm ci on a miss; no other event restores; the cache writer
+  // and perf-budgets' own opt-in never take this path.
+  const onHit = simulateSetup({ event: 'pull_request', cacheWrite: 'false', hits: everyKey, mainCache: 'on' });
+  assert.deepEqual(onHit.filter(unpacksCache).map(stepTitle), [MAIN_NM_SWITCH]);
+  assert.ok(!onHit.map(stepTitle).includes(INSTALL), 'a hit skips npm ci');
+  const onMiss = simulateSetup({ event: 'pull_request', cacheWrite: 'false', hits: [], mainCache: 'on' });
+  assert.ok(onMiss.map(stepTitle).includes(INSTALL), 'a miss runs npm ci');
+  for (const event of ['push', 'schedule', 'workflow_dispatch', 'api', 'merge_group', 'pull_request_target']) {
+    const ran = simulateSetup({ event, cacheWrite: 'false', hits: everyKey, mainCache: 'on' });
+    assert.deepEqual(ran.filter(unpacksCache).map(stepTitle), [], `${event}: no entry unpacked`);
+  }
+  assert.deepEqual(
+    simulateSetup({ event: 'pull_request', cacheWrite: 'true', hits: everyKey, mainCache: 'on' }).filter(unpacksCache).map(stepTitle),
+    [],
+    'the cache writer never restores',
+  );
+  assert.ok(
+    !simulateSetup({ event: 'pull_request', cacheWrite: 'false', cacheRestore: 'true', hits: everyKey, mainCache: 'on' })
+      .map(stepTitle)
+      .includes(MAIN_NM_SWITCH),
+    'perf-budgets keeps its own restore',
+  );
+
+  // A run with the switch on writes a different summary line, which the main
+  // push reuse does not match, so no main push reuses it.
+  const record = stepBlock(jobBlock(ci, 'ci-gate'), 'Record the tested merge commit (pull request runs)');
+  assert.match(record, /"\$\{CI_PR_MAIN_NM_CACHE:-\}" == "on"/);
+  assert.match(record, /with main's node_modules cache allowed\./);
+  assert.ok(
+    record.indexOf("with main's node_modules cache allowed.") < record.indexOf('installed from a clean tree.'),
+    'the switch is checked before the clean-tree line',
+  );
+});
+
 test('every ci.yml job installs from a clean tree on a pull request, exactly as a push does, and restores nothing a job could have written (#7020 cut 2)', () => {
   const raw = read(SETUP);
   const input = /^ {2}cache-restore:\n((?: {4}.+\n)+)/m.exec(raw)?.[1] ?? '';
   assert.match(input, /^ {4}default:\s*"false"\s*$/m, 'cache-restore must default to "false": a caller restores only when it opts in');
   // Each composite restore needs both a pull request run and the opt-in.
-  const restores = compositeSteps(raw).filter(unpacksCache);
+  const restores = compositeSteps(raw).filter(unpacksCache).filter((step) => stepTitle(step) !== MAIN_NM_SWITCH);
   assert.deepEqual(restores.map(stepTitle), ['Restore node_modules', 'Restore npm download store', 'Restore turbo cache']);
   for (const step of restores) {
     const parts = conjuncts(stepCondition(step));
