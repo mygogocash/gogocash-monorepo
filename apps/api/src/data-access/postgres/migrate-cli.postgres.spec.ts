@@ -304,6 +304,10 @@ const REAL_TABLES = [
   'withdraw_fee_coupons',
   'withdraw_fee_coupon_redemptions',
   'gogopass_benefit_redemptions',
+  // 0064: the shared rate limiter's hit counters.
+  'rate_limit_hits',
+  // 0065: admin access requests and their review queue.
+  'admin_access_requests',
 ];
 
 function trustCertificate(ca: Buffer): () => void {
