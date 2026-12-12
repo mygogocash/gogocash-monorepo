@@ -633,14 +633,63 @@ describe('a client-side deadline on a pooled run (#9046 review)', () => {
     expect(releasedWith[0]).toBeInstanceOf(PgClientDeadlineError);
   });
 
-  it('reads statement_timeout settings as PostgreSQL does', () => {
+  it('starts a statement deadline once the statement before it has answered, so statements sent together do not use up each other', async () => {
+    // pg runs one statement at a time on a connection and queues the rest.
+    // This client does the same: each SELECT answers 30 ms after the one
+    // before it, so the third answers 90 ms after it was handed over.
+    jest.useFakeTimers();
+    try {
+      let busy: Promise<unknown> = Promise.resolve();
+      const { pool, sent, releasedWith } = makeDeadlinePool(10, (sql) => {
+        const answer = busy.then(() =>
+          sql.startsWith('SELECT') ? after(30) : fakeResult([], 1),
+        );
+        busy = answer;
+        return answer;
+      });
+      // Deadline: the pool's 10 ms plus a 30 ms grace, 40 ms per statement.
+      const wrapped = wrapPgPool(pool, { clientDeadlineGraceMs: 30 });
+      const run = wrapped.runInPoolTransaction((tx) =>
+        Promise.all([
+          tx.query(pgSql`SELECT a`),
+          tx.query(pgSql`SELECT b`),
+          tx.query(pgSql`SELECT c`),
+        ]).then((answers) => answers.length),
+      );
+      const settled = run.then(
+        (value) => ({ value }),
+        (error: unknown) => ({ error }),
+      );
+      await jest.advanceTimersByTimeAsync(500);
+
+      expect(await settled).toEqual({ value: 3 });
+      expect(sent).toEqual([
+        'BEGIN',
+        'SELECT a',
+        'SELECT b',
+        'SELECT c',
+        'COMMIT',
+      ]);
+      expect(releasedWith).toEqual([undefined]);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('reads statement_timeout settings as PostgreSQL 19 does: units are case-sensitive', () => {
     expect(statementTimeoutMsOf('20000ms')).toBe(20_000);
     expect(statementTimeoutMsOf('5s')).toBe(5_000);
     expect(statementTimeoutMsOf('1min')).toBe(60_000);
     expect(statementTimeoutMsOf('2500')).toBe(2_500);
-    expect(statementTimeoutMsOf(' 3 S ')).toBe(3_000);
+    expect(statementTimeoutMsOf(' 3 s ')).toBe(3_000);
+    expect(statementTimeoutMsOf('2.5s')).toBe(2_500);
     expect(statementTimeoutMsOf(1_500)).toBe(1_500);
     expect(statementTimeoutMsOf('0')).toBe(0);
+    // PostgreSQL refuses these ("invalid value for parameter").
+    expect(statementTimeoutMsOf('3S')).toBeUndefined();
+    expect(statementTimeoutMsOf(' 3 S ')).toBeUndefined();
+    expect(statementTimeoutMsOf('1 MIN')).toBeUndefined();
+    expect(statementTimeoutMsOf('3 s x')).toBeUndefined();
     expect(statementTimeoutMsOf('soon')).toBeUndefined();
     expect(statementTimeoutMsOf('-5s')).toBeUndefined();
     expect(statementTimeoutMsOf(undefined)).toBeUndefined();

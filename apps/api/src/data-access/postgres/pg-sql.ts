@@ -278,9 +278,13 @@ async function boundedRollback(
 
 /**
  * A pooled run gave up on a statement its database never answered, and
- * destroyed the connection so its pool slot returns (#9046 review). Nothing
- * the run sent after it reached the database, and its transaction never
- * committed: the database rolls it back when the connection goes.
+ * destroyed the connection so its pool slot returns (#9046 review). The run
+ * sends nothing after that statement. When the statement was the run's
+ * `COMMIT`, the outcome is unknown: the database may have committed before
+ * the connection stopped answering. Before its `COMMIT`, the transaction
+ * never committed, and the database rolls it back when the connection goes.
+ * As after any lost connection, a caller that retries the run relies on its
+ * idempotency keys to write nothing twice.
  */
 export class PgClientDeadlineError extends Error {
   override readonly name = 'PgClientDeadlineError';
@@ -301,8 +305,9 @@ const TIMEOUT_UNIT_MS: Readonly<Record<string, number>> = {
 
 /**
  * The milliseconds a `statement_timeout` setting names, as PostgreSQL reads
- * it (a bare number is milliseconds), or undefined when it does not parse.
- * Zero means no timeout.
+ * it: a bare number is milliseconds, and unit names are case-sensitive
+ * (PostgreSQL refuses `3S`). Undefined for a value it does not read this
+ * way, and then the run gets no client-side deadline. Zero means no timeout.
  */
 export function statementTimeoutMsOf(
   value: string | number | undefined,
@@ -311,10 +316,9 @@ export function statementTimeoutMsOf(
     return Number.isFinite(value) && value >= 0 ? value : undefined;
   }
   if (typeof value !== 'string') return undefined;
-  const match = /^\s*(\d+(?:\.\d+)?)\s*(us|ms|s|min|h|d)?\s*$/i.exec(value);
+  const match = /^\s*(\d+(?:\.\d+)?)\s*(us|ms|s|min|h|d)?\s*$/.exec(value);
   if (!match) return undefined;
-  const unit = (match[2] ?? 'ms').toLowerCase();
-  return Number(match[1]) * (TIMEOUT_UNIT_MS[unit] ?? 1);
+  return Number(match[1]) * (TIMEOUT_UNIT_MS[match[2] ?? 'ms'] ?? 1);
 }
 
 /** The pool's own `statement_timeout` in milliseconds, when it sets one. */
@@ -358,8 +362,11 @@ function clientDeadlineMs(
  * dead. When a statement passes `deadlineMs` unanswered, the client is
  * released with an error, which makes the pool destroy the connection and
  * free the slot at once; the statement and every later one reject with
- * `PgClientDeadlineError`. `release` releases the client once, whichever
- * comes first.
+ * `PgClientDeadlineError`. A connection runs one statement at a time, so
+ * statements sent together go to the client one after another, and each
+ * deadline starts when its statement is handed over: one waiting its turn
+ * does not use up its deadline. Without a deadline the client is used as
+ * it is. `release` releases the client once, whichever comes first.
  */
 function runClient(client: PoolClient, deadlineMs: number | undefined) {
   let expired: PgClientDeadlineError | undefined;
@@ -370,12 +377,20 @@ function runClient(client: PoolClient, deadlineMs: number | undefined) {
     if (error) client.release(error);
     else client.release();
   };
-  const query = (async (...args: unknown[]) => {
+  if (deadlineMs === undefined) {
+    return {
+      client: client as Pick<PoolClient, 'query'>,
+      expired: () => false,
+      release,
+    };
+  }
+  /** The last statement handed over; it never rejects. */
+  let previous: Promise<unknown> = Promise.resolve();
+  const send = async (args: unknown[]) => {
     if (expired) throw expired;
     const sent = (
       client.query as unknown as (...queryArgs: unknown[]) => Promise<unknown>
     )(...args);
-    if (deadlineMs === undefined) return sent;
     let timer: NodeJS.Timeout | undefined;
     const deadline = new Promise<never>((_, reject) => {
       timer = setTimeout(() => {
@@ -391,7 +406,12 @@ function runClient(client: PoolClient, deadlineMs: number | undefined) {
     } finally {
       clearTimeout(timer);
     }
-  }) as PoolClient['query'];
+  };
+  const query = ((...args: unknown[]) => {
+    const answer = previous.then(() => send(args));
+    previous = answer.catch(() => undefined);
+    return answer;
+  }) as unknown as PoolClient['query'];
   return {
     client: { query } as Pick<PoolClient, 'query'>,
     expired: () => expired !== undefined,
