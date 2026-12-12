@@ -1,0 +1,19 @@
+name: gogocash-codeql
+# Local mongo sanitizer pack is wired in .github/workflows/codeql.yml via
+# CODEQL_ACTION_EXTRA_OPTIONS on the javascript-typescript job. Do not list packs
+# here: init would try to pull them from GHCR.
+paths-ignore:
+  - '**/node_modules/**'
+  - '**/*.test.ts'
+  - '**/*.test.tsx'
+  - '**/*.test.mjs'
+  - '**/*.spec.ts'
+  - '**/__tests__/**'
+  - 'apps/api/src/test-support/recorded/**'
+  - 'apps/app/evidence/**'
+  - 'evidence/**'
+  - 'test-results/**'
+  # Native Expo modules: no Kotlin or Swift project exists until an Expo
+  # prebuild runs, so this workflow does not scan them (see knowledge/testing/codeql.md).
+  - 'apps/app/modules/**/android/**'
+  - 'apps/app/modules/**/ios/**'
