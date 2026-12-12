@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo } from "react";
 import { ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
@@ -20,7 +20,6 @@ import {
   webLocaleRegionPanel,
   webPrivacyNoticePage,
 } from "@mobile/design/webDesignParity";
-import { useLocale } from "@mobile/i18n/LocaleProvider";
 import {
   splitBilingualLegalDocument,
   splitLegalPreambleBlocks,
@@ -32,6 +31,10 @@ import {
   useLegalMarkdownStyles,
 } from "@mobile/legal/legalMarkdown";
 import { LegalArticlePending } from "@mobile/legal/LegalArticlePending";
+import {
+  type LegalReadingLocaleState,
+  useLegalReadingLocale,
+} from "@mobile/legal/legalReadingLocale";
 import { useRuntimeLegalDocument } from "@mobile/legal/useRuntimeLegalDocument";
 import type { ThemeColors } from "@mobile/theme/colorPalettes";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
@@ -60,10 +63,17 @@ export function CustomerPrivacyNoticeScreen() {
     router.replace(session ? "/profile" : "/");
   }, [router, session]);
   const legal = useRuntimeLegalDocument("privacy-notice");
+  // The reading language sits above the layout switch: each layout remounts the
+  // article, so a crossing of the desktop line keeps the language picked.
+  const reading = useLegalReadingLocale();
   // The text is a chunk of its own on web (#3929); the page chrome draws first.
   const article = (isDesktop: boolean) =>
     legal.document ? (
-      <PrivacyNoticeArticle isDesktop={isDesktop} markdown={legal.document.markdown} />
+      <PrivacyNoticeArticle
+        isDesktop={isDesktop}
+        markdown={legal.document.markdown}
+        reading={reading}
+      />
     ) : (
       <LegalArticlePending onRetry={legal.refresh} status={legal.status} />
     );
@@ -154,14 +164,16 @@ export function CustomerPrivacyNoticeScreen() {
 function PrivacyNoticeArticle({
   isDesktop,
   markdown,
+  reading,
 }: {
   isDesktop: boolean;
   markdown: string;
+  /** The reading language, held by the screen so a crossing of the desktop line keeps it. */
+  reading: LegalReadingLocaleState;
 }) {
   const styles = useThemedStyles(createPrivacyNoticeScreenStyles);
   const markdownStyles = useLegalMarkdownStyles();
   const tc = useCopy();
-  const { locale } = useLocale();
   /*
    * The notice carries BOTH languages end to end, like the Terms — and it is longer:
    * the Thai half starts around 28,000 characters in, so without this picker a Thai
@@ -175,9 +187,7 @@ function PrivacyNoticeArticle({
     () => splitBilingualLegalDocument(markdown),
     [markdown],
   );
-  const [readingLocale, setReadingLocale] = useState<"en" | "th">(
-    locale === "th" ? "th" : "en",
-  );
+  const { readingLocale, setReadingLocale } = reading;
   const body =
     bilingual.th === null
       ? bilingual.en
