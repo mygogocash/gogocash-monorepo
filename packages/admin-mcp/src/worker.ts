@@ -35,6 +35,7 @@ const mcpApiHandler = {
     return handleAdminMcpHttp(request, {
       env,
       accessJwt: ctx.props?.accessToken,
+      operatorEmail: ctx.props?.email,
     });
   },
 };

@@ -13,7 +13,6 @@ import { Types } from 'mongoose';
 import { ADMIN_ACCESS_TOKEN_TYPE } from './session/admin-session.service';
 import {
   ADMIN_MCP_READ_NOT_ALLOWLISTED_CODE,
-  ADMIN_MCP_SENSITIVE_ACTION_CLOSED_CODE,
   ADMIN_MCP_WRITE_NOT_ALLOWLISTED_CODE,
   ADMIN_MCP_WRITES_DISABLED_CODE,
   AuthAdminGuard,
@@ -25,6 +24,7 @@ import {
 } from './session/admin-mcp-session';
 import { AdminMcpWrite } from './admin-mcp-write';
 import { SanitisedExceptionFilter } from '../common/sanitised-exception.filter';
+import { ADMIN_MCP_ACTION_OFF_CODE } from './payout-mcp-gate/admin-mcp-sensitive-gate';
 import {
   ADMIN_MCP_CATALOG_ROUTES,
   adminMcpRouteKey,
@@ -242,18 +242,18 @@ describe('AuthAdminGuard with the MCP route catalog', () => {
     ).resolves.toBe(true);
   });
 
-  it('keeps money routes closed, even with the writes switch and an @AdminMcpWrite', async () => {
+  it('keeps money routes closed while their own switch is off, even with the writes switch and an @AdminMcpWrite', async () => {
     process.env[ADMIN_MCP_WRITES_FLAG] = 'true';
     for (const [cls, handler] of [
       [FakeCatalogController, FakeCatalogController.prototype.updateFeeRate],
       [FakeRootController, FakeRootController.prototype.approve],
     ] as const) {
       const response = await refusal(call('PATCH', cls, handler));
-      expect(response.code).toBe(ADMIN_MCP_SENSITIVE_ACTION_CLOSED_CODE);
+      expect(response.code).toBe(ADMIN_MCP_ACTION_OFF_CODE);
     }
   });
 
-  it('keeps the closed-action code through the response filter', async () => {
+  it('keeps the action-off code through the response filter', async () => {
     process.env[ADMIN_MCP_WRITES_FLAG] = 'true';
     let caught: unknown;
     try {
@@ -274,9 +274,7 @@ describe('AuthAdminGuard with the MCP route catalog', () => {
       }),
     } as never);
     expect(status).toHaveBeenCalledWith(403);
-    expect(json.mock.calls[0][0].code).toBe(
-      ADMIN_MCP_SENSITIVE_ACTION_CLOSED_CODE,
-    );
+    expect(json.mock.calls[0][0].code).toBe(ADMIN_MCP_ACTION_OFF_CODE);
   });
 
   it('never changes what a web session may do', async () => {

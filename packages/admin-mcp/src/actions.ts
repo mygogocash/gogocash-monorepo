@@ -1,0 +1,398 @@
+/**
+ * Money, admin-access and member-outreach actions for the hosted Admin MCP.
+ *
+ * The route catalog lists these routes (kind money, access, outreach), and
+ * admin_write refuses them. They run only through two tools and a person:
+ *
+ * 1. admin_action_prepare: the model names the route, its path params and
+ *    body. The Worker checks the action's switch (GOGOCASH_ADMIN_MCP_ACTIONS),
+ *    that the API is preview or staging, and any amount cap, then stores the
+ *    exact call for 10 minutes and returns an approval link.
+ * 2. The operator opens the link. It signs them in with Cloudflare Access
+ *    again, checks they are the admin who asked, and shows the exact call:
+ *    action, route, amount, body. Only their Approve, posted from that page,
+ *    marks it approved (approval-page.ts).
+ * 3. admin_action_execute: the Worker signs an approval token over the action,
+ *    method, path, body hash and email with ADMIN_MCP_APPROVAL_SECRET, and
+ *    calls the API once. The API's gate (apps/api/src/admin/payout-mcp-gate)
+ *    checks the same switch, deployment and token before the route's own
+ *    RBAC, Accountant-only and two-person rules run.
+ *
+ * A model cannot approve: approval needs the operator's own Access sign-in
+ * and a click on this origin, so text injected into a tool result cannot move
+ * money. Everything is off until each action's switch is set on both the
+ * Worker and the API.
+ */
+import { z } from "zod/v4";
+import { buildPath, CatalogInputError, CATALOG_LIMITS } from "./catalog-tools.js";
+import type { AdminMcpClient } from "./client.js";
+import { redactWithdrawalDetail } from "./redact.js";
+import {
+  findAdminRoute,
+  isSensitiveRoute,
+  type AdminRoute,
+} from "./route-catalog.js";
+import { scrubPersonalData } from "./scrub.js";
+
+export const APPROVAL_PREFIX = "admin-mcp-approval:";
+const APPROVAL_TTL_SECONDS = 600;
+export const APPROVAL_HEADER = "x-admin-mcp-approval";
+export const APPROVAL_SECRET_MIN_LENGTH = 32;
+
+const APPROVAL_ID = /^[a-f0-9]{64}$/;
+
+/** Actions whose amount the Worker reads from the withdrawal itself. */
+const WITHDRAWAL_AMOUNT_ACTIONS: ReadonlySet<string> = new Set([
+  "withdraw_approve",
+  "withdraw_mark_paid",
+]);
+
+export type ApprovalStatus = "pending" | "approved" | "rejected" | "used";
+
+export type ApprovalRecord = {
+  id: string;
+  email: string;
+  route: string;
+  action: string;
+  kind: string;
+  method: string;
+  path: string;
+  body: Record<string, unknown>;
+  summary: Record<string, unknown>;
+  status: ApprovalStatus;
+  created_at: number;
+  expires_at: number;
+  decided_at?: number;
+  /** Set when the approval page is shown; binds the Approve form to that browser. */
+  csrf?: string;
+};
+
+export type ApprovalKv = {
+  get(key: string): Promise<string | null>;
+  put(
+    key: string,
+    value: string,
+    options?: { expirationTtl?: number },
+  ): Promise<void>;
+};
+
+export type ActionRuntime = {
+  /** Action keys switched on for this Worker. */
+  enabled: ReadonlySet<string>;
+  /** The Access-verified email of the admin using this MCP session. */
+  operatorEmail: string;
+  kv: ApprovalKv;
+  /** Public origin of this Worker, for the approval link. */
+  origin: string;
+  secret: string;
+  /** Per-action amount caps read from GOGOCASH_ADMIN_MCP_MAX_<ACTION>. */
+  caps: Readonly<Record<string, number>>;
+  /** False when the API is production: actions never run there. */
+  apiAllowsActions: boolean;
+  now?: () => number;
+};
+
+const prepareInput = z
+  .object({
+    route: z.string().regex(/^[a-z0-9_]{1,64}$/),
+    path_params: z
+      .record(z.string(), z.union([z.string(), z.number()]))
+      .optional(),
+    body: z.record(z.string(), z.unknown()).optional(),
+  })
+  .strict();
+
+const executeInput = z
+  .object({ approval_id: z.string().regex(APPROVAL_ID) })
+  .strict();
+
+export function parseEnabledActions(value: string | undefined): Set<string> {
+  return new Set(
+    (value ?? "")
+      .split(",")
+      .map((item) => item.trim().toLowerCase())
+      .filter((item) => /^[a-z0-9_]{1,64}$/.test(item)),
+  );
+}
+
+export function parseActionCaps(
+  env: Record<string, unknown>,
+): Record<string, number> {
+  const caps: Record<string, number> = {};
+  for (const [key, value] of Object.entries(env)) {
+    const match = /^GOGOCASH_ADMIN_MCP_MAX_([A-Z0-9_]+)$/.exec(key);
+    if (!match || typeof value !== "string") continue;
+    const cap = Number(value);
+    if (Number.isFinite(cap) && cap > 0) caps[match[1].toLowerCase()] = cap;
+  }
+  return caps;
+}
+
+function randomHex(bytes: number): string {
+  const buffer = new Uint8Array(bytes);
+  crypto.getRandomValues(buffer);
+  return [...buffer].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+/** JSON with object keys sorted at every depth; the API hashes the same. */
+export function canonicalJson(value: unknown): string {
+  if (Array.isArray(value)) {
+    return `[${value.map((item) => canonicalJson(item)).join(",")}]`;
+  }
+  if (value && typeof value === "object") {
+    const entries = Object.entries(value as Record<string, unknown>)
+      .filter(([, inner]) => inner !== undefined)
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+    return `{${entries
+      .map(([key, inner]) => `${JSON.stringify(key)}:${canonicalJson(inner)}`)
+      .join(",")}}`;
+  }
+  return JSON.stringify(value ?? null);
+}
+
+async function sha256Hex(text: string): Promise<string> {
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(text),
+  );
+  return [...new Uint8Array(digest)]
+    .map((byte) => byte.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+function base64Url(bytes: Uint8Array): string {
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
+}
+
+/** The token the API's gate verifies: `v1.<claims>.<hmac>`. */
+async function signApproval(
+  record: ApprovalRecord,
+  secret: string,
+  nowSeconds: number,
+): Promise<string> {
+  const claims = {
+    a: record.action,
+    m: record.method,
+    p: record.path,
+    h: await sha256Hex(canonicalJson(record.body)),
+    e: record.email,
+    x: Math.min(record.expires_at, nowSeconds + APPROVAL_TTL_SECONDS),
+    n: randomHex(16),
+  };
+  const payload = base64Url(new TextEncoder().encode(JSON.stringify(claims)));
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const signature = new Uint8Array(
+    await crypto.subtle.sign(
+      "HMAC",
+      key,
+      new TextEncoder().encode(`v1.${payload}`),
+    ),
+  );
+  return `v1.${payload}.${base64Url(signature)}`;
+}
+
+export async function loadApproval(
+  kv: ApprovalKv,
+  id: unknown,
+): Promise<ApprovalRecord | null> {
+  if (typeof id !== "string" || !APPROVAL_ID.test(id)) return null;
+  const raw = await kv.get(`${APPROVAL_PREFIX}${id}`);
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw) as ApprovalRecord;
+  } catch {
+    return null;
+  }
+}
+
+export async function saveApproval(
+  kv: ApprovalKv,
+  record: ApprovalRecord,
+  nowSeconds: number,
+): Promise<void> {
+  const ttl = Math.max(60, record.expires_at - nowSeconds + 60);
+  await kv.put(`${APPROVAL_PREFIX}${record.id}`, JSON.stringify(record), {
+    expirationTtl: ttl,
+  });
+}
+
+function nowSeconds(runtime: ActionRuntime): number {
+  return Math.floor((runtime.now ?? Date.now)() / 1000);
+}
+
+function sensitiveRoute(id: string): AdminRoute {
+  const route = findAdminRoute(id);
+  if (!route) throw new CatalogInputError(`Unknown route: ${id}. Use admin_catalog.`);
+  if (!isSensitiveRoute(route) || !route.action) {
+    throw new CatalogInputError(
+      `${id} is not a money, access or outreach route. Use admin_read or admin_write.`,
+    );
+  }
+  return route;
+}
+
+function money(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+/** What the person approving sees, besides the exact body. */
+async function summarize(
+  client: AdminMcpClient,
+  route: AdminRoute,
+  params: Record<string, string | number> | undefined,
+  body: Record<string, unknown>,
+  caps: Readonly<Record<string, number>>,
+): Promise<Record<string, unknown>> {
+  const action = route.action ?? "";
+  const summary: Record<string, unknown> = {
+    action,
+    kind: route.kind,
+    what: route.summary,
+    route: `${route.method} ${route.path}`,
+  };
+  if (WITHDRAWAL_AMOUNT_ACTIONS.has(action)) {
+    const id = String(params?.id ?? "");
+    const detail = redactWithdrawalDetail(
+      await client.request(`/admin/withdrawals/${encodeURIComponent(id)}`),
+    ) as Record<string, unknown> | null;
+    const amount = money(detail?.amount_total);
+    if (!detail || amount === null) {
+      throw new CatalogInputError(
+        "Could not read that withdrawal's amount, so it cannot be prepared.",
+      );
+    }
+    const cap = caps[action];
+    if (cap === undefined) {
+      throw new CatalogInputError(
+        `${action} has no amount limit set (GOGOCASH_ADMIN_MCP_MAX_${action.toUpperCase()}), so it stays closed.`,
+      );
+    }
+    if (amount > cap) {
+      throw new CatalogInputError(
+        `This withdrawal is over the admin MCP limit for ${action}. Approve it in the admin panel.`,
+      );
+    }
+    summary.withdrawal = {
+      id: detail.id,
+      status: detail.status,
+      market: detail.market,
+      currency: detail.currency,
+      amount_total: detail.amount_total,
+      amount_net: detail.amount_net,
+      fee: detail.fee,
+    };
+    summary.limit = cap;
+  }
+  const amount = money(body.amount);
+  if (amount !== null) summary.amount = amount;
+  return summary;
+}
+
+export async function prepareAction(
+  client: AdminMcpClient,
+  runtime: ActionRuntime | undefined,
+  input: unknown,
+): Promise<unknown> {
+  const parsed = prepareInput.parse(input ?? {});
+  const route = sensitiveRoute(parsed.route);
+  const action = route.action as string;
+  if (!runtime) {
+    throw new CatalogInputError(
+      "Money, access and outreach actions are not set up on this server.",
+    );
+  }
+  if (!runtime.apiAllowsActions) {
+    throw new CatalogInputError(
+      "Money, access and outreach actions never run against the production API.",
+    );
+  }
+  if (!runtime.enabled.has(action)) {
+    throw new CatalogInputError(
+      `The ${action} action is switched off. Do it in the admin panel, or ask the founder to switch it on.`,
+    );
+  }
+  const path = buildPath(route, parsed.path_params);
+  const body = parsed.body ?? {};
+  if (JSON.stringify(body).length > CATALOG_LIMITS.bodyBytes) {
+    throw new CatalogInputError("The request body is too large.");
+  }
+  const summary = await summarize(client, route, parsed.path_params, body, runtime.caps);
+  const now = nowSeconds(runtime);
+  const record: ApprovalRecord = {
+    id: randomHex(32),
+    email: runtime.operatorEmail,
+    route: route.id,
+    action,
+    kind: route.kind,
+    method: route.method,
+    path,
+    body,
+    summary,
+    status: "pending",
+    created_at: now,
+    expires_at: now + APPROVAL_TTL_SECONDS,
+  };
+  await saveApproval(runtime.kv, record, now);
+  return {
+    approval_id: record.id,
+    approval_url: `${runtime.origin}/approve/${record.id}`,
+    expires_in_seconds: APPROVAL_TTL_SECONDS,
+    summary,
+    next: "Give the operator approval_url and ask them to open it and press Approve. Nothing happens until they do. Then call admin_action_execute with approval_id.",
+  };
+}
+
+export async function executeAction(
+  client: AdminMcpClient,
+  runtime: ActionRuntime | undefined,
+  input: unknown,
+): Promise<unknown> {
+  const { approval_id } = executeInput.parse(input ?? {});
+  if (!runtime || !runtime.apiAllowsActions) {
+    throw new CatalogInputError(
+      "Money, access and outreach actions are not set up on this server.",
+    );
+  }
+  const record = await loadApproval(runtime.kv, approval_id);
+  const now = nowSeconds(runtime);
+  if (!record || record.email !== runtime.operatorEmail) {
+    throw new CatalogInputError("No such approval for you. Prepare the action again.");
+  }
+  if (record.expires_at <= now) {
+    throw new CatalogInputError("This approval has expired. Prepare the action again.");
+  }
+  if (record.status === "pending") {
+    return {
+      approval_id,
+      status: "pending",
+      next: "The operator has not approved it yet. Ask them to open the approval link and press Approve.",
+    };
+  }
+  if (record.status !== "approved") {
+    throw new CatalogInputError(
+      record.status === "used"
+        ? "This approval was already used."
+        : "The operator rejected this action.",
+    );
+  }
+  if (!runtime.enabled.has(record.action)) {
+    throw new CatalogInputError(`The ${record.action} action is switched off.`);
+  }
+  await saveApproval(runtime.kv, { ...record, status: "used", decided_at: now }, now);
+  const token = await signApproval(record, runtime.secret, now);
+  const response = await client.request(record.path, {
+    method: record.method,
+    body: JSON.stringify(record.body),
+    headers: { [APPROVAL_HEADER]: token },
+  });
+  const { data } = scrubPersonalData(response);
+  return { approval_id, action: record.action, done: true, data };
+}

@@ -301,7 +301,7 @@ describe("admin_write", () => {
         { route: route.id, path_params: params, body: {}, confirm: true },
       );
       assert.equal(result.isError, true, route.id);
-      assert.match(text(result), /closed in this MCP/, route.id);
+      assert.match(text(result), /admin_action_prepare/, route.id);
       assert.equal(calls.length, 0, route.id);
     }
   });

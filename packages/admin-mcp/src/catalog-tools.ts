@@ -6,8 +6,9 @@
  * - admin_write: call a write route (writes switch + confirm: true, never
  *   against a production API).
  *
- * Money, access and outreach routes are not reachable here; the API guard
- * refuses them on the MCP channel too.
+ * Money, access and outreach routes are not reachable here; they go through
+ * the action tools (actions.ts), which need their own switch and a human
+ * approval page.
  */
 import { z } from "zod/v4";
 import type { AdminMcpClient } from "./client.js";
@@ -21,7 +22,7 @@ import {
 } from "./route-catalog.js";
 import { scrubPersonalData } from "./scrub.js";
 
-const CATALOG_LIMITS = {
+export const CATALOG_LIMITS = {
   routeId: 64,
   search: 80,
   pathParam: 128,
@@ -87,7 +88,7 @@ const writeInput = z
 
 /** Where money, access and outreach routes go instead of admin_read / admin_write. */
 const SENSITIVE_ROUTE_HINT =
-  "closed in this MCP; use the admin web app";
+  "reached only through admin_action_prepare, then a person approves it on the approval page";
 
 function describeRoute(route: AdminRoute) {
   return {
@@ -138,7 +139,7 @@ export function listCatalog(input: unknown) {
 }
 
 /** Fill `:name` segments; every one must be given and look like an id. */
-function buildPath(
+export function buildPath(
   route: AdminRoute,
   params: Record<string, string | number> | undefined,
 ): string {

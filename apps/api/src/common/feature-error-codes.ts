@@ -245,4 +245,13 @@ export const FEATURE_ERROR_CODES = [
   // (src/admin/jwt-auth-admin.guard.ts, admin-mcp-route-catalog.ts): the MCP
   // tool shows the message and says to use the admin web app.
   'ADMIN_MCP_SENSITIVE_ACTION_CLOSED',
+  // Admin MCP money, access and outreach actions
+  // (src/admin/payout-mcp-gate/admin-mcp-sensitive-gate.ts): the action's
+  // switch is off, the API is production, the person's approval is missing,
+  // used or does not match, or the amount is over the action's limit. The MCP
+  // tool shows the message as written.
+  'ADMIN_MCP_ACTION_OFF',
+  'ADMIN_MCP_ACTION_PRODUCTION',
+  'ADMIN_MCP_ACTION_UNAPPROVED',
+  'ADMIN_MCP_ACTION_OVER_LIMIT',
 ] as const;
