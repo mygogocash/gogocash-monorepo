@@ -483,3 +483,118 @@ security delete-generic-password -s gogocash-preview-check-localtest -a viewer@g
 
 The browser tests need Google Chrome and are skipped without it. A local
 run's comment says "LOCAL admin, not the preview admin".
+
+## Preview member capture (customer app, for Pixel)
+
+`scripts/preview-member-capture.mjs` signs the dedicated **test member** in on
+the customer preview, saves signed-in screenshots, and signs out. It is
+separate from the admin check above. Item 121; founder approved 12 Dec 2026
+("a Harry worker, on preview only").
+
+```bash
+node .claude/skills/gogocash-preview-check/scripts/preview-member-capture.mjs \
+  --out ./member-shots --page / --page /wallet
+```
+
+`--page` repeats (default `/`); `--width` and `--height` set the viewport
+(default 430x932). `--out` must be new or empty: screens are written to a
+staging directory beside it and moved into `--out` only after sign-out is
+proven, so a failed run leaves nothing partial and two runs never mix. The
+only non-read requests that reach the preview API are the terms sheet
+(`/pdpa/consent`), the sign-in and its token refresh (`/auth/log-in`,
+`/auth/refresh`) and three balance-read POSTs (`ALLOWED_API_WRITES` in
+`preview-member-lib.mjs`). Any other write, such as
+the locale sync the app fires on every page load, is aborted and printed as
+`blocked`; the screens still load without it.
+
+Behind a TLS-inspecting proxy, add `NODE_USE_ENV_PROXY=1`. It prints saved
+file paths and a few status lines, never the password.
+
+- **The member.** Display name `pixel-test-member`, email sign-in
+  `pixel-test-member@example.com` (a reserved domain, no real person), made
+  through the preview app's own email sign-up. No code is sent to anyone.
+- **The password** lives only in the login keychain, service
+  `gogocash-preview-test-member`, account = the email. The script reads it
+  in-process with `/usr/bin/security` (no shell) after the preview checks pass.
+  Override the account with `PREVIEW_MEMBER_EMAIL`. Inherited Playwright debug
+  and remote-browser settings (`DEBUG`, `DEBUG_FILE`, `PWDEBUG`, `PW_*`,
+  `SELENIUM_*`, ...) are removed first and their names printed: Playwright's
+  debug log writes a typed value in clear, so `DEBUG=pw:api` in the shell would
+  put the password in a file or on stderr.
+- **No real member on screen.** Unlike the admin check, this capture masks
+  nothing. Instead the login, a `PREVIEW_MEMBER_EMAIL` override included, must
+  be on a domain reserved for tests (RFC 2606: `example.com`, `example.net`,
+  `example.org`, or a `.test`, `.example`, `.invalid` or `.localhost` name), so
+  no real person can own the account. Any other login is refused before the
+  network and the keychain.
+- **Fails closed.** There is no `--base`. Before the keychain is read, it
+  requires: `preview.gogocash.co/env-manifest.json` names
+  `https://api-preview.gogocash.co`; that API's `/offer/deployment-proof`
+  says `preview`; its `/offer/isolation-attestation` reports Firebase
+  `staging` and an isolated gate. The browser aborts every request the page
+  makes to a production host (`isProductionHost` in `preview-member-lib.mjs`:
+  every host the admin check refuses, the former beta hosts included, plus
+  production Firebase Hosting; case and trailing dots ignored). A redirect is
+  not checked: Playwright routes only the first request and Chrome follows the
+  redirect itself, and unlike the admin check this capture does not limit what
+  Chrome can resolve, so a preview response that redirected to production
+  would reach it. The browser's own Firebase key is bound to staging too: the
+  password goes to Firebase before it reaches the preview API, so every request
+  to Firebase Auth is held until its Web API key resolves, through Firebase's
+  public project-config answer, to the staging project (number
+  `729804769570`, see `apps/admin/docs/FIREBASE_STAGING_INTERNAL_REVIEW.md`).
+  Another project's key, or one that cannot be resolved, aborts the request,
+  and the run refuses before the password is typed.
+- **What a run changes.** The sign-in is a write: it opens a session for the
+  member. Each run is a fresh browser, so it accepts the terms sheet again, and
+  the log-in links that browser's consent id to the member on the server (an
+  account-link identity). A token refresh (`/auth/refresh`) issues a new
+  token pair and makes the same link; the web app usually refreshes through
+  Firebase, so a short run rarely sends one. Those rows stay after sign-out,
+  and the tokens stay valid until they expire: sign-out revokes nothing on the
+  server. Every other write is aborted.
+- **Sign-out.** The web logout currently hangs on "signing out" in a fresh
+  browser (`resolveCurrentWebPushDevice` awaits `serviceWorker.ready`, which
+  never resolves with no service worker). The script waits 10 seconds, then
+  wipes its own browser context and checks that `/profile` goes to `/login`.
+  That ends the browser's session only; it does not revoke the server-side one.
+- **The wallet shows an error (12 Dec 2026).** `/wallet` renders "Withdrawals
+  are temporarily unavailable" for every member, this one included:
+  `POST /withdraw/check` and `/withdraw/list-check` answer 400 with that
+  message, the API's answer when the preview database has no fee-rate
+  document. It is preview data, not the script, the allowlist or the member,
+  and it should clear once a fee rate exists in the preview database. The home
+  and profile screens still load; their balance fields show a dash while those
+  reads fail. The run prints `warn: <page> loaded with failed calls, ...` for
+  any page whose preview API calls answered 400 or above, so a saved error
+  screen is never mistaken for the design.
+- **What the images prove.** A published directory comes from one completed
+  run: the sign-in was accepted, the app left `/login`, no captured page sent
+  the member back to `/login`, and sign-out was proven afterwards. It does not
+  prove that each image shows the member view you wanted. Before each shot the
+  script waits up to 15 seconds for the app's loading indicator (a
+  `role="progressbar"` with no `aria-valuenow`) to go, and prints `warn: <page>
+  still showed a loading indicator ...` when one stays. A bar that shows a
+  value, such as the guide's credit-score bar, is content and does not hold
+  the shot. It cannot wait for an indicator that has not
+  rendered yet, and a public route looks the same with or without a session.
+  Look at every image before using it; the home image should show the username
+  and its initials and nothing else personal.
+- **Do not loop.** A refused sign-in means the keychain or the account is
+  wrong. Fix that, do not retry.
+- **Delete the member** (preview only). Signed in as the member, Profile →
+  Account Setting → Request account deletion (type DELETE) schedules the
+  30-day anonymizing purge, which also removes the Firebase login. The preview
+  isolation attestation reports cron off, so the purge may never run; to
+  remove the login now, delete the user in the Firebase console, project
+  `gogocash-staging` (Authentication → Users), a console action to ask the
+  founder for. Then drop the keychain item:
+  `security delete-generic-password -s gogocash-preview-test-member -a pixel-test-member@example.com`.
+  (`/account-deletion` on the web is an information page, not the action.)
+- **Tests:** `node --test .claude/skills/gogocash-preview-check/scripts/preview-member-lib.test.mjs .claude/skills/gogocash-preview-check/scripts/preview-member-capture.test.mjs`
+  (no network and no keychain). One case drives a blank page in a local Chrome
+  or Chromium and fails when neither can start, as the capture needs one too: a
+  skipped case would let a reverted loading selector pass. The second file runs the
+  real script on inputs it refuses before the network, the keychain and the
+  browser. The member login case runs behind a dead local proxy, so even a
+  regressed check could not reach the preview.
