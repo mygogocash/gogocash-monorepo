@@ -32,8 +32,9 @@ behind the data-access layer:
 - Project `gogocash`, in AWS Singapore.
 - **PostgreSQL 19**, created on 8 Dec 2026 at 00:54 UTC (re-created per
   `#6864`).
-- As of 12 Dec 2026, neither `production` nor `preview` is protected. The
-  founder is deciding branch protection and the history window.
+- As of 12 Dec 2026, the `production` branch is protected and the project keeps
+  7 days of restore history, both on the founder's choice. The `preview` branch
+  is not protected.
 - Each branch uses dedicated role credentials. The roles are `gogocash_migrator`
   (runs the migrations and owns the objects), `gogocash_api_a` and
   `gogocash_api_b` (the API's rotation pair; `gogocash_api` is a single-slot

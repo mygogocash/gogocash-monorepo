@@ -3,7 +3,7 @@ type: Policy
 title: Backup coverage
 description: What each backup layer actually protects against, and the offsite R2 status.
 tags: [audience:internal, platform, money-path]
-timestamp: 2026-07-28T00:00:00Z
+timestamp: 2026-12-12T00:00:00Z
 ---
 
 # Backup coverage
@@ -63,9 +63,16 @@ escalation destination. Operator steps:
 
 ## Which database is actually protected
 
-**Canonical production Mongo is Railway `rs0`** — see
+**Production runs on Neon PostgreSQL 19**, not on Railway Mongo, since the
+December 2026 cut-over (finished 10 Dec 2026): see [neon](./neon.md) and
 [production-cutover-status](../delivery/production-cutover-status.md). Railway
-native backups protect the live money path.
+`MongoDB` is now a read-only archive copy, so the Railway backup sections above
+describe the Mongo era and no longer protect the live money path. The live
+database is covered by Neon's restore history and the encrypted offsite R2
+dumps. [RECOVERY](../../docs/RECOVERY.md) describes how those dumps are
+produced, checked and drilled into a throwaway database; it has no step yet for
+restoring one into a production target, and the rewrite of that page is tracked
+in #6430.
 
 Atlas is the **rollback copy** only (Cloud Run parked). Keep Atlas snapshots
 configured for the rollback window; they are not the primary production backup
