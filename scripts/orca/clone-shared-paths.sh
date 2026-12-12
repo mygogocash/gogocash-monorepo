@@ -4,19 +4,26 @@
 #
 #   A. bun install, when Bun is found, the worktree carries the Bun policy (bunfig.toml, and a
 #      trustedDependencies list in package.json that allowScripts approves) and nothing is installed
-#      in it yet. It installs what this worktree's own package-lock.json says, and nothing else (it
+#      in it yet. It installs what this worktree's own package-lock.json says, and nothing else: it
 #      runs with --frozen-lockfile, so a package.json that is ahead of the lockfile fails instead of
-#      being re-resolved past the versions that were checked). It was the faster and smaller of the
-#      two when measured (a warm cache: about 6 s and 0.1 GiB, against about 50 s and 0.5 GiB for B).
-#      It is cut off after ORCA_SETUP_BUN_TIMEOUT seconds (default 300). When it fails or times out,
-#      whatever it and its install scripts started is stopped, what it made is removed and B runs.
-#      A TERM, HUP or INT sent to this script stops the install at once and removes what it made. A
-#      kill -9 of this script alone cannot be caught: the watchdog then still ends bun at its limit,
-#      and a rerun finds the node_modules that is left and leaves it alone.
+#      being re-resolved past the versions that were checked, and it is not used at all when another
+#      lockfile (bun.lock, bun.lockb, yarn.lock, pnpm-lock.yaml) sits next to package-lock.json,
+#      because Bun may install from that one and the version check never read it. It was the faster
+#      and smaller of the two when measured (a warm cache: about 6 s and 0.1 GiB, against about 50 s
+#      and 0.5 GiB for B). It is cut off after ORCA_SETUP_BUN_TIMEOUT seconds (default 300). When it
+#      fails, times out or leaves node_modules empty, whatever it and its install scripts started is
+#      stopped, what it made is removed and B runs. A TERM, HUP or INT sent to this script stops the
+#      install at once and removes what it made, also when it arrives while the watchdog is starting.
+#      A kill -9 of this script cannot be caught and removes nothing, but the watchdog sees that its
+#      parent has gone and stops bun and what it started within a second; a rerun finds the
+#      node_modules that is left and leaves it alone.
 #   B. APFS clones of the primary checkout's node_modules, with no install at all (the steps below).
 #
 # ORCA_SETUP_INSTALLER=clone skips A. A downloads packages and runs the install scripts of the
 # packages in trustedDependencies, and the project's own postinstall and prepare; B runs no code.
+# Start no other install in the worktree while setup runs: A claims its directories with mkdir, which
+# keeps out an install that is already there, not one that starts later (npm ci clears them), and a
+# failed A removes its directories by path.
 #
 # Orca sets two variables for setup hooks:
 #   ORCA_ROOT_PATH      the primary checkout. Only ever read by this script.
@@ -85,6 +92,8 @@ PLACED=''  # targets this run created, one per line: exactly what undo() may rem
 LEFT=''    # targets undo() could not remove
 DONE=0
 WATCHDOG_PID='' # the running way A watchdog, so a signal to this script can stop it first
+HOLD=0          # 1 while the watchdog is being started and its pid is not known yet
+SIGNALLED=''    # the exit status of a stop signal that arrived during that time
 
 # Way A: end the watchdog (it stops bun and everything bun started) and wait until it has gone. Nothing
 # below removes a directory before this has run, so no install script is left writing into one.
@@ -126,10 +135,16 @@ undo() {
   set +f
   PLACED=''
 }
+# A stop signal ends the script (and undo runs) at once, except while the watchdog is being started:
+# a stop that lands between starting it and learning its pid would leave nothing for undo to stop, so
+# run_bun keeps it until the pid is known and then acts on it.
+on_stop() { # on_stop <exit status>
+  if [ "$HOLD" = 1 ]; then SIGNALLED=$1; else exit "$1"; fi
+}
 trap undo EXIT
-trap 'exit 129' HUP
-trap 'exit 130' INT
-trap 'exit 143' TERM
+trap 'on_stop 129' HUP
+trap 'on_stop 130' INT
+trap 'on_stop 143' TERM
 
 NEXT_STEP='worktree left as Orca created it; run npm ci here if you need dependencies.'
 skip() { say "skipped: $*"; say "$NEXT_STEP"; exit 0; }
@@ -260,6 +275,9 @@ find_bun() {
 # return 2 when the two files cannot be read. Bun runs the install script of every package named in
 # trustedDependencies at whatever version the lockfile holds, because it trusts by name; npm's
 # allowScripts approves exact versions. So the lockfile is held to those versions before Bun runs.
+# Only package-lock.json is read here, which is why bun_first first refuses a worktree that carries
+# any other lockfile: Bun installs from its own lockfile when there is one (the docs say it migrates a
+# yarn, npm or pnpm one only when it has none), and the versions in it were never checked.
 bun_trust_problem() {
   node - "$1" <<'JS'
 const fs = require('fs');
@@ -322,42 +340,72 @@ nonempty_dir() {
 }
 
 # Way A: "bun install" in the worktree, in a process group of its own that ends after BUN_TIMEOUT
-# seconds or when the watchdog itself is told to stop, and that is also stopped when bun exits with
-# an error. Exit status: bun's own; 124 for the time limit; 128+n when stopped by signal n. Stopping
-# only bun would leave the install scripts it started running inside a tree this script is about to
-# remove. perl does the waiting because macOS has no timeout command. The code has no single quote
-# in it, so it can sit in one.
+# seconds, when the watchdog itself is told to stop or finds its parent (this script) gone, and that
+# is also stopped when the install is rejected: bun exited with an error, or exited 0 and left the
+# directory $dir empty, which the caller rejects too. Exit status: bun's own; 124 for the time limit;
+# 128+n when stopped by signal n. Stopping only bun would leave the install scripts it started
+# running inside a tree this script is about to remove. perl does the waiting because macOS has no
+# timeout command. The stop signals are blocked until the group exists and $pid is set, and bun gets
+# them unblocked again, so a stop at any moment either ends the watchdog before bun exists or stops
+# the whole group. The code has no single quote in it, so it can sit in one.
 BUN_WATCHDOG='use POSIX ();
-my ($limit, @cmd) = @ARGV;
-my $pid = fork();
-defined $pid or die "fork: $!\n";
-if (!$pid) {
-  POSIX::setpgid(0, 0);
-  exec { $cmd[0] } @cmd;
-  print STDERR "exec $cmd[0]: $!\n";
-  POSIX::_exit(127);
-}
-POSIX::setpgid($pid, $pid);
+my ($limit, $dir, $parent, @cmd) = @ARGV;
+my $pid;
+my $old = POSIX::SigSet->new;
 sub stop_all {
   my ($code) = @_;
-  kill "TERM", -$pid;
-  for (1 .. 20) {
-    last if waitpid($pid, POSIX::WNOHANG()) == $pid;
-    select(undef, undef, undef, 0.1);
+  if ($pid) {
+    kill "TERM", -$pid;
+    for (1 .. 20) {
+      last if waitpid($pid, POSIX::WNOHANG()) == $pid;
+      select(undef, undef, undef, 0.1);
+    }
+    kill "KILL", -$pid;
+    waitpid($pid, 0);
   }
-  kill "KILL", -$pid;
-  waitpid($pid, 0);
   exit $code;
 }
+POSIX::sigprocmask(POSIX::SIG_BLOCK(), POSIX::SigSet->new(POSIX::SIGALRM(), POSIX::SIGHUP(), POSIX::SIGINT(), POSIX::SIGTERM()), $old);
 $SIG{ALRM} = sub { stop_all(124) };
 $SIG{TERM} = sub { stop_all(143) };
 $SIG{HUP} = sub { stop_all(129) };
 $SIG{INT} = sub { stop_all(130) };
 alarm $limit;
-waitpid($pid, 0);
-my $status = $?;
+$pid = fork();
+defined $pid or die "fork: $!\n";
+if (!$pid) {
+  POSIX::setpgid(0, 0);
+  POSIX::sigprocmask(POSIX::SIG_SETMASK(), $old);
+  exec { $cmd[0] } @cmd;
+  print STDERR "exec $cmd[0]: $!\n";
+  POSIX::_exit(127);
+}
+POSIX::setpgid($pid, $pid);
+POSIX::sigprocmask(POSIX::SIG_SETMASK(), $old);
+my $status;
+while (1) {
+  my $got = waitpid($pid, POSIX::WNOHANG());
+  if ($got) {
+    $status = $got == $pid ? $? : 255 << 8;
+    last;
+  }
+  stop_all(129) if getppid() != $parent;
+  select(undef, undef, undef, 0.1);
+}
 alarm 0;
-if ($status && kill(0, -$pid)) {
+my $reject = $status != 0;
+if (!$reject) {
+  $reject = 1;
+  if (opendir(my $dh, $dir)) {
+    while (defined(my $name = readdir($dh))) {
+      next if $name eq "." || $name eq "..";
+      $reject = 0;
+      last;
+    }
+    closedir($dh);
+  }
+}
+if ($reject && kill(0, -$pid)) {
   kill "TERM", -$pid;
   for (1 .. 10) {
     last unless kill(0, -$pid);
@@ -368,10 +416,16 @@ if ($status && kill(0, -$pid)) {
 exit(($status & 127) ? 128 + ($status & 127) : $status >> 8);'
 # Started in the background and waited for with the wait builtin, which a trapped signal interrupts
 # at once; a foreground wait would delay the trap until the install had ended. The subshell execs
-# perl, so $! is the watchdog's own pid and WATCHDOG_PID can stop it.
+# perl, so $! is the watchdog's own pid and WATCHDOG_PID can stop it. A stop signal that arrives
+# before $! is read is kept (see on_stop) and acted on right after, when WATCHDOG_PID is set. The
+# directory the watchdog inspects is the root node_modules, and $$ (this script, also inside the
+# subshell) is the parent whose disappearance stops the install.
 run_bun() { # run_bun <bun>: leaves the watchdog's pid in WATCHDOG_PID
-  ( cd "$WT" && exec "$PERL" -e "$BUN_WATCHDOG" "$BUN_TIMEOUT" "$1" install --frozen-lockfile < /dev/null ) &
+  HOLD=1
+  ( cd "$WT" && exec "$PERL" -e "$BUN_WATCHDOG" "$BUN_TIMEOUT" "$WT/node_modules" "$$" "$1" install --frozen-lockfile < /dev/null ) &
   WATCHDOG_PID=$!
+  HOLD=0
+  if [ -n "$SIGNALLED" ]; then exit "$SIGNALLED"; fi
 }
 
 # Way A: claim the root node_modules and the node_modules slot of every workspace (apps/* and
@@ -418,11 +472,28 @@ bun_first() {
   for rel in package.json package-lock.json bunfig.toml; do
     [ -f "$WT/$rel" ] || { say "bun install not used: this worktree has no $rel."; return 1; }
   done
+  # The version check below reads package-lock.json only. Bun installs from its own lockfile when
+  # there is one, and may migrate a yarn or pnpm one, so with any of them here it could pick versions
+  # that were never checked. Such a worktree is left to the clone (or to npm ci).
+  for rel in bun.lock bun.lockb yarn.lock pnpm-lock.yaml; do
+    if [ -e "$WT/$rel" ] || [ -L "$WT/$rel" ]; then
+      say "bun install not used: this worktree has a $rel, which Bun could install from instead of package-lock.json."
+      return 1
+    fi
+  done
+  # A link in place of apps or packages would put the workspace slots claimed below outside the worktree.
+  for rel in apps packages; do
+    if [ -L "$WT/$rel" ]; then
+      say "bun install not used: $rel is a link in this worktree, so the workspaces under it may not be inside it."
+      return 1
+    fi
+  done
   command -v node > /dev/null 2>&1 || { say 'bun install not used: node is not on PATH, which the install scripts and the lockfile check need.'; return 1; }
   problem=$(bun_trust_problem "$WT") || { say "bun install not used: ${problem:-the lockfile check failed}."; return 1; }
-  # A worktree that carries the Bun policy and passed the check above is told to run bun install by
-  # hand. When the check refused, it stays npm ci: a bare bun install would run what was just refused.
-  NEXT_STEP='worktree left as Orca created it; run bun install here (npm ci also works) if you need dependencies.'
+  # A worktree that carries the Bun policy and passed the checks above is told to run the same frozen
+  # install by hand. When a check refused, it stays npm ci: a bare bun install could resolve past the
+  # versions that were checked and run what was just refused.
+  NEXT_STEP='worktree left as Orca created it; run bun install --frozen-lockfile here (npm ci also works) if you need dependencies.'
   for dir in "$WT/node_modules" "$WT"/apps/*/node_modules "$WT"/packages/*/node_modules; do
     if [ -e "$dir" ] || [ -L "$dir" ]; then
       say "bun install not used: ${dir#"$WT"/} already exists in this worktree, so it is left alone."
@@ -495,7 +566,11 @@ TARGETS='node_modules'$'\n'
 for dir in "$SRC"/apps/*/node_modules "$SRC"/packages/*/node_modules; do
   { [ -d "$dir" ] && [ ! -L "$dir" ]; } || continue
   rel=${dir#"$SRC"/}
-  if [ -d "$WT/${rel%/node_modules}" ]; then
+  # mkdir and cp follow a link, so a workspace that is a link here, or sits under apps or packages
+  # when that is a link, would get its clone outside the worktree.
+  if [ -L "$WT/${rel%%/*}" ] || [ -L "$WT/${rel%/node_modules}" ]; then
+    say "not cloning $rel: it would land outside this worktree, because a link is on its path."
+  elif [ -d "$WT/${rel%/node_modules}" ]; then
     TARGETS=$TARGETS$rel$'\n'
   else
     say "not cloning $rel: that workspace does not exist in this worktree."
