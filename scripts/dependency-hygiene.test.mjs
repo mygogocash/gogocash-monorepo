@@ -315,13 +315,29 @@ function bunfigSection(bunfig, header) {
   return next === -1 ? rest : rest.slice(0, next);
 }
 
+// minimumReleaseAge as Bun reads it: a whole number of seconds with nothing after it but a comment.
+// A pattern that stops at the digits would read TOML's "604800_000" (Bun parses 604800000) as 604800.
+function bunfigReleaseSeconds(install) {
+  const match = /^minimumReleaseAge\s*=\s*(\d+)\s*(?:#.*)?$/m.exec(install);
+  return match ? Number(match[1]) : null;
+}
+
+test("bun policy > the minimumReleaseAge reader takes a plain whole number of seconds only", () => {
+  assert.equal(bunfigReleaseSeconds("minimumReleaseAge = 604800\n"), 604800);
+  assert.equal(bunfigReleaseSeconds("minimumReleaseAge = 604800 # seven days\n"), 604800);
+  for (const other of ["604800_000", "6048e2", "0x93A80", '"604800"', "604800.5"]) {
+    assert.equal(bunfigReleaseSeconds(`minimumReleaseAge = ${other}\n`), null, other);
+  }
+});
+
 test("bun policy > bunfig.toml keeps the npm release hold, the flat layout, a frozen lockfile and no second lockfile", () => {
   const bunfig = readFileSync(resolve(repoRoot, "bunfig.toml"), "utf8");
   const npmrc = readFileSync(resolve(repoRoot, ".npmrc"), "utf8");
   const install = bunfigSection(bunfig, "install");
   const days = Number(/^min-release-age\s*=\s*(\d+)\s*$/m.exec(npmrc)?.[1]);
   assert.ok(days > 0, ".npmrc must keep min-release-age");
-  const seconds = Number(/^minimumReleaseAge\s*=\s*(\d+)/m.exec(install)?.[1]);
+  const seconds = bunfigReleaseSeconds(install);
+  assert.ok(seconds !== null, "bunfig.toml must set minimumReleaseAge as a plain whole number of seconds");
   assert.equal(
     seconds,
     days * 24 * 60 * 60,
