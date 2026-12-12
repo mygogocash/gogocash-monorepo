@@ -9,6 +9,7 @@ import { ORDER_ID_CLAIM_ROUTE } from "@mobile/features/orderIdClaim";
 
 import { FaqsGuide, type FaqsGuideLinkId } from "./FaqsGuide";
 import { faqsGuideFilterFor } from "./faqsGuideModel";
+import type { FaqsViewState } from "./faqsView";
 
 /** The routed rows go where today's picture cards go (ShortcutCardGroup). */
 const LINK_ROUTES: Readonly<Record<Exclude<FaqsGuideLinkId, "cashback">, string>> = {
@@ -32,12 +33,15 @@ export function FaqsGuideRoute({
   onBack,
   onHowItWorks,
   section,
+  viewState,
 }: {
   groups: readonly CustomerFaqGroup[];
   onBack(): void;
   /** The "How GoGoCash works" row (design C1), only while its flag is on. */
   onHowItWorks?: () => void;
   section: string | null;
+  /** The page's place, kept by CustomerFaqsScreen across the desktop line. */
+  viewState?: FaqsViewState;
 }) {
   const router = useRouter();
   const [guideUrl, setGuideUrl] = useState<string | null>(null);
@@ -58,6 +62,7 @@ export function FaqsGuideRoute({
           }
           router.push(LINK_ROUTES[id] as never);
         }}
+        viewState={viewState}
       />
       {guideUrl ? <LearnCenterViewer onClose={() => setGuideUrl(null)} url={guideUrl} /> : null}
     </>

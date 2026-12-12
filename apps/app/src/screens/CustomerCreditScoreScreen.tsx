@@ -17,6 +17,7 @@ import { ShortcutCardGroup } from "@mobile/components/ShortcutCardGroup";
 import { isCreditScoreEnabled } from "@mobile/config/featureFlags";
 import { isDesignMixOn } from "@mobile/design/designMix";
 import { ScoreGuideRoute } from "@mobile/screens/guide/score/ScoreGuideRoute";
+import { useScoreGuideTab } from "@mobile/screens/guide/score/scoreGuideTab";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { playHaptic } from "@mobile/lib/hapticMoment";
 import { mobileShellLayout, webCreditScorePage } from "@mobile/design/webDesignParity";
@@ -53,6 +54,9 @@ export function CustomerCreditScoreScreen() {
   const { width } = useWindowDimensions();
   const isDesktop = width >= mobileShellLayout.desktopBreakpoint;
   const { viewModel, status, refresh, retry } = useUserRating();
+  // The guide's tab lives here, above the switch at the desktop line below, so a
+  // fold, an unfold or a rotation that swaps the page and back keeps the tab.
+  const scoreTab = useScoreGuideTab();
 
   // Direct-URL guard for the rollout flag (mirrors CustomerGoGoTrackScreen /
   // CustomerMembershipScreen). The flag is default-ON and this screen has
@@ -63,7 +67,15 @@ export function CustomerCreditScoreScreen() {
 
   // Design mix: look B on phones (owner, 2026-10-16); wide screens keep today's page.
   if (!isDesktop && isDesignMixOn("guideRatingScore")) {
-    return <ScoreGuideRoute onRefresh={refresh} onRetry={retry} status={status} view={viewModel} />;
+    return (
+      <ScoreGuideRoute
+        onRefresh={refresh}
+        onRetry={retry}
+        status={status}
+        tabState={scoreTab}
+        view={viewModel}
+      />
+    );
   }
 
   return (

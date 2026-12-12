@@ -1,5 +1,5 @@
 import { useRouter } from "expo-router";
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 
 import { useCustomerAccountResource } from "@mobile/account/customerAccountResource";
 import { useDirectoryOfferBrowse } from "@mobile/account/useDirectoryOfferBrowse";
@@ -21,6 +21,7 @@ import { goBackOr } from "@mobile/navigation/goBackOr";
 
 import { SavedGuide } from "./SavedGuide";
 import { filterSavedProducts, filterSavedStores, savedProducts, type SavedTab } from "./savedGuideModel";
+import { useSavedListView, type SavedListViewState } from "./savedListView";
 
 /**
  * A saved brand as the Explore Brands tile; its heart stays on today's brand favourites.
@@ -44,13 +45,18 @@ function brandTile(g: GuidePalette, brand: FavoriteBrandRow): ShopsGuideStore {
  * today's saved brands (FavoriteBrandsProvider, as the v2 page reads them); shops and
  * products are the new saved lists; a saved product is its Discover card on its shop's
  * live rate. It has a back arrow, so the hosted bar stands down while it is in front.
+ * The tab and the search are the screen's (viewState), kept across the desktop line;
+ * left out, the page keeps its own.
  */
-export function SavedGuideScreen() {
+export function SavedGuideScreen({ viewState }: { readonly viewState?: SavedListViewState }) {
   const router = useRouter();
   const env = getMobileEnv();
   useSuppressHostedBottomNav(useScreenFocused());
-  const [tab, setTab] = useState<SavedTab>("brands");
-  const [query, setQuery] = useState("");
+  const ownViewState = useSavedListView();
+  const { view, setView } = viewState ?? ownViewState;
+  const { query, tab } = view;
+  const setTab = (next: SavedTab) => setView((current) => ({ ...current, tab: next }));
+  const setQuery = (next: string) => setView((current) => ({ ...current, query: next }));
 
   const { favoriteBrands, favoriteIds } = useFavoriteBrands();
   // Test data only: the saved brands are the catalog rows with saved ids (as the v2 page).

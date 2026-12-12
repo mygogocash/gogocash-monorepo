@@ -62,7 +62,10 @@ export type SettingsGuideProps = {
   community: readonly CommunityItem[];
   /** Locked when the account sets the shopping country: shown, not changeable. */
   country: { flag: string; locked: boolean; onPick(code: string): void; options: readonly PickOption[]; picked: string; value: string };
-  deletion: { checking: boolean; onDelete(): void };
+  /** The Delete account row: a spinner while `checking`; shut without one while `disabled` (a deletion's sign-out runs). */
+  deletion: { checking: boolean; disabled?: boolean; onDelete(): void };
+  /** An export request is on its way: Download waits, so a second sheet cannot open. */
+  downloadPending?: boolean;
   email: { disabled: boolean; on: boolean; onToggle(next: boolean): void; sub: string | null };
   /** The Haptics switch (on by default, this device only); null hides the row, as on the web, which has none. */
   hapticFeedback: { on: boolean; onToggle(next: boolean): void } | null;
@@ -84,8 +87,8 @@ export type SettingsGuideProps = {
   /** Consent to GoGoCash deals and news (promotional updates and pushes). */
   promos: ChannelRowState & { onToggle(next: boolean): void };
   push: PushRowState & { onPress(): void };
-  /** A deletion already set: its date in words, and keeping the account. */
-  scheduled: { date: string; onKeep(): void; pending: boolean } | null;
+  /** A deletion already set: its date in words, and keeping the account (shut while a deletion request is on its way). */
+  scheduled: { date: string; disabled?: boolean; onKeep(): void; pending: boolean } | null;
   /** Resolves true once every session was signed out. */
   signOut: { onConfirm(): Promise<boolean>; pending: boolean };
 };
@@ -114,7 +117,7 @@ function ScheduledCard({ scheduled }: { scheduled: NonNullable<SettingsGuideProp
           </GText>
         </View>
       </View>
-      <GuideButton label={tc(COPY.keepAccount)} loading={scheduled.pending} onPress={scheduled.onKeep} />
+      <GuideButton disabled={scheduled.disabled} label={tc(COPY.keepAccount)} loading={scheduled.pending} onPress={scheduled.onKeep} />
     </View>
   );
 }
@@ -128,7 +131,7 @@ function ScheduledCard({ scheduled }: { scheduled: NonNullable<SettingsGuideProp
 export function SettingsGuide(props: SettingsGuideProps) {
   const styles = useGuideStyles(createStyles);
   const g = useGuide();
-  const { biometric, community, country, deletion, email, hapticFeedback, language, line, look, membership, navigation, onBack, onDownload, onOpenCommunity, onTerms, password, permissions, promos, push, scheduled, signOut } = props;
+  const { biometric, community, country, deletion, downloadPending = false, email, hapticFeedback, language, line, look, membership, navigation, onBack, onDownload, onOpenCommunity, onTerms, password, permissions, promos, push, scheduled, signOut } = props;
   const tc = useCopy();
   const [sheet, setSheet] = useState<OpenSheet>(null);
   const close = () => setSheet(null);
@@ -310,7 +313,7 @@ export function SettingsGuide(props: SettingsGuideProps) {
         ) : null}
         <GuideSection title={tc(COPY.myData)}>
           <SettingsList>
-            <SettingsRow end={<ValueCaret />} icon={DownloadSimple} label={tc(COPY.download)} onPress={onDownload} />
+            <SettingsRow disabled={downloadPending} end={<ValueCaret />} icon={DownloadSimple} label={tc(COPY.download)} onPress={onDownload} />
             <SettingsRow accessibilityRole="link" end={<ValueCaret />} icon={FileText} label={tc(COPY.terms)} last onPress={onTerms} />
           </SettingsList>
         </GuideSection>
@@ -321,7 +324,7 @@ export function SettingsGuide(props: SettingsGuideProps) {
           <View style={styles.deleteRow}>
             <SettingsList>
               <SettingsRow
-                disabled={deletion.checking}
+                disabled={deletion.checking || deletion.disabled}
                 end={deletion.checking ? <RowSpinner /> : <ValueCaret />}
                 icon={Trash}
                 label={tc(COPY.deleteAccount)}

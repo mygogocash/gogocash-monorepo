@@ -22,6 +22,7 @@ import { useGuide } from "@mobile/design/guide/useGuide";
 
 import { GUIDE_NAV_CLEARANCE } from "../wallet/WalletGuide";
 import { InviteFriendsTab } from "./InviteFriendsTab";
+import { useReferralListView, type InviteGuideTab, type ReferralListViewState } from "./inviteListView";
 import { INVITE_GUIDE_COPY as COPY } from "./inviteGuideCopy";
 import type { InviteShareOutcome } from "./inviteGuideModel";
 import { InviteCodeSheet, InviteFaqSheet, InviteStepsSheet } from "./InviteInfoSheets";
@@ -67,9 +68,15 @@ export type InviteGuideProps = {
   onMissingFriend(): void;
   /** "Have an invite code?"; null hides the row (signed out, answered, past the 30 days). */
   inviteCode: InviteCodeEntry | null;
+  /**
+   * The page's place, kept by the screen (useReferralListView). The screen swaps this page
+   * for today's page at the desktop line, so a page that kept it itself would start over
+   * after a rotation, a resize or a fold across it. Left out, the page keeps its own.
+   */
+  viewState?: ReferralListViewState;
 };
 
-type Tab = "invite" | "friends";
+type Tab = InviteGuideTab;
 type Sheet = "share" | "steps" | "faq" | "code" | null;
 
 /**
@@ -229,7 +236,10 @@ export function InviteGuide(props: InviteGuideProps) {
   const { adminLine, friends, inviteCode, onBack, onMissingFriend, percent } = props;
   const limit = props.friendPurchaseLimit ?? REFERRAL_BONUS_FRIEND_PURCHASE_LIMIT;
   const tc = useCopy();
-  const [tab, setTab] = useState<Tab>("invite");
+  const ownViewState = useReferralListView();
+  const listView = props.viewState ?? ownViewState;
+  const { tab } = listView.view;
+  const setTab = (next: Tab) => listView.setView((current) => ({ ...current, tab: next }));
   const [sheet, setSheet] = useState<Sheet>(null);
   // Answered and closed: the question is done, so its row goes.
   const showCodeRow = inviteCode !== null && inviteCode.hydrated && !inviteCode.hidden && !(inviteCode.done && sheet !== "code");
@@ -240,7 +250,7 @@ export function InviteGuide(props: InviteGuideProps) {
       <View style={{ backgroundColor: g.page, borderTopLeftRadius: 24, borderTopRightRadius: 24, marginTop: -24, paddingBottom: 32, paddingHorizontal: 16, paddingTop: 24 }}>
         <Tabs onChange={setTab} value={tab} />
         {tab === "friends" ? (
-          <InviteFriendsTab friendPurchaseLimit={limit} friends={friends} friendsState={props.friendsState} />
+          <InviteFriendsTab friendPurchaseLimit={limit} friends={friends} friendsState={props.friendsState} viewState={listView} />
         ) : (
           <>
             {percent !== null ? <BonusRow limit={limit} line={adminLine} percent={percent} /> : null}

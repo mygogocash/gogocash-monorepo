@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
 import { RefreshControl } from "@mobile/components/RefreshControl";
 import Animated, { useAnimatedStyle, useSharedValue, withDelay, withTiming } from "react-native-reanimated";
@@ -26,9 +26,8 @@ import { SCORE_SWEEP_MS, ScoreGauge } from "./ScoreGuideGauge";
 import { ScoreLevelsTab } from "./ScoreGuideLevels";
 import { TierDot } from "./ScoreGuideMedal";
 import { ScorePerksTab } from "./ScoreGuidePerks";
+import { type ScoreGuideTabState, useScoreGuideTab } from "./scoreGuideTab";
 import { useScoreLevelUp } from "./useScoreLevelUp";
-
-type ScoreGuideTab = "levels" | "earn" | "perks";
 
 export type ScoreGuideProps = {
   /** Whose level this is, so reaching a new one is celebrated once per account on this device ("" = never). */
@@ -41,6 +40,8 @@ export type ScoreGuideProps = {
   onRetry: () => void;
   refreshing?: boolean;
   status: "idle" | "loading" | "error" | "ready";
+  /** The tab, when the screen holds it across the desktop line; left out, the guide keeps its own. */
+  tabState?: ScoreGuideTabState;
   view: RatingViewModel;
 };
 
@@ -121,11 +122,23 @@ function StateBlock({ onRetry, status }: { onRetry: () => void; status: "loading
  * page's name beneath, the score frame, three tabs (opening on Earn more points,
  * the tab the owner reviewed first), and the Personal Information "other pages" row.
  */
-export function ScoreGuide({ accountId = "", onBack, onGo, onInvite, onRefresh, onRetry, refreshing = false, status, view }: ScoreGuideProps) {
+export function ScoreGuide({
+  accountId = "",
+  onBack,
+  onGo,
+  onInvite,
+  onRefresh,
+  onRetry,
+  refreshing = false,
+  status,
+  tabState,
+  view,
+}: ScoreGuideProps) {
   const styles = useGuideStyles(createStyles);
   const g = useGuide();
   const tc = useCopy();
-  const [tab, setTab] = useState<ScoreGuideTab>("earn");
+  const ownTab = useScoreGuideTab();
+  const { tab, setTab } = tabState ?? ownTab;
   // Loading and error never show the view model: it falls back to a demo score that is not the member's.
   const settled = status === "ready" || status === "idle";
   // The page draws edge to edge, so the bar clears the status bar itself.

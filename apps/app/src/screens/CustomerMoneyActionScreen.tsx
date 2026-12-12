@@ -137,7 +137,10 @@ import { WalletSkeleton } from "@mobile/components/Skeleton";
 import { isDesignMixOn } from "@mobile/design/designMix";
 import { GUIDE_TOAST_COPY } from "@mobile/design/guide/guideToastCopy";
 import { ToastContext } from "@mobile/hooks/useToast";
-import { MethodGuide } from "@mobile/screens/guide/method/MethodGuide";
+import {
+  MethodGuide,
+  useMethodGuideView,
+} from "@mobile/screens/guide/method/MethodGuide";
 import { NewMemberPayoutSaved } from "@mobile/screens/guide/newMember/NewMemberPayoutSaved";
 import { NEW_MEMBER_SOURCE } from "@mobile/screens/guide/newMember/newMemberModel";
 import { WithdrawGuide } from "@mobile/screens/guide/withdraw/WithdrawGuide";
@@ -771,6 +774,10 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
 
   const [cryptoAddress, setCryptoAddress] = useState("");
   const [cryptoIsDefault, setCryptoIsDefault] = useState(false);
+  // The phone guide's place (its step, the open bank list and its search). The guide
+  // gives way to the desktop form at the desktop line, so it is kept here, where a
+  // fold or a rotation across the line and back does not reset it.
+  const methodGuideView = useMethodGuideView();
 
   /**
    * Whether Save has anything to do.
@@ -3210,6 +3217,7 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
           onOwnerEn: setPpEnglishName,
         }}
         successText={successMsg}
+        viewState={methodGuideView}
       />
     );
   }

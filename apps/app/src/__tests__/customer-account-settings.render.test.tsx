@@ -928,6 +928,11 @@ describe("CustomerAccountSettingsScreen — Wave B foundations deliberately not 
   });
 });
 
+// The toast a sent deletion shows. Matched whole: the date the server returns
+// also shows the "Deletion scheduled" card now (#9044 review).
+const DELETION_SCHEDULED_TOAST =
+  "Deletion scheduled. Your account will be permanently removed in 30 days.";
+
 // Google Play launch blocker (2026-07-11): the deletion button was a no-op
 // toast. Founder-decided semantics: 30-day soft delete via the real backend.
 describe("account deletion (Play policy)", () => {
@@ -999,7 +1004,7 @@ describe("account deletion (Play policy)", () => {
     fireEvent.change(field, { target: { value: "DELETE" } });
     fireEvent.click(screen.getByText("Permanently delete my account"));
 
-    expect(await screen.findByText(/Deletion scheduled/)).toBeTruthy();
+    expect(await screen.findByText(DELETION_SCHEDULED_TOAST)).toBeTruthy();
   });
 
   it("given a single tap > then it arms a confirm step and fires no request", async () => {
@@ -1170,7 +1175,7 @@ describe("account deletion (Play policy)", () => {
     });
     fireEvent.click(screen.getByText("Permanently delete my account"));
 
-    expect(await screen.findByText(/Deletion scheduled/)).toBeTruthy();
+    expect(await screen.findByText(DELETION_SCHEDULED_TOAST)).toBeTruthy();
     expect(clientPost).toHaveBeenCalledWith(
       "/user/account-deletion",
       undefined,
@@ -1233,7 +1238,7 @@ describe("account deletion (Play policy)", () => {
     resolveDeletion?.();
 
     await waitFor(() => {
-      expect(screen.getByText(/Deletion scheduled/)).toBeTruthy();
+      expect(screen.getByText(DELETION_SCHEDULED_TOAST)).toBeTruthy();
     });
     expect(mockLogout).not.toHaveBeenCalled();
   });
@@ -1303,9 +1308,15 @@ describe("account deletion (Play policy)", () => {
       routeGet({ _id: "user-a", provider: "password" });
       renderScreen();
 
-      // Wait for the profile read to settle before asserting an absence.
+      // Wait for the profile read to settle before asserting an absence. It
+      // is the section owner's read (#9044 review).
       await waitFor(() => {
-        expect(clientGet).toHaveBeenCalledWith("/user/profile");
+        expect(clientGet).toHaveBeenCalledWith("/user/profile", {
+          expectedSessionIdentity: {
+            accessToken: "backend-user-a",
+            accountId: "user-a",
+          },
+        });
       });
       expect(screen.queryByText("Keep my account")).toBeNull();
     });
