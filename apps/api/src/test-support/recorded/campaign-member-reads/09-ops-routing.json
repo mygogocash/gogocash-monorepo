@@ -6,9 +6,9 @@
   "response": {
     "status": 200,
     "headers": {
-      "content-length": "3352",
+      "content-length": "3734",
       "content-type": "application/json; charset=utf-8",
-      "etag": "W/\"d18-3lsJRLgp50cWf45SPL3bBMG0QSI\"",
+      "etag": "W/\"e96-CfSsazRhL4VjzItow8ceP89xmPo\"",
       "x-powered-by": "Express"
     },
     "body": {
@@ -277,6 +277,48 @@
         },
         {
           "key": "ops.member_merge.late_sweep_failed",
+          "roles": [
+            "superadmin"
+          ]
+        },
+        {
+          "key": "pg.connection_errors",
+          "roles": [
+            "superadmin"
+          ]
+        },
+        {
+          "key": "pg.pool_exhausted",
+          "roles": [
+            "superadmin"
+          ]
+        },
+        {
+          "key": "pg.slow_statement",
+          "roles": [
+            "superadmin"
+          ]
+        },
+        {
+          "key": "pg.serialization_retries",
+          "roles": [
+            "superadmin"
+          ]
+        },
+        {
+          "key": "pg.compute_restart",
+          "roles": [
+            "superadmin"
+          ]
+        },
+        {
+          "key": "pg.storage_or_cost_budget",
+          "roles": [
+            "superadmin"
+          ]
+        },
+        {
+          "key": "pg.scheduler_lock_owner",
           "roles": [
             "superadmin"
           ]

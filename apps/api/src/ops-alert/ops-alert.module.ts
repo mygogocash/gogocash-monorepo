@@ -1,13 +1,17 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { MongooseModule } from '@nestjs/mongoose';
+import type { Pool } from 'pg';
 
 import { POSTHOG_PERSON_DELETION_PORT_PROVIDER } from 'src/analytics/posthog-person-deletion.mongo.adapter';
 import {
   PosthogPersonDeletion,
   PosthogPersonDeletionSchema,
 } from 'src/analytics/schemas/posthog-person-deletion.schema';
-import { DataAccessModule } from 'src/data-access/data-access.module';
+import {
+  DataAccessModule,
+  POSTGRES_POOL,
+} from 'src/data-access/data-access.module';
 import { createStorePortProvider } from 'src/data-access/postgres/store-provider';
 import { EmailModule } from 'src/email/email.module';
 import { NotificationSkipCounterModule } from 'src/notification/notification-skip-counter.module';
@@ -72,7 +76,14 @@ import {
   ScheduledFlowHealth,
   ScheduledFlowHealthSchema,
 } from './schemas/scheduled-flow-health.schema';
+import { DatabaseStatusCron } from './database-status.cron';
+import {
+  DATABASE_STATUS_READER,
+  PostgresDatabaseStatusReader,
+} from './database-status.reader';
+import { DatabaseStatusService } from './database-status.service';
 import { ExternalHeartbeatService } from './external-heartbeat.service';
+import { PostgresAlertDeliveryService } from './postgres-alert-delivery.service';
 import { SchedulerHealthyDigestCron } from './scheduler-healthy-digest.cron';
 import { SchedulerHealthyDigestService } from './scheduler-healthy-digest.service';
 import { SchedulerHeartbeatWatchdogCron } from './scheduler-heartbeat-watchdog.cron';
@@ -197,6 +208,20 @@ import {
   providers: [
     OpsAlertService,
     OpsAlertRecipientsService,
+    // #6431: subscribes to the Postgres monitor (exported by DataAccessModule) and
+    // sends each state change through OpsAlertService.
+    PostgresAlertDeliveryService,
+    // #6431 part B: feeds the storage and scheduler-lock alerts to that monitor
+    // every five minutes. The reader is null while the store is Mongo (no pool),
+    // so a Mongo boot reads nothing.
+    {
+      provide: DATABASE_STATUS_READER,
+      inject: [{ token: POSTGRES_POOL, optional: true }],
+      useFactory: (pool: Pool | null | undefined) =>
+        pool ? new PostgresDatabaseStatusReader(pool) : null,
+    },
+    DatabaseStatusService,
+    DatabaseStatusCron,
     OfferPendingReviewAlertService,
     StuckMintReservationAlertService,
     StuckMintReservationCron,

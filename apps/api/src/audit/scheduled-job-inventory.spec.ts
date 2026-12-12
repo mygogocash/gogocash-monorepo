@@ -157,6 +157,7 @@ notification-campaign/campaign-outbox-consumer.service.ts#scheduledDrain | Deliv
 notification/expo-receipt-reconciler.service.ts#scheduledReconcile | Reads Expo push receipts; updates receipts, removes dead devices.
 notification/push-outbox-consumer.service.ts#scheduledDrain | Sends queued push notifications; writes the outbox only.
 offer/tasksService.ts#handleCron | Monthly affiliate catalogue sync; offers and merchants only.
+ops-alert/database-status.cron.ts#run | Alert only: reads the lock row and database size, feeds two alerts.
 ops-alert/involve-notice-silence.cron.ts#run | Alert only: checks partner notice silence, sends one email.
 ops-alert/on-hold-conversion-digest.cron.ts#run | Alert only: reads held conversions, sends a digest.
 ops-alert/ops-daily-report.cron.ts#run | Report only: reads, then emails the daily ops note.

@@ -358,6 +358,13 @@ test("worker container role clamps pool size to 1, forwards production keys, and
     "CATALOGUE_DAILY_RUN_ENABLED",
     "REFERRAL_BONUS_SETTLE_ENABLED",
     "TELEGRAM_WEBHOOK_SECRET",
+    // #6431: the database status check reads its limit and its kill switch from
+    // the process env, and the outside dead man's switch its ping address. A
+    // key that is not listed never reaches the container, so the check stays
+    // off (or the ping skipped) without any sign of it.
+    "POSTGRES_STORAGE_LIMIT_GIB",
+    "DATABASE_STATUS_CHECK_ENABLED",
+    "OPS_HEARTBEAT_PING_URL",
   ] as const;
   for (const key of prodKeys) {
     assert.equal(

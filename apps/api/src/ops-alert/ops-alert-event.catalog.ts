@@ -61,6 +61,15 @@ export const OPS_ALERT_EVENT_KEYS = [
   'ops.affiliate.partner_currency_held',
   'ops.archive.partner_orders_failed',
   'ops.member_merge.late_sweep_failed',
+  // #6431: the Postgres monitor's seven alerts. The keys are the monitor's own
+  // codes (`postgres-monitor.ts`), so a monitor event is a catalog key as is.
+  'pg.connection_errors',
+  'pg.pool_exhausted',
+  'pg.slow_statement',
+  'pg.serialization_retries',
+  'pg.compute_restart',
+  'pg.storage_or_cost_budget',
+  'pg.scheduler_lock_owner',
 ] as const;
 
 export type OpsAlertEventKey = (typeof OPS_ALERT_EVENT_KEYS)[number];
@@ -322,6 +331,18 @@ export interface OpsAlertVars {
    * the baseline the short-list guard compares a new list against.
    */
   readonly lastGoodCount?: string;
+  /**
+   * #6431: what the Postgres monitor reported, passed through as it reported it.
+   * `pgState` is `firing` or `resolved`; an alert with none reads as firing.
+   * `pgSeverity` and `pgOwner` are the monitor catalog's, `pgRunbook` is the
+   * runbook section it names, and `pgDetail` is the monitor's own message after
+   * `sanitizeAlertMessage` (no address, host, statement or id).
+   */
+  readonly pgState?: string;
+  readonly pgSeverity?: string;
+  readonly pgOwner?: string;
+  readonly pgRunbook?: string;
+  readonly pgDetail?: string;
 }
 
 /** #2878: printed in place of a count whose section could not be read. */
@@ -1075,6 +1096,55 @@ const dailyOpsReport: OpsAlertEventDefinition = {
       ? { label: 'Open Missing Orders', href: adminUrl('/missing-orders') }
       : undefined,
 };
+
+/**
+ * #6431: the seven Postgres monitor alerts have one shape, so one builder. The
+ * wording is what differs: a headline for the subject, what it means for the
+ * reader, and the first thing to check. Severity, owner and runbook come from
+ * the monitor (`postgres-monitor.ts`) in the vars, so that file stays the one
+ * place they are set, and a key with no vars still renders as a firing alert.
+ *
+ * Nothing here may carry an address, host, statement or id: `pgDetail` is the
+ * monitor's own message after `sanitizeAlertMessage`.
+ */
+function databaseAlert(copy: {
+  readonly key: OpsAlertEventKey;
+  readonly label: string;
+  readonly headline: string;
+  readonly meaning: string;
+  readonly firstCheck: string;
+}): OpsAlertEventDefinition {
+  const resolved = (vars: OpsAlertVars) => vars.pgState?.trim() === 'resolved';
+  return {
+    key: copy.key,
+    label: copy.label,
+    tag: 'Database',
+    subject: (vars) => {
+      if (resolved(vars)) return `Database recovered: ${copy.headline}`;
+      const severity = vars.pgSeverity?.trim();
+      return `Database alert${severity ? ` (${severity})` : ''}: ${copy.headline}`;
+    },
+    lines: (vars) =>
+      resolved(vars)
+        ? [
+            vars.pgDetail?.trim() ?? '',
+            'The check that raised this alert is healthy again, so no action is needed. If the same alert keeps coming back, send the runbook below to a developer.',
+          ]
+        : [vars.pgDetail?.trim() ?? '', copy.meaning],
+    rows: (vars) => [
+      ...optionalRow('State', resolved(vars) ? 'Resolved' : 'Firing', 1),
+      ...optionalRow('Severity', vars.pgSeverity, 1),
+      ...optionalRow('Owner', vars.pgOwner, 1),
+      ...optionalRow(
+        resolved(vars) ? 'Recovered at' : 'Raised at',
+        bangkokDateTime(vars.occurredAt),
+        2,
+      ),
+    ],
+    closingLines: (vars) => (resolved(vars) ? [] : [copy.firstCheck]),
+    footerRows: (vars) => [...optionalRow('Runbook', vars.pgRunbook)],
+  };
+}
 
 const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
   'ops.withdrawal.requested': {
@@ -2491,6 +2561,76 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
           ],
     cta: () => ({ label: 'Open brands', href: adminUrl('/brands') }),
   },
+  // #6431: the Postgres monitor's alerts. The owner labels (backend-platform,
+  // infra-oncall, infra-billing, ops-oncall) are the monitor catalog's, and all
+  // four reach the same mailbox for now; docs/runbooks/postgres-alerts.md says so.
+  'pg.connection_errors': databaseAlert({
+    key: 'pg.connection_errors',
+    label: 'Database connection errors (ops)',
+    headline: 'connection errors',
+    meaning:
+      'The API could not open or keep connections to the database. Requests that need the database may be failing right now.',
+    firstCheck:
+      'Check the Neon status page and the project console, then the API and worker container logs on Cloudflare. If it clears by itself, a database restart is the likely cause.',
+  }),
+  'pg.pool_exhausted': databaseAlert({
+    key: 'pg.pool_exhausted',
+    label: 'Database connection pool full (ops)',
+    headline: 'connection pool full',
+    meaning:
+      'Every database connection the API may open is busy, or requests are waiting for one. Pages that need the database are slow or timing out.',
+    firstCheck:
+      'Look for a slow or stuck statement first (the slow statement alert), then for a burst of traffic. Raise the pool size only if neither explains it.',
+  }),
+  'pg.slow_statement': databaseAlert({
+    key: 'pg.slow_statement',
+    label: 'Slow database statements (ops)',
+    headline: 'slow statements',
+    meaning:
+      'Database statements are finishing far slower than normal, so the pages behind them are slow too.',
+    firstCheck:
+      'Find the statement in the Neon console query list for the time shown, and check for a lock or a missing index before anything else.',
+  }),
+  'pg.serialization_retries': databaseAlert({
+    key: 'pg.serialization_retries',
+    label: 'Database transactions retrying (ops)',
+    headline: 'transactions retrying',
+    meaning:
+      'Transactions keep conflicting with each other and being run again. After repeated tries a transaction gives up and its request fails.',
+    firstCheck:
+      'Look for one row that many requests write at once, such as a single member or a shared counter.',
+  }),
+  'pg.compute_restart': databaseAlert({
+    key: 'pg.compute_restart',
+    label: 'Database restart detected (ops)',
+    headline: 'restart detected',
+    meaning:
+      'The database server restarted or was stopped by its host. Connections open at that moment were dropped, and a few requests may have failed once.',
+    firstCheck:
+      'Check the Neon console for a planned restart, a plan change or an autosuspend. One restart that clears by itself needs no action; repeated restarts go to the infrastructure owner. The alert clears itself once the pool has opened two new connections, so on a quiet system it can stay open until the next requests arrive.',
+  }),
+  // Storage only, on purpose: nothing feeds the monitor's cost inputs (a Neon API
+  // key for the gogocash project is not allowed, `knowledge/platform/neon.md`),
+  // so this alert cannot fire for cost. Whoever adds a cost feed changes this
+  // headline, meaning and first check with it.
+  'pg.storage_or_cost_budget': databaseAlert({
+    key: 'pg.storage_or_cost_budget',
+    label: 'Database storage nearly full (ops)',
+    headline: 'storage budget',
+    meaning:
+      'The database is using most of the storage limit set for it. Past the limit, new writes may be refused.',
+    firstCheck:
+      'Find what is growing (the largest tables), then archive old rows or raise the storage limit. This alert covers storage only: the monthly bill is covered by the spending email Neon sends.',
+  }),
+  'pg.scheduler_lock_owner': databaseAlert({
+    key: 'pg.scheduler_lock_owner',
+    label: 'Scheduled work lock is wrong (ops)',
+    headline: 'scheduler lock',
+    meaning:
+      'The record that says which machine runs the scheduled work has run out, or names a different machine than the one that should hold it. Scheduled work may be running twice or not at all.',
+    firstCheck:
+      'Check the scheduled work alerts (stopped, or two machines) and the API and worker container logs on Cloudflare.',
+  }),
 };
 
 export const OPS_ALERT_EVENT_CATALOG: Readonly<

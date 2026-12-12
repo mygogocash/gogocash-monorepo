@@ -126,7 +126,7 @@ describe("email counts mock matches the API (#5723 slice 2.3)", () => {
   });
 
   it("lists the ops alert kinds the API lists, in its order", () => {
-    expect(apiOpsKeys()).toHaveLength(38);
+    expect(apiOpsKeys()).toHaveLength(45);
     expect([...MOCK_OPS_ALERT_KEYS]).toEqual(apiOpsKeys());
   });
 

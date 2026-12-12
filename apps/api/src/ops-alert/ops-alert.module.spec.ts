@@ -23,9 +23,16 @@ import { NotificationSkipCounterService } from 'src/notification/notification-sk
 import { NotificationSkipCount } from 'src/notification/schemas/notification-skip-count.schema';
 import { SchedulerLock } from 'src/common/scheduler-lock/scheduler-lock.schema';
 import { SchedulerLockService } from 'src/common/scheduler-lock/scheduler-lock.service';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
 import { MongoPosthogPersonDeletionAdapter } from 'src/analytics/posthog-person-deletion.mongo.adapter';
 import { PosthogPersonDeletionPort } from 'src/analytics/posthog-person-deletion.port';
 import { PosthogPersonDeletion } from 'src/analytics/schemas/posthog-person-deletion.schema';
+import { DatabaseStatusCron } from './database-status.cron';
+import {
+  DATABASE_STATUS_READER,
+  PostgresDatabaseStatusReader,
+} from './database-status.reader';
+import { DatabaseStatusService } from './database-status.service';
 import { OpsAlertModule } from './ops-alert.module';
 import { OpsDailyReportService } from './ops-daily-report.service';
 import { OpsAlertService } from './ops-alert.service';
@@ -177,6 +184,46 @@ describe('OpsAlertModule wiring', () => {
         }
       ).digests,
     ).toBeInstanceOf(MongoReferralDigestsAdapter);
+    // #6431 part B: the database status check and its cron resolve. On the
+    // MongoDB store there is no pool, so the reader is null and a look reads
+    // nothing at all.
+    expect(moduleRef.get(DatabaseStatusCron)).toBeInstanceOf(
+      DatabaseStatusCron,
+    );
+    expect(moduleRef.get(DATABASE_STATUS_READER)).toBeNull();
+    await expect(
+      moduleRef.get(DatabaseStatusService).checkAndFeed(),
+    ).resolves.toBe('skipped');
+  });
+
+  // #6431 part B: the reader is built on the process's one Postgres pool, and
+  // only there.
+  it('builds the database status reader on the Postgres pool, and none without one (#6431)', () => {
+    const providers = providersOf(OpsAlertModule);
+    expect(providers).toEqual(
+      expect.arrayContaining([DatabaseStatusService, DatabaseStatusCron]),
+    );
+    const provider = providers.find(
+      (
+        candidate,
+      ): candidate is {
+        provide: unknown;
+        inject: unknown;
+        useFactory: (pool: unknown) => unknown;
+      } =>
+        typeof candidate === 'object' &&
+        candidate !== null &&
+        (candidate as { provide?: unknown }).provide === DATABASE_STATUS_READER,
+    );
+    expect(provider).toBeDefined();
+    expect(provider?.inject).toEqual([
+      { token: POSTGRES_POOL, optional: true },
+    ]);
+    expect(provider?.useFactory(null)).toBeNull();
+    expect(provider?.useFactory(undefined)).toBeNull();
+    expect(
+      provider?.useFactory({ query: jest.fn(), connect: jest.fn() }),
+    ).toBeInstanceOf(PostgresDatabaseStatusReader);
   });
 
   // #6401 Part 11: each model the referral digests adapter reads is handed to

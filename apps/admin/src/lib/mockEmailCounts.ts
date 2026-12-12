@@ -162,6 +162,13 @@ export const MOCK_OPS_ALERT_KEYS: readonly string[] = [
   "ops.affiliate.partner_currency_held",
   "ops.archive.partner_orders_failed",
   "ops.member_merge.late_sweep_failed",
+  "pg.connection_errors",
+  "pg.pool_exhausted",
+  "pg.slow_statement",
+  "pg.serialization_retries",
+  "pg.compute_restart",
+  "pg.storage_or_cost_budget",
+  "pg.scheduler_lock_owner",
 ];
 
 type Tally = {
