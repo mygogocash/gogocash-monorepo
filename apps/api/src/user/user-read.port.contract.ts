@@ -63,6 +63,13 @@ export interface UserReadContractHarness {
    * `CHECK (merged_into_user_id ~ '^[0-9a-f]{24}$')`.
    */
   supportsNonObjectIdMergePointers?: boolean;
+  /**
+   * True when `findMergeLinkById` answers a merge pointer that is not an id
+   * raw. Defaults to {@link supportsNonObjectIdMergePointers}. PostgreSQL
+   * holds such a pointer in `merged_into_user_id_raw`, as the move's encoder
+   * writes it, and the merge-link read answers it from there (#9096).
+   */
+  supportsNonObjectIdMergeLinks?: boolean;
 }
 
 /** The market read's bound, documented on `findMarketById`. */

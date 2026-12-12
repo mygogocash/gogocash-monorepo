@@ -96,8 +96,8 @@ describePostgres('PostgresReferralReconcileAdapter on PostgreSQL', () => {
       const id = (visit._id ?? new Types.ObjectId()).toHexString();
       await pool.query(
         `INSERT INTO "${schema}".referralvisits
-           (id, view_id, converted_user_id, referral_code, device, first_seen_at, last_seen_at, consent_granted, steps_reached, trail)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+           (id, view_id, converted_user_id, referral_code, device, first_seen_at, last_seen_at, consent_granted, steps_reached, trail, converted_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
         [
           id,
           `view-${id}`,
@@ -111,7 +111,16 @@ describePostgres('PostgresReferralReconcileAdapter on PostgreSQL', () => {
           visit.consent_granted ?? false,
           visit.steps_reached ?? [],
           JSON.stringify([]),
+          visit.converted_at ?? null,
         ],
+      );
+    },
+    setUnfollowableMergePointer: async (userId, pointer) => {
+      await pool.query(
+        `UPDATE "${schema}".users
+         SET merged_into_user_id = NULL, merged_into_user_id_raw = $2::jsonb
+         WHERE id = $1`,
+        [userId.toHexString(), JSON.stringify(pointer)],
       );
     },
     seedActivation: async (userId, status) => {
