@@ -20,6 +20,9 @@
  *   SELENIUM_*, ...) are removed from the environment before anything else:
  *   its debug log writes a fill() value in clear, so a shell that exported
  *   DEBUG=pw:api would put the password in a file or on stderr.
+ * - The member login, PREVIEW_MEMBER_EMAIL included, must be on a domain
+ *   reserved for tests (example.com, a .test name, ...). The screens are not
+ *   masked, so the run signs in only as a member no real person owns.
  * - The password is read from the login keychain inside this process
  *   (service gogocash-preview-test-member, account = the member email) and goes
  *   only into the sign-in form. Never argv, logs, files, URLs or screenshots.

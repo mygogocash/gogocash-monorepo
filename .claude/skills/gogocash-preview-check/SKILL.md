@@ -520,6 +520,12 @@ file paths and a few status lines, never the password.
   `SELENIUM_*`, ...) are removed first and their names printed: Playwright's
   debug log writes a typed value in clear, so `DEBUG=pw:api` in the shell would
   put the password in a file or on stderr.
+- **No real member on screen.** Unlike the admin check, this capture masks
+  nothing. Instead the login, a `PREVIEW_MEMBER_EMAIL` override included, must
+  be on a domain reserved for tests (RFC 2606: `example.com`, `example.net`,
+  `example.org`, or a `.test`, `.example`, `.invalid` or `.localhost` name), so
+  no real person can own the account. Any other login is refused before the
+  network and the keychain.
 - **Fails closed.** There is no `--base`. Before the keychain is read, it
   requires: `preview.gogocash.co/env-manifest.json` names
   `https://api-preview.gogocash.co`; that API's `/offer/deployment-proof`
@@ -557,9 +563,11 @@ file paths and a few status lines, never the password.
   run: the sign-in was accepted, the app left `/login`, no captured page sent
   the member back to `/login`, and sign-out was proven afterwards. It does not
   prove that each image shows the member view you wanted. Before each shot the
-  script waits up to 15 seconds for the app's loading indicator
-  (`role="progressbar"`) to go, and prints `warn: <page> still showed a loading
-  indicator ...` when one stays; it cannot wait for an indicator that has not
+  script waits up to 15 seconds for the app's loading indicator (a
+  `role="progressbar"` with no `aria-valuenow`) to go, and prints `warn: <page>
+  still showed a loading indicator ...` when one stays. A bar that shows a
+  value, such as the guide's credit-score bar, is content and does not hold
+  the shot. It cannot wait for an indicator that has not
   rendered yet, and a public route looks the same with or without a session.
   Look at every image before using it; the home image should show the username
   and its initials and nothing else personal.
@@ -575,5 +583,8 @@ file paths and a few status lines, never the password.
   `security delete-generic-password -s gogocash-preview-test-member -a pixel-test-member@example.com`.
   (`/account-deletion` on the web is an information page, not the action.)
 - **Tests:** `node --test .claude/skills/gogocash-preview-check/scripts/preview-member-lib.test.mjs .claude/skills/gogocash-preview-check/scripts/preview-member-capture.test.mjs`
-  (no network, no keychain, no browser: the second file runs the real script on
-  inputs it refuses before any of those).
+  (no network and no keychain). One case drives a blank page in a local Chrome
+  or Chromium and is skipped when neither can start. The second file runs the
+  real script on inputs it refuses before the network, the keychain and the
+  browser. The member login case runs behind a dead local proxy, so even a
+  regressed check could not reach the preview.

@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const SCRIPT = fileURLToPath(new URL("./preview-member-capture.mjs", import.meta.url));
 
@@ -14,10 +14,11 @@ const SCRIPT = fileURLToPath(new URL("./preview-member-capture.mjs", import.meta
  * member login is set to something that is not an email, and that check comes
  * before the network, the keychain and the browser: if an earlier refusal ever
  * regressed, the run would still stop there instead of signing in on the
- * preview.
+ * preview. The one case that sets its own login runs behind a dead local proxy
+ * instead.
  */
-function run(args, env = {}) {
-  const result = spawnSync(process.execPath, [SCRIPT, ...args], {
+function run(args, env = {}, nodeArgs = []) {
+  const result = spawnSync(process.execPath, [...nodeArgs, SCRIPT, ...args], {
     env: { PATH: process.env.PATH, PREVIEW_MEMBER_EMAIL: "not-an-email", ...env },
     encoding: "utf8",
     timeout: 30_000,
@@ -29,6 +30,22 @@ function scratch(t) {
   const dir = mkdtempSync(join(tmpdir(), "preview-member-capture-test-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   return dir;
+}
+
+/**
+ * A module the run loads before the script (node --import). When the process
+ * ends it writes the names still in its environment, so a test sees what the
+ * script left behind, not only what it printed.
+ */
+function envProbe(dir) {
+  const probe = join(dir, "env-probe.mjs");
+  const report = join(dir, "env-left.json");
+  writeFileSync(
+    probe,
+    `import { writeFileSync } from "node:fs";\n` +
+      `process.on("exit", () => writeFileSync(${JSON.stringify(report)}, JSON.stringify(Object.keys(process.env))));\n`,
+  );
+  return { nodeArgs: ["--import", pathToFileURL(probe).href], left: () => JSON.parse(readFileSync(report, "utf8")) };
 }
 
 test("a run needs --out", () => {
@@ -72,23 +89,52 @@ test("inherited debug and remote-browser settings are removed before anything ru
   mkdirSync(full);
   writeFileSync(join(full, "old.png"), "x");
   const debugFile = join(dir, "playwright-debug.txt");
+  const inherited = ["DEBUG", "DEBUG_FILE", "PWDEBUG", "PW_TEST_SENTINEL", "SELENIUM_REMOTE_URL"];
+  const probe = envProbe(dir);
 
-  const { code, out } = run(["--out", full], {
-    DEBUG: "pw:api",
-    DEBUG_FILE: debugFile,
-    PWDEBUG: "1",
-    PW_TEST_SENTINEL: "1",
-    SELENIUM_REMOTE_URL: "http://localhost:1",
-  });
+  const { code, out } = run(
+    ["--out", full],
+    {
+      DEBUG: "pw:api",
+      DEBUG_FILE: debugFile,
+      PWDEBUG: "1",
+      PW_TEST_SENTINEL: "1",
+      SELENIUM_REMOTE_URL: "http://localhost:1",
+    },
+    probe.nodeArgs,
+  );
   assert.equal(code, 1);
   const line = out.split("\n").find((l) => l.includes("removed inherited debug settings"));
   assert.ok(line, "the run did not say it removed the settings");
-  for (const name of ["DEBUG", "DEBUG_FILE", "PWDEBUG", "PW_TEST_SENTINEL", "SELENIUM_REMOTE_URL"]) {
+  for (const name of inherited) {
     assert.ok(line.includes(name), `${name} not reported`);
   }
   // names only: no value is printed
   assert.ok(!out.includes("pw:api") && !out.includes(debugFile) && !out.includes("localhost:1"));
   assert.equal(existsSync(debugFile), false);
+  // Reporting a name is not removing it: the environment the run ended with
+  // must hold none of them, and still hold what it was given otherwise.
+  const left = probe.left();
+  assert.ok(left.includes("PATH"), "the probe did not see the run's environment");
+  for (const name of inherited) {
+    assert.ok(!left.includes(name), `${name} was still set when the run ended`);
+  }
+});
+
+test("a member login on a domain a real person could own is refused before the network and the keychain", (t) => {
+  const dir = scratch(t);
+  const out = join(dir, "shots");
+  const { code, err } = run(["--out", out], {
+    PREVIEW_MEMBER_EMAIL: ["member", "example.co"].join("@"),
+    // If this refusal ever regressed, the next step's fetch would go to this
+    // dead local proxy instead of the preview, and the keychain is read only
+    // after that step passes.
+    NODE_USE_ENV_PROXY: "1",
+    HTTPS_PROXY: "http://127.0.0.1:9",
+  });
+  assert.equal(code, 1);
+  assert.match(err, /refused: the member login must be on a reserved test domain/);
+  assert.equal(existsSync(out), false);
 });
 
 test("a run with no inherited debug settings says nothing about them", (t) => {

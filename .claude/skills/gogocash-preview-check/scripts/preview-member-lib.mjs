@@ -231,12 +231,14 @@ export function makeRouteHandler({ projectConfigFor, say = () => {} }) {
 }
 
 /**
- * How the app marks a screen that is still loading: `CustomerRouteState` and
- * the skeleton wrappers set `accessibilityRole="progressbar"`, which React
- * Native Web renders as `role="progressbar"`. On the wallet screen it is on
- * screen from the first render until the data calls answer.
+ * How the app marks a screen that is still loading: `CustomerRouteState`, the
+ * skeleton wrappers and React Native Web's `ActivityIndicator` render
+ * `role="progressbar"` with no `aria-valuenow`, an indeterminate bar. On the
+ * wallet screen one is on screen from the first render until the data calls
+ * answer. A bar that carries a value, such as the guide's credit-score bar
+ * (`GuideProgressBar`), is content that has loaded, so it does not hold a shot.
  */
-export const LOADING_SELECTOR = '[role="progressbar"]';
+export const LOADING_SELECTOR = '[role="progressbar"]:not([aria-valuenow])';
 
 /** How long a screen may keep its loading indicator before the run gives up waiting. */
 export const LOADING_WAIT_MS = 15_000;
@@ -293,11 +295,27 @@ export function assertPreviewFacts({ manifest, proof, isolation }) {
   }
 }
 
-/** Account name: a plain email, nothing that could carry a shell or flag. */
+/**
+ * Domains reserved for documentation and tests (RFC 2606): example.com, .net
+ * and .org, and the .test, .example, .invalid and .localhost names. No real
+ * person can own an address on one.
+ */
+const RESERVED_TEST_DOMAIN = /(^|\.)(example\.(com|net|org)|test|example|invalid|localhost)$/i;
+
+/**
+ * Account name: a plain email, nothing that could carry a shell or flag, on a
+ * reserved test domain. The screens are not masked, so signing in only as a
+ * member no real person owns is what keeps a real member's data out of them.
+ */
 export function assertMemberEmail(email) {
   const e = String(email ?? "");
   if (!/^[A-Za-z0-9._+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/.test(e) || e.startsWith("-")) {
     throw new RefusedError("the member login is not a plain email address");
+  }
+  if (!RESERVED_TEST_DOMAIN.test(e.slice(e.indexOf("@") + 1))) {
+    throw new RefusedError(
+      "the member login must be on a reserved test domain (example.com, a .test name, ...): the screens are not masked",
+    );
   }
   return e;
 }

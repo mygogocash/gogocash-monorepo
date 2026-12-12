@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createRequire } from "node:module";
 import test from "node:test";
 
 import {
@@ -7,6 +8,7 @@ import {
   LOADING_SELECTOR,
   LOADING_WAIT_MS,
   PREVIEW_API_ORIGIN,
+  PREVIEW_WEB_HOST,
   RefusedError,
   STAGING_FIREBASE_PROJECT_NUMBER,
   assertDistinctShots,
@@ -42,7 +44,7 @@ test("the base must be exactly the preview web origin", () => {
     "https://preview.gogocash.co:8443",
     "https://preview.gogocash.co.evil.example",
     "https://evil.example/preview.gogocash.co",
-    "https://user:pw@preview.gogocash.co",
+    `https://user:pw@${PREVIEW_WEB_HOST}`, // credentials in the URL
     "https://admin-preview.gogocash.co",
     "http://localhost:3000",
     "not a url",
@@ -95,6 +97,41 @@ test("the member login is a plain email", () => {
   assert.equal(assertMemberEmail(DEFAULT_MEMBER_EMAIL), DEFAULT_MEMBER_EMAIL);
   for (const bad of ["", "-w@example.com", "a b@example.com", "x@y", "a@b.c;rm", undefined]) {
     assert.throws(() => assertMemberEmail(bad), RefusedError, String(bad));
+  }
+});
+
+test("the member login must be on a domain reserved for tests, so no real member is ever on screen", () => {
+  for (const ok of [
+    DEFAULT_MEMBER_EMAIL,
+    "pixel-test-member@EXAMPLE.COM",
+    "member@example.net",
+    "member@example.org",
+    "member@qa.example.com",
+    "member@gogocash.test",
+    "member@app.example",
+    "member@app.invalid",
+    "member@app.localhost",
+  ]) {
+    assert.equal(assertMemberEmail(ok), ok, ok);
+  }
+  // Built from a bare domain at run time, so this file holds no address on a
+  // domain a real person could own.
+  for (const domain of [
+    "gmail.com",
+    "gogocash.co",
+    "example.co",
+    "notexample.com",
+    "examples.com",
+    "example.com.evil.io",
+    "test.com",
+    "testing.io",
+  ]) {
+    const login = ["member", domain].join("@");
+    assert.throws(
+      () => assertMemberEmail(login),
+      (err) => err instanceof RefusedError && /reserved test domain/.test(err.message),
+      domain,
+    );
   }
 });
 
@@ -313,11 +350,11 @@ test("the page-side question is true only when no loading indicator is on screen
     globalThis.document = {
       querySelector: (selector) => {
         asked.push(selector);
-        return selector === '[role="progressbar"]' ? {} : null;
+        return selector === LOADING_SELECTOR ? {} : null;
       },
     };
     assert.equal(noLoadingIndicator(LOADING_SELECTOR), false, "a progressbar is on screen");
-    assert.deepEqual(asked, ['[role="progressbar"]']);
+    assert.deepEqual(asked, [LOADING_SELECTOR]);
     globalThis.document = { querySelector: () => null };
     assert.equal(noLoadingIndicator(LOADING_SELECTOR), true, "nothing is loading");
   } finally {
@@ -351,6 +388,44 @@ test("waiting for the loading indicator reports a slow screen instead of throwin
       },
     };
     assert.equal(await waitForLoadingToEnd(stuck, 1), false, message);
+  }
+});
+
+test("in a real page, only a progress bar with no value counts as loading", async (t) => {
+  let browser;
+  try {
+    const { chromium } = createRequire(import.meta.url)("playwright");
+    browser = await chromium.launch({ channel: "chrome", headless: true }).catch(() => chromium.launch({ headless: true }));
+  } catch {
+    t.skip("no Chrome or Chromium could start");
+    return;
+  }
+  try {
+    const page = await browser.newPage();
+    await page.route("**/*", (route) => route.abort()); // nothing leaves this machine
+    // A bar that shows a value is content: the guide's credit-score bar renders
+    // aria-valuenow (0 included), and a screen showing it has finished loading.
+    for (const now of ["0", "40"]) {
+      await page.setContent(
+        `<div role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${now}"></div>`,
+      );
+      assert.equal(await waitForLoadingToEnd(page, 1_000), true, `a bar at ${now} held the screen`);
+    }
+    // React Native Web's ActivityIndicator, and the app's loading wrappers, carry no value.
+    for (const html of [
+      '<div role="progressbar" aria-valuemin="0" aria-valuemax="1"></div>',
+      '<div role="progressbar" aria-label="Loading"></div>',
+    ]) {
+      await page.setContent(html);
+      assert.equal(await waitForLoadingToEnd(page, 300), false, html);
+    }
+    // The wait ends once the loading indicator goes.
+    await page.setContent('<div id="spinner" role="progressbar"></div>');
+    const waiting = waitForLoadingToEnd(page, 5_000);
+    await page.evaluate(() => setTimeout(() => document.getElementById("spinner").remove(), 200));
+    assert.equal(await waiting, true, "the wait did not end when the indicator went");
+  } finally {
+    await browser.close();
   }
 });
 
