@@ -34,8 +34,13 @@ behind the data-access layer:
   `#6864`).
 - As of 12 Dec 2026, neither `production` nor `preview` is protected. The
   founder is deciding branch protection and the history window.
-- Each branch uses dedicated role credentials (`neondb_owner` for migrations;
-  runtime app role `gogocash_api_rw` with DML grants).
+- Each branch uses dedicated role credentials. The roles are `gogocash_migrator`
+  (runs the migrations and owns the objects), `gogocash_api_a` and
+  `gogocash_api_b` (the API's rotation pair; `gogocash_api` is a single-slot
+  alias), `gogocash_worker` (the worker) and `gogocash_readonly` (audit and
+  analytics). The four app logins inherit `gogocash_api_rw`, a NOLOGIN
+  group that holds the DML grants and no DDL. See
+  [postgres-access-and-rotation](../../docs/runbooks/postgres-access-and-rotation.md).
 - Automated offsite backups run via `.depot/workflows/postgres-backup.yml`
   (`BACKUP_LABEL: depot-neon`, AES-256-GCM encrypted to private Cloudflare R2)
   and are verified weekly by `.depot/workflows/postgres-restore-drill.yml`.

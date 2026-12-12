@@ -12,22 +12,24 @@
 ![tests](https://img.shields.io/badge/tests-1%2C213_files-success?style=for-the-badge)
 ![CI](https://img.shields.io/badge/CI-Depot-FF6B35?style=for-the-badge)
 
-![nestjs](https://img.shields.io/badge/NestJS-11-E0234E?logo=nestjs&logoColor=white)
+![nestjs](https://img.shields.io/badge/NestJS-12-E0234E?logo=nestjs&logoColor=white)
 ![nextjs](https://img.shields.io/badge/Next.js-16-000000?logo=nextdotjs&logoColor=white)
 ![react](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)
-![expo](https://img.shields.io/badge/Expo-57-000020?logo=expo&logoColor=white)
-![rn](https://img.shields.io/badge/React_Native-0.86-61DAFB?logo=react&logoColor=black)
-![mongo](https://img.shields.io/badge/Mongoose-9-47A248?logo=mongodb&logoColor=white)
+![expo](https://img.shields.io/badge/Expo-58-000020?logo=expo&logoColor=white)
+![rn](https://img.shields.io/badge/React_Native-0.88-61DAFB?logo=react&logoColor=black)
+![postgres](https://img.shields.io/badge/Neon_PostgreSQL-19-4169E1?logo=postgresql&logoColor=white)
 ![stripe](https://img.shields.io/badge/Stripe-22-635BFF?logo=stripe&logoColor=white)
-![railway](https://img.shields.io/badge/Railway-deploy-0B0D0E?logo=railway&logoColor=white)
-![cloudflare](https://img.shields.io/badge/Cloudflare-edge-F38020?logo=cloudflare&logoColor=white)
+![cloudflare](https://img.shields.io/badge/Cloudflare-Workers_%C2%B7_Containers-F38020?logo=cloudflare&logoColor=white)
 ![turborepo](https://img.shields.io/badge/Turborepo-monorepo-EF4444?logo=turborepo&logoColor=white)
 
 </div>
 
 **188 live brands.** Real money, real users, real affiliate postbacks.
-`gogocash.co` and `app.gogocash.co` both serve `apps/app` through
-**Cloudflare → Railway → nginx**. This is the thing that actually pays people.
+`gogocash.co` and `app.gogocash.co` both serve `apps/app` from the
+**Cloudflare Worker** `gogocash-customer-web`; the API and its worker run on
+**Cloudflare Containers** in Singapore, on **Neon PostgreSQL 19** (cutover 9–10
+Dec 2026, see [production cutover status](knowledge/delivery/production-cutover-status.md)).
+This is the thing that actually pays people.
 
 ```
 Node ≥24 · npm 12.0.1 workspaces · Turborepo · TypeScript · 1,213 test files
@@ -71,9 +73,9 @@ Three apps, six shared packages. That's the whole surface area.
 
 | Path | What it is | Stack | Ships to |
 |------|-----------|-------|----------|
-| `apps/api` | Money API — cashback mint, withdraw, points, quests, affiliate postbacks | **NestJS 11** · Mongoose 9 · Stripe 22 | Railway (Docker, **1 replica**) |
-| `apps/app` | Customer app — discovery, wallet, GoGoQuest, GoGoTrack | **Expo 57** · expo-router 57 · RN 0.86 | EAS (iOS/Android) + Railway (web, nginx) |
-| `apps/admin` | Ops console — offers, brands, fees, withdrawals, partners | **Next.js 16** · React 19 · Tailwind 4 | Railway (Docker) |
+| `apps/api` | Money API — cashback mint, withdraw, points, quests, affiliate postbacks | **NestJS 12** · `pg` on Neon PostgreSQL 19 · Stripe 22 | Cloudflare Containers (`gogocash-api` + `gogocash-worker`, Singapore) |
+| `apps/app` | Customer app — discovery, wallet, GoGoQuest, GoGoTrack | **Expo 58** · expo-router 58 · RN 0.88 | EAS (iOS/Android) + Cloudflare Worker (web) |
+| `apps/admin` | Ops console — offers, brands, fees, withdrawals, partners | **Next.js 16** · React 19 · Tailwind 4 | Cloudflare Worker (OpenNext, behind Cloudflare Access) |
 
 | Package | Job |
 |---------|-----|
@@ -83,6 +85,9 @@ Three apps, six shared packages. That's the whole surface area.
 | `@gogocash/analytics-schema` | Typed event contracts so telemetry can't drift |
 | `@gogocash/gototrack-mcp` | MCP server for GoGoTrack tooling |
 | `@gogocash/tsconfig` | Shared base configs |
+| `@gogocash/api-container` | Cloudflare Containers harness that runs the API image |
+| `@gogocash/customer-web-worker` | Cloudflare Worker that serves the Expo web export (nginx rules ported) |
+| `@gogocash/admin-mcp` | Cloudflare-hosted operator MCP for the admin |
 
 ### Agent tooling (`.mcp.json`)
 
@@ -124,17 +129,18 @@ flowchart LR
         MINI["LINE LIFF<br/>Telegram Mini App"]
     end
 
-    CF["☁️ Cloudflare<br/>TLS · image resize · cache"]
+    CF["☁️ Cloudflare edge<br/>TLS · image resize · cache · Access"]
 
-    subgraph railway["🚂 Railway"]
-        NGX["nginx<br/>apps/app shell<br/>+ /ingest proxy"]
-        API["NestJS API<br/>36 modules · 407 handlers<br/>⚠️ 1 replica"]
-        ADM["Next.js admin"]
+    subgraph cloudflare["☁️ Cloudflare Workers + Containers"]
+        NGX["Worker gogocash-customer-web<br/>apps/app shell<br/>+ /ingest proxy"]
+        API["Container gogocash-api<br/>NestJS · Singapore"]
+        WRK["Container gogocash-worker<br/>gated crons · no public HTTP"]
+        ADM["Worker gogocash-admin<br/>Next.js (OpenNext)"]
     end
 
     subgraph data["💾 State"]
-        MDB[("MongoDB<br/>111 schemas")]
-        R2[("Cloudflare R2<br/>media + backups")]
+        MDB[("Neon PostgreSQL 19<br/>AWS Singapore")]
+        R2[("Cloudflare R2<br/>media + encrypted backups")]
     end
 
     subgraph ext["🔌 External"]
@@ -151,6 +157,7 @@ flowchart LR
     CF --> ADM
     NGX -. "/ingest first-party" .-> PH
     API --> MDB
+    WRK --> MDB
     API --> R2
     API <--> AFF
     API --> STR
@@ -164,10 +171,12 @@ flowchart LR
 concerns.
 
 **Customer app** — one Expo codebase, three platforms. Web exports static
-(`expo export --platform web`) and is served by nginx, which emits a root
-`index.html` plus a per-route `index.html`; nginx tries the file, then the
-directory index, then the SPA shell. nginx also reverse-proxies PostHog
-first-party on `/ingest` so telemetry survives blockers. The origin is
+(`expo export --platform web`) and is served by the Cloudflare Worker
+`gogocash-customer-web` (`packages/customer-web-worker`), which follows the
+rules of the old nginx config: the export has a root `index.html` plus a
+per-route `index.html`, and the Worker tries the file, then the directory
+index, then the SPA shell. It also reverse-proxies PostHog first-party on
+`/ingest` so telemetry survives blockers. The origin is
 intentionally frameable by **Telegram Mini App**, **LINE LIFF**, and
 `us.posthog.com` (in-app Heatmaps embeds this origin over its overlay) — that
 `frame-ancestors` allowlist is load-bearing, not decoration. Add
@@ -188,7 +197,7 @@ sequenceDiagram
     participant API as ⚙️ API
     participant N as 🔗 Affiliate network
     participant M as 🏪 Merchant
-    participant DB as 💾 Mongo
+    participant DB as 💾 Postgres
 
     U->>A: taps a brand
     A->>API: mint tracking link (aff_sub)
@@ -211,20 +220,21 @@ Every hop past the postback is **irreversible**. That's why the signature
 check, the idempotency key and the replay rejection are all upstream of the
 mint — a bad write here isn't recoverable without the offsite backup.
 
-### ⚠️ One documented contradiction
+### ⚠️ One owner for the money crons
 
-The API runs its money cron **in-process**, which pins the API to
-**1 replica** — a second would double-run the cron against the money path. So
-horizontal scaling of the API is **blocked until the cron is extracted** to a
-scheduler or a leader-elected worker.
+The same API image runs twice: `gogocash-api` serves HTTP, and
+`gogocash-worker` runs the legacy schedules behind the cron gate. (The Involve
+token prewarm is not gated and runs in the API container too; quest task-v2
+jobs follow `QUEST_TASK_V2_ENABLED`.) `gogocash-api` always deploys with `CRON_ENABLED=false`. `gogocash-worker` gets `CRON_ENABLED=true` only when its deploy passes `enable_crons=true`; a worker deploy with default inputs writes `CRON_ENABLED=false` and the scheduled jobs stop without an error. `.depot/workflows/cloudflare-api-container.yml` pins `SCHEDULER_LOCK_ENABLED=1` on every API container deploy.
+So redeploy the worker with `enable_crons=true`, after confirming no other
+stack owns the schedules. On Cloudflare, `.depot/workflows/cloudflare-api-container.yml` pins `TELEGRAM_POLLER_ENABLED=false` on every API container deploy, the worker included, and `enable_crons=true` does not change it, so as deployed no container runs the poller (read from the workflow on 2026-12-12). Which service should own it is an open decision. The
+`@Cron` decorators still register against `ScheduleModule.forRoot()` in both;
+the switches decide which process runs them. Exactly one process may own the
+crons, so never run schedulers on two stacks or two workers at once (see
+[kill switches](knowledge/delivery/kill-switches.md)).
 
-`apps/api/railway.json` pins `numReplicas: 1`, and 38 `@Cron` decorators across
-17 files under `apps/api/src` still register against `ScheduleModule.forRoot()`.
-Nothing has been extracted. (`apps/admin` and `apps/app` are also pinned to 1
-replica, but for their own reasons — neither runs a cron.)
-
-This is recorded rather than resolved, because resolving it is real work and not
-a config change. Do **not** bump the replica count to satisfy a scaling target.
+The old `railway.json` files (`numReplicas: 1`) are still in the tree from the
+Railway era; Railway no longer runs any app service.
 
 ---
 
@@ -235,34 +245,36 @@ flowchart TD
     DEV["👨‍💻 commit"] --> PC{{"🪝 pre-commit<br/>gitleaks"}}
     PC --> PP{{"🪝 pre-push<br/>typecheck · lint · coverage<br/>security · delivery · dependency<br/>knowledge · ci-workflows<br/>knip · md-links"}}
     PP --> PR["📥 Pull request"]
-    PR --> DEPOT{{"🏗️ Depot CI · 8jr212srbj<br/>10 workflows"}}
+    PR --> DEPOT{{"🏗️ Depot CI · 8jr212srbj<br/>.depot/workflows"}}
     DEPOT --> MAIN["🌿 main"]
     MAIN --> PROMOTE{{"⏩ promote --ff-only<br/>admin approval"}}
-    PROMOTE --> DEPLOY["🚂 Railway<br/>path-matched per service"]
+    PROMOTE --> DEPLOY["☁️ Cloudflare<br/>Workers (auto) · Containers (manual)"]
     MAIN -.-> EAS["📦 EAS<br/>native builds"]
     EAS -.-> OTA["📡 OTA<br/>JS-only fixes"]
 
     GHA["❌ GitHub Actions"] -.->|"retired for cost"| DEPOT
 
     style DEPOT fill:#FF6B35,color:#fff
-    style DEPLOY fill:#0B0D0E,color:#fff
+    style DEPLOY fill:#F38020,color:#fff
     style GHA fill:#6b7280,color:#fff
     style PROMOTE fill:#00B14F,color:#fff
 ```
 
 | Lane | Engine | Notes |
 |------|--------|-------|
-| **CI** | **Depot CI** (project `8jr212srbj`) | 10 workflows in `.depot/workflows/`: `ci` · `devsecops` · `docker-cache` · `images` · `native-android` · `native-ios` · `posthog-control-plane` · `pre-deploy-verify` · `mongo-restore-drill` · `railway-config-drift` |
-| **Deploy** | **Railway** | Auto-deploys on merge to the deploy branch, path-matched per service |
+| **CI** | **Depot CI** (project `8jr212srbj`) | Workflows in `.depot/workflows/`, listed in its [README](.depot/workflows/README.md): `ci` gates pull requests; `devsecops`, the Postgres migrate/backup/restore-drill lanes, the Cloudflare deploy lanes, native builds and smoke tests run on pushes, schedules or by hand |
+| **Deploy** | **Cloudflare** | `cloudflare-workers.yml` deploys the admin and customer web Workers on pushes to `preview` / `production`; `cloudflare-api-container.yml` deploys the API and worker Containers by hand, with `wrangler rollback` on a failed check |
+| **Database** | **Neon** | `postgres-migrate.yml` applies migrations on `preview` and only checks drift on `production`; a production apply is a manual, founder-approved run |
 | **Native** | **EAS** | Android/iOS builds; OTA for JS-only fixes to preserve native build quota |
 | **Edge** | **Cloudflare** | TLS, image resizing on `media.gogocash.co`, cache purge |
-| **Media** | **Cloudflare R2** | Brand banners/logos + offsite Mongo backups |
+| **Media** | **Cloudflare R2** | Brand banners/logos + daily encrypted Postgres backups |
 
-**GitHub Actions is retired.** `.github/workflows/` holds only a README plus
-`_retired/` for break-glass restore. Private-repo Actions minutes bill, Depot is
+**GitHub Actions is retired.** `.github/workflows/` holds a README, `_retired/`
+for break-glass restore, and one active exception: `native-ios-macos.yml`, a
+manual iOS build on Depot's macOS runner, because Depot CI is Linux-only. Private-repo Actions minutes bill, Depot is
 already paid for, and dual-running double-fired side-effect jobs (backup
 break-glass, docker bake, pre-deploy verify). `scripts/ci-workflows.test.mjs`
-asserts **zero** active workflows so it can't quietly come back. Dependabot still
+pins that single exception so nothing else can quietly come back. Dependabot still
 opens PRs — gated by Depot CI + git hooks. See
 [`docs/depot.md`](docs/depot.md) and
 [`docs/GITHUB-ACTIONS-RETIREMENT.md`](docs/GITHUB-ACTIONS-RETIREMENT.md).
@@ -296,12 +308,12 @@ now"* is banned — show the output or it didn't happen.
 
 ## 📡 Observability & integrations
 
-- **PostHog** — product telemetry, first-party proxied through nginx `/ingest`.
+- **PostHog** — product telemetry, first-party proxied through the customer web Worker's `/ingest`.
   Also OTLP logs behind `POSTHOG_LOGS_ENABLED` and consent-gated web heatmaps.
 - **Sentry** — installed and wired, deliberately dormant. `@sentry/react-native`
-  ~7.11.0 ships in `apps/app`, and `src/observability/client.ts` calls
+  ~8.28.0 ships in `apps/app`, and `src/observability/client.ts` calls
   `Sentry.init()` — but only when `EXPO_PUBLIC_SENTRY_DSN` resolves non-empty
-  (`env.ts:37`, `app.config.js:364`). Founder policy (#1142,
+  (`src/config/env.ts:80`, `app.config.js:916`). Founder policy (#1142,
   [`docs/sentry-native-eas.md`](docs/sentry-native-eas.md)) keeps that DSN unset
   in every EAS and Railway profile, so nothing is captured today. Do not delete
   the SDK, and do not switch it on without the reviewed follow-up.

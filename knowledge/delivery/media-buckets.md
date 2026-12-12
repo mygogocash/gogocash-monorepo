@@ -8,10 +8,10 @@ timestamp: 2026-07-30T00:00:00Z
 
 # Media buckets
 
-Each Railway environment writes uploaded catalog media to its own Cloudflare R2
-bucket, served from its own public host.
+Each environment (preview and production) writes uploaded catalog media to its
+own Cloudflare R2 bucket, served from its own public host.
 
-| Railway env  | `R2_BUCKET`                   | `R2_PUBLIC_BASE_URL`                |
+| Environment  | `R2_BUCKET`                   | `R2_PUBLIC_BASE_URL`                |
 | ------------ | ----------------------------- | ----------------------------------- |
 | `preview`    | `gogocash-catalog-staging`    | `https://media-staging.gogocash.co` |
 | `production` | `gogocash-catalog-production` | `https://media.gogocash.co`         |

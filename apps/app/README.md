@@ -15,15 +15,15 @@ npm --prefix apps/app run gototrack:dev-client  # dev client + adb reverse for G
 | --- | --- |
 | UI / API parity (default) | `npm run web` |
 | Native modules (GoGoTrack) | `start:dev-client` + EAS **development** APK |
-| **Dev API** (Railway, recommended for Android QA) | `EXPO_PUBLIC_API_URL=https://api-staging.gogocash.co` in `.env` |
+| **Dev API** (preview API alias, recommended for Android QA) | `EXPO_PUBLIC_API_URL=https://api-staging.gogocash.co` in `.env` |
 | Staging data (when staging is up) | `EXPO_PUBLIC_API_URL=https://api-staging.gogocash.co` in `.env` |
 | Full cross-app E2E | `npm run e2e` at repo root — see [docs/E2E_QA_PLAN.md](../../docs/E2E_QA_PLAN.md) |
 
-### Railway web vs EAS native
+### Cloudflare web vs EAS native
 
 | Surface | Build | Host |
 | --- | --- | --- |
-| Customer **web** | `expo export --platform web` | Railway `@gogocash/mobile` (`app-web`) |
+| Customer **web** | `expo export --platform web` | Cloudflare Worker `gogocash-customer-web` (`packages/customer-web-worker`; preview: `gogocash-customer-web-preview`) |
 | Customer **iOS/Android** | `eas build` | EAS → stores / internal APK |
 | JS OTA (native) | `eas update` | Expo channels — see [docs/ota-rollout.md](../../docs/ota-rollout.md) |
 
