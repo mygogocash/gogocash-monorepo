@@ -61,8 +61,28 @@ const ADMIN_MCP_CAPPED_ACTIONS: ReadonlySet<string> = new Set([
 
 type BodyAmount =
   | { kind: 'none' }
-  | { kind: 'amount'; value: number }
+  | { kind: 'amount'; micro: bigint }
   | { kind: 'missing' };
+
+const DECIMAL = /^-?\d{1,15}(?:\.\d{1,6})?$/;
+
+/**
+ * A decimal amount (number or string, up to 6 decimals) as an exact count of
+ * millionths, its sign dropped; null for anything else. The Worker
+ * (packages/admin-mcp/src/actions.ts amountMicro) parses the same way, so the
+ * cap is never compared in floating point.
+ */
+export function adminMcpAmountMicro(value: unknown): bigint | null {
+  const text =
+    typeof value === 'number' && Number.isFinite(value)
+      ? String(value)
+      : typeof value === 'string'
+        ? value.trim()
+        : '';
+  if (!DECIMAL.test(text)) return null;
+  const [whole, fraction = ''] = text.replace('-', '').split('.');
+  return BigInt(whole) * 1_000_000n + BigInt(fraction.padEnd(6, '0'));
+}
 
 const APPROVAL_MAX_AGE_SECONDS = 600;
 const MIN_SECRET_LENGTH = 32;
@@ -184,11 +204,6 @@ function requestPath(request: GateRequest): string {
   return raw.split('?')[0] ?? '';
 }
 
-function finiteAmount(value: unknown): number | null {
-  const amount = typeof value === 'string' ? Number(value) : value;
-  return typeof amount === 'number' && Number.isFinite(amount) ? amount : null;
-}
-
 /**
  * The amount a capped call moves, read per route (the Worker reads the same,
  * packages/admin-mcp/src/actions.ts bodyAmount). A route that moves no money
@@ -203,10 +218,8 @@ export function adminMcpBodyAmount(
   const record =
     body && typeof body === 'object' ? (body as Record<string, unknown>) : {};
   const single = (value: unknown): BodyAmount => {
-    const amount = finiteAmount(value);
-    return amount === null
-      ? { kind: 'missing' }
-      : { kind: 'amount', value: amount };
+    const micro = adminMcpAmountMicro(value);
+    return micro === null ? { kind: 'missing' } : { kind: 'amount', micro };
   };
   switch (`${route.method} ${route.path}`) {
     case 'POST /admin/wallets/:userId/adjust':
@@ -218,16 +231,23 @@ export function adminMcpBodyAmount(
     case 'POST /admin/rewards/give': {
       const rows = record.rows;
       if (!Array.isArray(rows) || rows.length === 0) return { kind: 'missing' };
-      let total = 0;
+      let total = 0n;
+      const currencies = new Set<string>();
       for (const row of rows) {
-        const amount =
+        const item =
           row && typeof row === 'object'
-            ? finiteAmount((row as Record<string, unknown>).amount)
-            : null;
-        if (amount === null) return { kind: 'missing' };
-        total += Math.abs(amount);
+            ? (row as Record<string, unknown>)
+            : {};
+        const micro = adminMcpAmountMicro(item.amount);
+        if (micro === null) return { kind: 'missing' };
+        const currency =
+          typeof item.currency === 'string' ? item.currency.toUpperCase() : '';
+        currencies.add(currency);
+        total += micro;
       }
-      return { kind: 'amount', value: total };
+      // One cap, one currency: a batch that mixes currencies stays closed.
+      if (currencies.size !== 1) return { kind: 'missing' };
+      return { kind: 'amount', micro: total };
     }
     case 'POST /admin/rewards/key-release':
     case 'POST /admin/rewards/scheduled/:id/cancel':
@@ -289,7 +309,13 @@ export function assertAdminMcpSensitiveAllowed(input: {
       ? request.user.email.trim().toLowerCase()
       : '';
   const body = request.body ?? {};
-  const bodyHash = adminMcpBodyHash(body);
+  let bodyHash: string | null = null;
+  try {
+    bodyHash = adminMcpBodyHash(body);
+  } catch {
+    // A body too deep to canonicalize cannot match a signed hash.
+    bodyHash = null;
+  }
   if (
     !claims ||
     claims.x <= now ||
@@ -321,14 +347,14 @@ export function assertAdminMcpSensitiveAllowed(input: {
     ? adminMcpBodyAmount(route, body)
     : ({ kind: 'none' } as const);
   if (amount.kind !== 'none') {
-    const cap = Number(env[adminMcpActionMaxFlag(action)] ?? '');
-    if (!Number.isFinite(cap) || cap <= 0) {
+    const cap = adminMcpAmountMicro(env[adminMcpActionMaxFlag(action)] ?? '');
+    if (cap === null || cap <= 0n) {
       refuse({
         code: ADMIN_MCP_ACTION_OVER_LIMIT_CODE,
         message: `The ${action} action has no amount limit set, so it stays closed.`,
       });
     }
-    if (amount.kind === 'missing' || Math.abs(amount.value) > cap) {
+    if (amount.kind === 'missing' || amount.micro > cap) {
       refuse({
         code: ADMIN_MCP_ACTION_OVER_LIMIT_CODE,
         message: `The amount is over the admin MCP limit for ${action}.`,

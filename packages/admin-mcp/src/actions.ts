@@ -24,7 +24,11 @@
  * Worker and the API.
  */
 import { z } from "zod/v4";
-import { buildPath, CatalogInputError, CATALOG_LIMITS } from "./catalog-tools.js";
+import {
+  buildPath,
+  CatalogInputError,
+  CATALOG_LIMITS,
+} from "./catalog-tools.js";
 import type { AdminMcpClient } from "./client.js";
 import { redactWithdrawalDetail } from "./redact.js";
 import {
@@ -60,45 +64,79 @@ const CAPPED_BODY_ACTIONS: ReadonlySet<string> = new Set([
 
 type BodyAmount =
   | { kind: "none" }
-  | { kind: "amount"; value: number }
+  | { kind: "amount"; value: string; micro: bigint }
   | { kind: "missing" };
+
+const DECIMAL = /^-?\d{1,15}(?:\.\d{1,6})?$/;
+
+/**
+ * A decimal amount (number or string, up to 6 decimals) as an exact count of
+ * millionths, its sign dropped. Null for anything else. Both sides of the
+ * approval flow compare amounts this way, never as floats (the API gate has
+ * the same parser).
+ */
+export function amountMicro(value: unknown): bigint | null {
+  const text =
+    typeof value === "number" && Number.isFinite(value)
+      ? String(value)
+      : typeof value === "string"
+        ? value.trim()
+        : "";
+  if (!DECIMAL.test(text)) return null;
+  const [whole, fraction = ""] = text.replace("-", "").split(".");
+  return BigInt(whole) * 1_000_000n + BigInt(fraction.padEnd(6, "0"));
+}
+
+function microText(micro: bigint): string {
+  const whole = micro / 1_000_000n;
+  const fraction = (micro % 1_000_000n)
+    .toString()
+    .padStart(6, "0")
+    .replace(/0+$/, "");
+  return fraction ? `${whole}.${fraction}` : `${whole}`;
+}
 
 /**
  * The amount a capped call moves, read per route (the API's gate reads the
  * same). A route that moves no money (cancel, key release) has none; a route
  * whose amount is not in its body (approving a stored grant) is missing and
- * stays closed. A reward batch is capped on its total, the stricter reading.
+ * stays closed. A reward batch is capped on its total in one currency; a
+ * batch that mixes currencies stays closed.
  */
 export function bodyAmount(
   route: Pick<AdminRoute, "method" | "path">,
   body: Record<string, unknown>,
 ): BodyAmount {
-  const finite = (value: unknown): BodyAmount =>
-    typeof value === "number" && Number.isFinite(value)
-      ? { kind: "amount", value }
-      : { kind: "missing" };
+  const single = (value: unknown): BodyAmount => {
+    const micro = amountMicro(value);
+    return micro === null
+      ? { kind: "missing" }
+      : { kind: "amount", value: microText(micro), micro };
+  };
   switch (`${route.method} ${route.path}`) {
     case "POST /admin/wallets/:userId/adjust":
-      return finite(body.amount);
+      return single(body.amount);
     case "POST /admin/add-conversion":
-      return finite(body.sale_amount);
+      return single(body.sale_amount);
     case "POST /point/admin-create-point":
-      return finite(body.point_amount);
+      return single(body.point_amount);
     case "POST /admin/rewards/give": {
       const rows = body.rows;
       if (!Array.isArray(rows) || rows.length === 0) return { kind: "missing" };
-      let total = 0;
+      let total = 0n;
+      const currencies = new Set<string>();
       for (const row of rows) {
-        const amount =
+        const record =
           row && typeof row === "object"
-            ? (row as Record<string, unknown>).amount
-            : undefined;
-        if (typeof amount !== "number" || !Number.isFinite(amount)) {
-          return { kind: "missing" };
-        }
-        total += Math.abs(amount);
+            ? (row as Record<string, unknown>)
+            : {};
+        const micro = amountMicro(record.amount);
+        if (micro === null) return { kind: "missing" };
+        currencies.add(String(record.currency ?? "").toUpperCase());
+        total += micro;
       }
-      return { kind: "amount", value: total };
+      if (currencies.size !== 1) return { kind: "missing" };
+      return { kind: "amount", value: microText(total), micro: total };
     }
     case "POST /admin/rewards/key-release":
     case "POST /admin/rewards/scheduled/:id/cancel":
@@ -226,7 +264,10 @@ async function sha256Hex(text: string): Promise<string> {
 function base64Url(bytes: Uint8Array): string {
   let binary = "";
   for (const byte of bytes) binary += String.fromCharCode(byte);
-  return btoa(binary).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
+  return btoa(binary)
+    .replaceAll("+", "-")
+    .replaceAll("/", "_")
+    .replaceAll("=", "");
 }
 
 /** The token the API's gate verifies: `v1.<claims>.<hmac>`. */
@@ -295,7 +336,8 @@ function nowSeconds(runtime: ActionRuntime): number {
 
 function sensitiveRoute(id: string): AdminRoute {
   const route = findAdminRoute(id);
-  if (!route) throw new CatalogInputError(`Unknown route: ${id}. Use admin_catalog.`);
+  if (!route)
+    throw new CatalogInputError(`Unknown route: ${id}. Use admin_catalog.`);
   if (!isSensitiveRoute(route) || !route.action) {
     throw new CatalogInputError(
       `${id} is not a money, access or outreach route. Use admin_read or admin_write.`,
@@ -370,7 +412,7 @@ async function summarize(
           `${action} has no amount limit set (GOGOCASH_ADMIN_MCP_MAX_${action.toUpperCase()}), so it stays closed.`,
         );
       }
-      if (Math.abs(amount.value) > cap) {
+      if (amount.micro > (amountMicro(cap) ?? 0n)) {
         throw new CatalogInputError(
           `The amount is over the admin MCP limit for ${action}. Do it in the admin panel.`,
         );
@@ -384,14 +426,19 @@ async function summarize(
 
 /** The signed-in admin's API id, from the profile the API returns. */
 async function readAdminId(client: AdminMcpClient): Promise<string> {
-  const profile = (await client.request("/admin/profile")) as Record<string, unknown> | null;
+  const profile = (await client.request("/admin/profile")) as Record<
+    string,
+    unknown
+  > | null;
   const inner =
     profile && typeof profile.data === "object" && profile.data !== null
       ? (profile.data as Record<string, unknown>)
       : profile;
   const id = inner?.id ?? inner?._id;
   if (typeof id !== "string" || !ADMIN_ID.test(id)) {
-    throw new CatalogInputError("Could not read your admin id, so the action cannot be prepared.");
+    throw new CatalogInputError(
+      "Could not read your admin id, so the action cannot be prepared.",
+    );
   }
   return id;
 }
@@ -421,10 +468,19 @@ export async function prepareAction(
   }
   const path = buildPath(route, parsed.path_params);
   const body = parsed.body ?? {};
-  if (new TextEncoder().encode(JSON.stringify(body)).length > CATALOG_LIMITS.bodyBytes) {
+  if (
+    new TextEncoder().encode(JSON.stringify(body)).length >
+    CATALOG_LIMITS.bodyBytes
+  ) {
     throw new CatalogInputError("The request body is too large.");
   }
-  const summary = await summarize(client, route, parsed.path_params, body, runtime.caps);
+  const summary = await summarize(
+    client,
+    route,
+    parsed.path_params,
+    body,
+    runtime.caps,
+  );
   const adminId = await readAdminId(client);
   const now = nowSeconds(runtime);
   const record: ApprovalRecord = {
@@ -452,6 +508,36 @@ export async function prepareAction(
   };
 }
 
+/**
+ * Check the approved amount against the cap in force now, not only the one
+ * at prepare time: a cap lowered after approval still stops the call.
+ */
+function overLimitNow(
+  record: ApprovalRecord,
+  caps: Readonly<Record<string, number>>,
+): void {
+  const route = findAdminRoute(record.route);
+  let micro: bigint | null = null;
+  if (WITHDRAWAL_AMOUNT_ACTIONS.has(record.action)) {
+    const withdrawal = (
+      record.summary as { withdrawal?: { amount_total?: unknown } }
+    ).withdrawal;
+    micro = amountMicro(withdrawal?.amount_total);
+  } else if (route && CAPPED_BODY_ACTIONS.has(record.action)) {
+    const amount = bodyAmount(route, record.body);
+    if (amount.kind === "none") return;
+    micro = amount.kind === "amount" ? amount.micro : null;
+  } else {
+    return;
+  }
+  const cap = caps[record.action];
+  if (micro === null || cap === undefined || micro > (amountMicro(cap) ?? 0n)) {
+    throw new CatalogInputError(
+      `The ${record.action} limit no longer covers this approval. Nothing was sent; do it in the admin panel.`,
+    );
+  }
+}
+
 export async function executeAction(
   client: AdminMcpClient,
   runtime: ActionRuntime | undefined,
@@ -466,10 +552,14 @@ export async function executeAction(
   const record = await loadApproval(runtime.kv, approval_id);
   const now = nowSeconds(runtime);
   if (!record || record.email !== runtime.operatorEmail) {
-    throw new CatalogInputError("No such approval for you. Prepare the action again.");
+    throw new CatalogInputError(
+      "No such approval for you. Prepare the action again.",
+    );
   }
   if (record.expires_at <= now) {
-    throw new CatalogInputError("This approval has expired. Prepare the action again.");
+    throw new CatalogInputError(
+      "This approval has expired. Prepare the action again.",
+    );
   }
   if (record.status === "pending") {
     return {
@@ -488,6 +578,7 @@ export async function executeAction(
   if (!runtime.enabled.has(record.action)) {
     throw new CatalogInputError(`The ${record.action} action is switched off.`);
   }
+  overLimitNow(record, runtime.caps);
   // Claim the approval, then read it back: of two overlapping calls only the
   // one whose claim is stored goes on. KV has no compare-and-set, so the API
   // also refuses a second token for the same approval id (its nonce).

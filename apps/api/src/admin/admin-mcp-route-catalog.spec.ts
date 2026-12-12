@@ -193,6 +193,8 @@ describe('AuthAdminGuard with the MCP route catalog', () => {
     ADMIN_MCP_WRITES_FLAG,
     'RAILWAY_ENVIRONMENT_NAME',
     'CLOUDFLARE_APPLICATION_ID',
+    'ADMIN_MCP_ACTION_WITHDRAW_APPROVE',
+    'ADMIN_MCP_ACTION_FEE_RATE_UPDATE',
   ] as const;
   const saved = new Map<string, string | undefined>();
 
@@ -203,6 +205,8 @@ describe('AuthAdminGuard with the MCP route catalog', () => {
     process.env[ADMIN_MCP_WRITES_FLAG] = 'false';
     process.env.RAILWAY_ENVIRONMENT_NAME = 'preview';
     delete process.env.CLOUDFLARE_APPLICATION_ID;
+    process.env.ADMIN_MCP_ACTION_WITHDRAW_APPROVE = 'false';
+    process.env.ADMIN_MCP_ACTION_FEE_RATE_UPDATE = 'false';
   });
 
   afterEach(() => {

@@ -176,7 +176,7 @@ describe('Admin MCP sensitive-action gate', () => {
   });
 
   it('refuses when no approval secret is configured', () => {
-    const approval = token(claimsFor(approve, path, {}));
+    const approval = token(claimsFor(approve, path, {}), 'short');
     expect(
       codeOf(() =>
         assertAdminMcpSensitiveAllowed({
@@ -224,15 +224,18 @@ describe('Admin MCP sensitive-action gate', () => {
         point_amount: 30,
         amount: 1,
       }),
-    ).toEqual({ kind: 'amount', value: 30 });
+    ).toEqual({ kind: 'amount', micro: 30_000_000n });
     expect(
       adminMcpBodyAmount(post('/admin/add-conversion'), { sale_amount: 12 }),
-    ).toEqual({ kind: 'amount', value: 12 });
+    ).toEqual({ kind: 'amount', micro: 12_000_000n });
     expect(
       adminMcpBodyAmount(post('/admin/rewards/give'), {
-        rows: [{ amount: 10 }, { amount: -5 }],
+        rows: [
+          { amount: 10, currency: 'THB' },
+          { amount: -5, currency: 'THB' },
+        ],
       }),
-    ).toEqual({ kind: 'amount', value: 15 });
+    ).toEqual({ kind: 'amount', micro: 15_000_000n });
     expect(
       adminMcpBodyAmount(post('/admin/rewards/give'), {
         rows: [{ amount: 10 }, { note: 'x' }],
@@ -247,6 +250,74 @@ describe('Admin MCP sensitive-action gate', () => {
     expect(
       adminMcpBodyAmount(post('/point/admin-point-grants/:id/approve'), {}),
     ).toEqual({ kind: 'missing' });
+  });
+
+  it('caps a reward batch on its exact total, in one currency, through the gate', () => {
+    const rewards: AdminMcpCatalogRoute = {
+      method: 'POST',
+      path: '/admin/rewards/give',
+      kind: 'money',
+      action: 'rewards_give',
+    };
+    const env = {
+      ...previewEnv,
+      ADMIN_MCP_ACTION_REWARDS_GIVE: 'true',
+      ADMIN_MCP_ACTION_MAX_REWARDS_GIVE: '0.30',
+    };
+    const run = (rows: unknown[]) => {
+      const body = { rows };
+      return codeOf(() =>
+        assertAdminMcpSensitiveAllowed({
+          route: rewards,
+          request: request(
+            rewards,
+            '/admin/rewards/give',
+            body,
+            token(claimsFor(rewards, '/admin/rewards/give', body)),
+          ),
+          env,
+          nowSeconds: NOW,
+        }),
+      );
+    };
+    expect(
+      run([
+        { amount: '0.10', currency: 'THB' },
+        { amount: '0.20', currency: 'THB' },
+      ]),
+    ).toBeUndefined();
+    expect(
+      run([
+        { amount: '0.10', currency: 'THB' },
+        { amount: '0.21', currency: 'THB' },
+      ]),
+    ).toBe(ADMIN_MCP_ACTION_OVER_LIMIT_CODE);
+    expect(
+      run([
+        { amount: '0.10', currency: 'THB' },
+        { amount: '0.10', currency: 'USD' },
+      ]),
+    ).toBe(ADMIN_MCP_ACTION_OVER_LIMIT_CODE);
+  });
+
+  it('refuses a body too deep to hash as unapproved, not as a crash', () => {
+    let deep: Record<string, unknown> = {};
+    for (let i = 0; i < 20_000; i += 1) deep = { d: deep };
+    expect(
+      codeOf(() =>
+        assertAdminMcpSensitiveAllowed({
+          route: approve,
+          request: request(
+            approve,
+            path,
+            deep,
+            token(claimsFor(approve, path, {})),
+          ),
+          env: previewEnv,
+          nowSeconds: NOW,
+        }),
+      ),
+    ).toBe(ADMIN_MCP_ACTION_UNAPPROVED_CODE);
   });
 
   it('hashes bodies the same whatever the key order', () => {

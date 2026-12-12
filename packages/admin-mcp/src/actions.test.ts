@@ -12,7 +12,10 @@ import {
   type ActionRuntime,
   type ApprovalRecord,
 } from "./actions.js";
-import { approvalPageAfterSignIn, handleApprovalDecision } from "./approval-page.js";
+import {
+  approvalPageAfterSignIn,
+  handleApprovalDecision,
+} from "./approval-page.js";
 import type { AdminMcpClient } from "./client.js";
 import { listRegisteredToolNames, runAdminMcpTool } from "./tools.js";
 
@@ -70,7 +73,8 @@ function client(detail: unknown = DETAIL) {
     request: (async (path: string, init?: RequestInit) => {
       calls.push({ path, init });
       if (path.startsWith("/admin/withdrawals/")) return detail;
-      if (path === "/admin/profile") return { id: ADMIN_ID, email: "ops@gogocash.co" };
+      if (path === "/admin/profile")
+        return { id: ADMIN_ID, email: "ops@gogocash.co" };
       return { ok: true };
     }) as AdminMcpClient["request"],
   };
@@ -78,7 +82,10 @@ function client(detail: unknown = DETAIL) {
 }
 
 function json(result: { content: Array<{ text: string }> }) {
-  return JSON.parse(result.content[0]?.text ?? "null") as Record<string, unknown>;
+  return JSON.parse(result.content[0]?.text ?? "null") as Record<
+    string,
+    unknown
+  >;
 }
 
 const PREPARE = {
@@ -104,9 +111,18 @@ describe("action switches", () => {
   });
 
   it("lists the action tools only with writes and a runtime", () => {
-    assert.equal(listRegisteredToolNames(true).includes("admin_action_prepare"), false);
-    assert.equal(listRegisteredToolNames(false, true).includes("admin_action_prepare"), false);
-    assert.equal(listRegisteredToolNames(true, true).includes("admin_action_prepare"), true);
+    assert.equal(
+      listRegisteredToolNames(true).includes("admin_action_prepare"),
+      false,
+    );
+    assert.equal(
+      listRegisteredToolNames(false, true).includes("admin_action_prepare"),
+      false,
+    );
+    assert.equal(
+      listRegisteredToolNames(true, true).includes("admin_action_prepare"),
+      true,
+    );
   });
 });
 
@@ -118,14 +134,22 @@ describe("admin_action_prepare", () => {
       [{ apiAllowsActions: false }, PREPARE, /production/],
       [{}, { route: "post_flash_sales" }, /not a money/],
       [{ caps: {} }, PREPARE, /no amount limit/],
-      [{ caps: { withdraw_approve: 1000 } }, PREPARE, /over the admin MCP limit/],
+      [
+        { caps: { withdraw_approve: 1000 } },
+        PREPARE,
+        /over the admin MCP limit/,
+      ],
     ];
     for (const [overrides, input, message] of cases) {
       const { rt, kv } = runtime(overrides ?? {});
       const { c } = client();
       const result = await runAdminMcpTool(
         "admin_action_prepare",
-        { client: c, writesEnabled: true, actions: overrides === null ? undefined : rt },
+        {
+          client: c,
+          writesEnabled: true,
+          actions: overrides === null ? undefined : rt,
+        },
         input,
       );
       assert.equal(result.isError, true, String(message));
@@ -154,13 +178,15 @@ describe("admin_action_prepare", () => {
       "only reads; nothing changed",
     );
     const record = await loadApproval(kv, body.approval_id);
-    assert.equal(record?.status, "pending");
-    assert.equal(record?.path, `/withdraw/${WITHDRAWAL_ID}/approve`);
-    assert.equal(record?.method, "PATCH");
-    assert.equal(record?.email, "ops@gogocash.co");
-    assert.equal(record?.admin_id, ADMIN_ID);
+    assert.ok(record, "the approval was stored");
+    assert.equal(record.status, "pending");
+    assert.equal(record.path, `/withdraw/${WITHDRAWAL_ID}/approve`);
+    assert.equal(record.method, "PATCH");
+    assert.equal(record.email, "ops@gogocash.co");
+    assert.equal(record.admin_id, ADMIN_ID);
     assert.deepEqual(
-      (record?.summary as { withdrawal: { amount_total: number } }).withdrawal.amount_total,
+      (record.summary as { withdrawal: { amount_total: number } }).withdrawal
+        .amount_total,
       1500.75,
     );
   });
@@ -179,7 +205,12 @@ describe("approval page and admin_action_execute", () => {
     return { rt, kv, c, calls, id };
   }
 
-  function approvePost(id: string, csrf: string, cookie: string, decision = "approve") {
+  function approvePost(
+    id: string,
+    csrf: string,
+    cookie: string,
+    decision = "approve",
+  ) {
     return new Request("https://mcp-admin-preview.gogocash.co/approve", {
       method: "POST",
       headers: {
@@ -202,10 +233,20 @@ describe("approval page and admin_action_execute", () => {
     assert.equal(json(waiting).status, "pending");
     assert.equal(calls.length, 2);
 
-    const otherAdmin = await approvalPageAfterSignIn(kv, id, "someone@gogocash.co", CLOCK);
+    const otherAdmin = await approvalPageAfterSignIn(
+      kv,
+      id,
+      "someone@gogocash.co",
+      CLOCK,
+    );
     assert.equal(otherAdmin.status, 403);
 
-    const page = await approvalPageAfterSignIn(kv, id, "ops@gogocash.co", CLOCK);
+    const page = await approvalPageAfterSignIn(
+      kv,
+      id,
+      "ops@gogocash.co",
+      CLOCK,
+    );
     assert.equal(page.status, 200);
     const csrf = /__Host-admin-mcp-approve-[a-f0-9]{16}=([a-f0-9]+)/.exec(
       page.headers.get("set-cookie") ?? "",
@@ -215,10 +256,18 @@ describe("approval page and admin_action_execute", () => {
     assert.match(html, /Approve a withdrawal/);
     assert.match(html, /1500\.75/);
 
-    const forged = await handleApprovalDecision(approvePost(id, csrf, "f".repeat(64)), kv, CLOCK);
+    const forged = await handleApprovalDecision(
+      approvePost(id, csrf, "f".repeat(64)),
+      kv,
+      CLOCK,
+    );
     assert.equal(forged.status, 403);
 
-    const approved = await handleApprovalDecision(approvePost(id, csrf, csrf), kv, CLOCK);
+    const approved = await handleApprovalDecision(
+      approvePost(id, csrf, csrf),
+      kv,
+      CLOCK,
+    );
     assert.equal(approved.status, 200);
 
     const done = await runAdminMcpTool(
@@ -240,7 +289,9 @@ describe("approval page and admin_action_execute", () => {
       createHmac("sha256", SECRET).update(`v1.${payload}`).digest("base64url"),
       signature,
     );
-    const claims = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
+    const claims = JSON.parse(
+      Buffer.from(payload, "base64url").toString("utf8"),
+    );
     assert.equal(claims.a, "withdraw_approve");
     assert.equal(claims.m, "PATCH");
     assert.equal(claims.p, `/withdraw/${WITHDRAWAL_ID}/approve`);
@@ -248,7 +299,9 @@ describe("approval page and admin_action_execute", () => {
     assert.equal(claims.n, id, "every token for one approval carries its id");
     assert.equal(
       claims.h,
-      createHash("sha256").update(canonicalJson(JSON.parse(String(call?.init?.body)))).digest("hex"),
+      createHash("sha256")
+        .update(canonicalJson(JSON.parse(String(call?.init?.body))))
+        .digest("hex"),
     );
 
     const replay = await runAdminMcpTool(
@@ -262,11 +315,20 @@ describe("approval page and admin_action_execute", () => {
 
   it("runs nothing after Reject", async () => {
     const { rt, kv, c, calls, id } = await prepared();
-    const page = await approvalPageAfterSignIn(kv, id, "ops@gogocash.co", CLOCK);
+    const page = await approvalPageAfterSignIn(
+      kv,
+      id,
+      "ops@gogocash.co",
+      CLOCK,
+    );
     const csrf = /__Host-admin-mcp-approve-[a-f0-9]{16}=([a-f0-9]+)/.exec(
       page.headers.get("set-cookie") ?? "",
     )?.[1] as string;
-    await handleApprovalDecision(approvePost(id, csrf, csrf, "reject"), kv, CLOCK);
+    await handleApprovalDecision(
+      approvePost(id, csrf, csrf, "reject"),
+      kv,
+      CLOCK,
+    );
     const rejected = await runAdminMcpTool(
       "admin_action_execute",
       { client: c, writesEnabled: true, actions: rt },
@@ -296,12 +358,26 @@ describe("approval page and admin_action_execute", () => {
 
   it("keeps an answer when a page shown earlier is shown again", async () => {
     const { kv, id } = await prepared();
-    const page = await approvalPageAfterSignIn(kv, id, "ops@gogocash.co", CLOCK);
+    const page = await approvalPageAfterSignIn(
+      kv,
+      id,
+      "ops@gogocash.co",
+      CLOCK,
+    );
     const csrf = /__Host-admin-mcp-approve-[a-f0-9]{16}=([a-f0-9]+)/.exec(
       page.headers.get("set-cookie") ?? "",
     )?.[1] as string;
-    await handleApprovalDecision(approvePost(id, csrf, csrf, "reject"), kv, CLOCK);
-    const again = await approvalPageAfterSignIn(kv, id, "ops@gogocash.co", CLOCK);
+    await handleApprovalDecision(
+      approvePost(id, csrf, csrf, "reject"),
+      kv,
+      CLOCK,
+    );
+    const again = await approvalPageAfterSignIn(
+      kv,
+      id,
+      "ops@gogocash.co",
+      CLOCK,
+    );
     assert.equal(again.status, 404);
     assert.equal((await loadApproval(kv, id))?.status, "rejected");
   });
@@ -318,9 +394,9 @@ describe("approval page and admin_action_execute", () => {
     const secondId = String(json(second).approval_id);
     const cookieOf = async (id: string) =>
       /__Host-admin-mcp-approve-([a-f0-9]{16})=([a-f0-9]+)/.exec(
-        (await approvalPageAfterSignIn(kv, id, "ops@gogocash.co", CLOCK)).headers.get(
-          "set-cookie",
-        ) ?? "",
+        (
+          await approvalPageAfterSignIn(kv, id, "ops@gogocash.co", CLOCK)
+        ).headers.get("set-cookie") ?? "",
       );
     const a = await cookieOf(first.id);
     const b = await cookieOf(secondId);
@@ -344,7 +420,9 @@ describe("approval page and admin_action_execute", () => {
     );
     assert.equal(result.isError, true);
     assert.match(result.content[0]?.text ?? "", /expired/);
-    assert.ok([...kv.map.keys()].every((key) => key.startsWith(APPROVAL_PREFIX)));
+    assert.ok(
+      [...kv.map.keys()].every((key) => key.startsWith(APPROVAL_PREFIX)),
+    );
   });
 });
 
@@ -372,6 +450,58 @@ describe("amount limits on the call body", () => {
     );
     assert.equal(ok.isError, undefined, ok.content[0]?.text);
     assert.equal((json(ok).summary as { limit: number }).limit, 50);
+  });
+
+  it("reads string amounts exactly, to the millionth", async () => {
+    const { rt, kv } = runtime({ caps: { wallet_adjust: 50 } });
+    const { c } = client();
+    const over = await runAdminMcpTool(
+      "admin_action_prepare",
+      { client: c, writesEnabled: true, actions: rt },
+      { ...ADJUST, body: { type: "credit", amount: "50.000001" } },
+    );
+    assert.equal(over.isError, true);
+    assert.match(over.content[0]?.text ?? "", /over the admin MCP limit/);
+    assert.equal(kv.map.size, 0);
+    const ok = await runAdminMcpTool(
+      "admin_action_prepare",
+      { client: c, writesEnabled: true, actions: rt },
+      { ...ADJUST, body: { type: "credit", amount: "50.00" } },
+    );
+    assert.equal(ok.isError, undefined, ok.content[0]?.text);
+  });
+
+  it("totals a reward batch in one currency and keeps a mixed batch closed", async () => {
+    const { rt, kv } = runtime({
+      enabled: new Set(["rewards_give"]),
+      caps: { rewards_give: 0.3 },
+    });
+    const { c } = client();
+    const give = (rows: unknown[]) =>
+      runAdminMcpTool(
+        "admin_action_prepare",
+        { client: c, writesEnabled: true, actions: rt },
+        { route: "post_rewards_give", body: { rows } },
+      );
+    const ok = await give([
+      { amount: "0.10", currency: "THB" },
+      { amount: 0.2, currency: "THB" },
+    ]);
+    assert.equal(ok.isError, undefined, ok.content[0]?.text);
+    const over = await give([
+      { amount: "0.10", currency: "THB" },
+      { amount: "0.21", currency: "THB" },
+    ]);
+    assert.match(over.content[0]?.text ?? "", /over the admin MCP limit/);
+    const mixed = await give([
+      { amount: "0.10", currency: "THB" },
+      { amount: "0.10", currency: "USD" },
+    ]);
+    assert.match(
+      mixed.content[0]?.text ?? "",
+      /no amount the admin MCP limit can check/,
+    );
+    assert.equal(kv.map.size, 1, "only the one good batch was stored");
   });
 
   it("keeps a capped call with no amount closed", async () => {
