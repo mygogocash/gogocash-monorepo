@@ -52,6 +52,12 @@ type Family = (typeof FAMILIES)[number];
 const SCOPE = "[data-classic-skin]";
 /** The scope in dark: ThemeProvider sets the `dark` class on <html>. */
 const DARK_SCOPE = ".dark [data-classic-skin]";
+/**
+ * The Loopo look's grey ramp for classic pages (`loopo` piece), pinned in
+ * src/redesign/loopoTheme.test.ts. It points the classic grey steps at
+ * `--loopo-gray-*`, never at a `--classic-skin-*` step.
+ */
+const LOOPO_SCOPE = '[data-ggc-theme="loopo"] [data-classic-skin]';
 
 /** Every custom property set by a rule spelled exactly `selector`. */
 function declared(root: Root, selector: string): Map<string, string> {
@@ -308,7 +314,8 @@ describe("classic skin bridge > the variable map", () => {
       if (
         rule.selector.includes("data-classic-skin") &&
         rule.selector !== SCOPE &&
-        rule.selector !== DARK_SCOPE
+        rule.selector !== DARK_SCOPE &&
+        rule.selector !== LOOPO_SCOPE
       ) {
         elsewhere.push(rule.selector);
       }
