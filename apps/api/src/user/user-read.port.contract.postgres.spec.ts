@@ -263,6 +263,12 @@ describePostgres('PostgresUserReadAdapter on PostgreSQL (#6399)', () => {
     await applyAllMigrations(pool, slowSchema);
 
     await pool.query(`ALTER TABLE "${slowSchema}".users RENAME TO users_rows`);
+    // users' insert trigger (0055) takes its seq from the sequence named after
+    // the table (assign_row_seq, 0043), so the sequence follows the table.
+    // Without this the insert below fails with 42P01 (#9100).
+    await pool.query(
+      `ALTER SEQUENCE "${slowSchema}".users_seq RENAME TO users_rows_seq`,
+    );
     await pool.query(
       `INSERT INTO "${slowSchema}".users_rows (id, id_firebase, market)
        VALUES ($1, $1, 'TH')`,
