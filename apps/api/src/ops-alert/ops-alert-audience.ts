@@ -131,6 +131,16 @@ const AUDIENCE_BY_EVENT: Record<
   'ops.affiliate.catalogue_brands_returned': ['superadmin', 'approver'],
   // #5438: the people who approve programs and set their caps.
   'ops.affiliate.partner_currency_held': ['superadmin', 'approver'],
+  // #6431: the database alerts are infrastructure, so Super Admins only. The
+  // shared ops mailbox is always copied, and it is where the four owner labels
+  // (backend-platform, infra-oncall, infra-billing, ops-oncall) all land for now.
+  'pg.connection_errors': ['superadmin'],
+  'pg.pool_exhausted': ['superadmin'],
+  'pg.slow_statement': ['superadmin'],
+  'pg.serialization_retries': ['superadmin'],
+  'pg.compute_restart': ['superadmin'],
+  'pg.storage_or_cost_budget': ['superadmin'],
+  'pg.scheduler_lock_owner': ['superadmin'],
 };
 
 export function audienceForOpsAlert(

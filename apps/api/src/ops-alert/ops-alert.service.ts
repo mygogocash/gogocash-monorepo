@@ -23,6 +23,12 @@ export interface OpsAlertResult {
   readonly status: OpsAlertStatus;
 }
 
+/**
+ * Where the mail transport stands for one dispatch (see `OpsAlertInput.onSend`):
+ * about to be called, took the mail, or refused it.
+ */
+export type OpsAlertSendPhase = 'started' | 'accepted' | 'failed';
+
 export interface OpsAlertInput {
   readonly event: OpsAlertEventKey;
   /**
@@ -40,6 +46,27 @@ export interface OpsAlertInput {
    * single facts of one occurrence.
    */
   readonly table?: readonly (readonly string[])[];
+  /**
+   * Asked right after the ledger claim and again just before the send. A caller
+   * that no longer wants this dispatch to send (it gave up on it while it
+   * waited on the database, and its retry will send instead) answers true, and
+   * the alert is dropped unsent with status `failed`. The claim stays, so
+   * nothing replays it: sending news that is out of date is worse than not
+   * sending. A hook that throws counts as false, so it can never hold an alert
+   * back.
+   */
+  readonly isStale?: () => boolean;
+  /**
+   * Told, synchronously, that the mail transport is about to be called
+   * (`started`, right after the last `isStale` check, so `isStale` is never
+   * asked once it has been said) and then how it answered (`accepted` or
+   * `failed`), before the ledger records either. A caller that gives up on a
+   * slow dispatch uses it to tell one still stuck before the send, which
+   * `isStale` can stop, from one whose mail may already be on its way, and to
+   * learn that the mail was taken without waiting for the ledger write. A hook
+   * that throws is ignored.
+   */
+  readonly onSend?: (phase: OpsAlertSendPhase) => void;
 }
 
 /** Cheap structural check. Real deliverability is Resend's job, not ours. */
@@ -133,6 +160,34 @@ export class OpsAlertService {
     );
   }
 
+  /** `input.isStale`, with a hook that throws read as "not stale". */
+  private isOvertaken(input: OpsAlertInput): boolean {
+    if (!input.isStale) return false;
+    try {
+      return input.isStale();
+    } catch {
+      return false;
+    }
+  }
+
+  private dropOvertaken(input: OpsAlertInput): OpsAlertResult {
+    // The claim stays, as on any other failure after it (invariant 2).
+    this.logger.warn(
+      `Ops alert ${input.event} was marked stale by its caller before it was sent; dropping it. Its ledger row stays claimed.`,
+    );
+    return { status: 'failed' };
+  }
+
+  /** `input.onSend`, with a hook that throws ignored. */
+  private noteSend(input: OpsAlertInput, phase: OpsAlertSendPhase): void {
+    if (!input.onSend) return;
+    try {
+      input.onSend(phase);
+    } catch {
+      // A bookkeeping hook never decides whether, or what, an alert sends.
+    }
+  }
+
   async dispatch(input: OpsAlertInput): Promise<OpsAlertResult> {
     try {
       return await this.dispatchEmail(input);
@@ -187,6 +242,8 @@ export class OpsAlertService {
       this.noteSkip(input.event, 'duplicate');
       return { status: 'skipped_duplicate' };
     }
+    // The claim may have waited a long while on the database.
+    if (this.isOvertaken(input)) return this.dropOvertaken(input);
 
     const rendered = renderOpsAlertEvent(
       input.event,
@@ -216,16 +273,28 @@ export class OpsAlertService {
         input.event,
         this.recipient,
       );
-      ({ providerMessageId } = await this.emailService.sendEmail({
-        to,
-        subject: rendered.subject,
-        html,
-        text: rendered.text,
-        tags: { event: input.event, category: 'ops' },
-        // #5722 slice 1.3: the transport's retries carry one Resend
-        // idempotency key, derived from this occurrence's claim.
-        idempotencyKey,
-      }));
+      // The recipient lookup is a database read too: look again before sending.
+      if (this.isOvertaken(input)) return this.dropOvertaken(input);
+      // No await between the check above and this call, so a caller that gave
+      // up on this dispatch either has it stopped by the check, or is told here
+      // that the mail may be on its way.
+      this.noteSend(input, 'started');
+      try {
+        ({ providerMessageId } = await this.emailService.sendEmail({
+          to,
+          subject: rendered.subject,
+          html,
+          text: rendered.text,
+          tags: { event: input.event, category: 'ops' },
+          // #5722 slice 1.3: the transport's retries carry one Resend
+          // idempotency key, derived from this occurrence's claim.
+          idempotencyKey,
+        }));
+      } catch (sendError) {
+        this.noteSend(input, 'failed');
+        throw sendError;
+      }
+      this.noteSend(input, 'accepted');
     } catch (error) {
       // The claim stays. Re-alerting on a money event is worse than losing one
       // alert; `failed` rows are the operational signal for a manual replay,

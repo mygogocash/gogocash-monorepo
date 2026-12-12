@@ -64,6 +64,10 @@ export interface PoolLike {
   waitingCount?: number;
   options?: { max?: number };
   query?: (...args: unknown[]) => unknown;
+  connect?: (...args: unknown[]) => unknown;
+  /** `pg-pool` sets `ending` when `end()` starts and `ended` once it is done. */
+  ending?: boolean;
+  ended?: boolean;
 }
 
 const DEFAULT_OPTIONS: Record<
@@ -101,7 +105,27 @@ const DEFAULT_OPTIONS: Record<
 
 const CODE_SHAPE = /^[A-Za-z0-9_]{1,32}$/;
 const RESTART_CODES = new Set(['57P01', '57P02', '57P03', 'ECONNRESET']);
+/**
+ * Failures of the connection itself: the restart signals above plus the Node
+ * socket codes for a connection that was refused, timed out, broke or could not
+ * be resolved. SQLSTATE class 08 (connection exception) is added by
+ * `isConnectionLevelError`. A statement the server refused (`23505`, `40001`)
+ * is not one of these.
+ */
+const CONNECTION_LEVEL_CODES = new Set([
+  ...RESTART_CODES,
+  'ECONNREFUSED',
+  'ETIMEDOUT',
+  'EPIPE',
+  'ENOTFOUND',
+  'EAI_AGAIN',
+]);
 const MAX_ALERT_MESSAGE_LENGTH = 240;
+/**
+ * `getEvents()` returns the most recent events only. The monitor lives for the
+ * whole life of the process and a flapping alert must not grow it without bound.
+ */
+const MAX_RETAINED_EVENTS = 200;
 
 export const POSTGRES_ALERT_CATALOG: Record<
   PostgresAlertCode,
@@ -113,7 +137,7 @@ export const POSTGRES_ALERT_CATALOG: Record<
     owner: 'backend-platform',
     runbookSection: 'docs/runbooks/postgres-alerts.md#pg-connection-errors',
     firingCondition: 'Pool or client connection errors reach threshold.',
-    recoveryCondition: 'A subsequent pool connect or statement succeeds.',
+    recoveryCondition: 'A subsequent pool connect succeeds.',
   },
   'pg.pool_exhausted': {
     code: 'pg.pool_exhausted',
@@ -147,7 +171,7 @@ export const POSTGRES_ALERT_CATALOG: Record<
     owner: 'infra-oncall',
     runbookSection: 'docs/runbooks/postgres-alerts.md#pg-compute-restart',
     firingCondition: 'Compute restart or admin shutdown signal observed.',
-    recoveryCondition: 'Consecutive healthy connections or queries succeed.',
+    recoveryCondition: 'Consecutive healthy pool connects succeed.',
   },
   'pg.storage_or_cost_budget': {
     code: 'pg.storage_or_cost_budget',
@@ -229,6 +253,55 @@ function safeErrorCode(error: unknown): string | undefined {
   return typeof raw === 'string' && CODE_SHAPE.test(raw) ? raw : undefined;
 }
 
+/**
+ * True when the connection failed, not the statement: a restart signal, a
+ * refused or timed-out socket, or SQLSTATE class 08. A driver error that
+ * carries no code at all cannot be told apart and is not counted here.
+ */
+function isConnectionLevelError(error: unknown): boolean {
+  const code = safeErrorCode(error);
+  if (code === undefined) return false;
+  return CONNECTION_LEVEL_CODES.has(code) || code.startsWith('08');
+}
+
+/**
+ * A bare `COMMIT`, as a string or a `{ text }` query config. Anything that only
+ * mentions the word (`SELECT 'commit'`, a trailing comment) is not one. No
+ * regular expression, so the check stays linear in the statement length.
+ */
+function isBareCommit(request: unknown): boolean {
+  const text =
+    typeof request === 'string'
+      ? request
+      : typeof request === 'object' && request !== null
+        ? (request as { text?: unknown }).text
+        : undefined;
+  if (typeof text !== 'string') return false;
+  const trimmed = text.trim();
+  const statement = trimmed.endsWith(';') ? trimmed.slice(0, -1) : trimmed;
+  return statement.trim().toLowerCase() === 'commit';
+}
+
+function isThenable(value: unknown): value is PromiseLike<unknown> {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    typeof (value as { then?: unknown }).then === 'function'
+  );
+}
+
+/**
+ * The monitor sits on every statement the API runs. A defect in it must never
+ * fail one, so the observation is run here and its failure is dropped.
+ */
+function safely(observe: () => void): void {
+  try {
+    observe();
+  } catch {
+    // Observation only: the outcome of the query is not the monitor's to change.
+  }
+}
+
 function clampPercent(
   directPercent: number | undefined,
   used: number | undefined,
@@ -260,6 +333,8 @@ export class PostgresAlertMonitor {
 
   private readonly states = new Map<PostgresAlertCode, PostgresAlertState>();
   private readonly events: PostgresAlertEvent[] = [];
+  private readonly listeners = new Set<(event: PostgresAlertEvent) => void>();
+  private hookFailures = 0;
 
   private connectionErrors = 0;
   private consecutiveHealthyConnects = 0;
@@ -335,12 +410,26 @@ export class PostgresAlertMonitor {
     return this.states.get(code) ?? 'ok';
   }
 
+  /** The most recent events (at most `MAX_RETAINED_EVENTS`), oldest first. */
   getEvents(): readonly PostgresAlertEvent[] {
     return [...this.events];
   }
 
+  /**
+   * Receives every state change after `options.onAlert`. Returns the function
+   * that removes the listener. A listener that throws is counted and skipped:
+   * it never reaches the statement that caused the event.
+   */
+  subscribe(listener: (event: PostgresAlertEvent) => void): () => void {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+
   getMetrics(): Record<string, number> {
     return {
+      hookFailures: this.hookFailures,
       connectionErrors: this.connectionErrors,
       poolWaitingCount: this.poolWaitingCount,
       poolUtilizationPercent: Math.round(this.poolUtilizationPct),
@@ -373,8 +462,34 @@ export class PostgresAlertMonitor {
       timestamp: this.now().toISOString(),
     };
     this.events.push(event);
-    this.onAlert?.(event);
+    if (this.events.length > MAX_RETAINED_EVENTS) {
+      this.events.splice(0, this.events.length - MAX_RETAINED_EVENTS);
+    }
+    this.notify(event);
     return event;
+  }
+
+  /**
+   * Runs inside the statement and connect paths of the pool. A hook that throws,
+   * or returns a promise that rejects, must neither fail the query that raised
+   * the event nor stop the hooks after it.
+   */
+  private notify(event: PostgresAlertEvent): void {
+    const hooks = this.onAlert
+      ? [this.onAlert, ...this.listeners]
+      : [...this.listeners];
+    for (const hook of hooks) {
+      try {
+        const returned: unknown = hook(event);
+        if (isThenable(returned)) {
+          returned.then(undefined, () => {
+            this.hookFailures += 1;
+          });
+        }
+      } catch {
+        this.hookFailures += 1;
+      }
+    }
   }
 
   recordConnectionError(error?: unknown): PostgresAlertEvent | null {
@@ -651,111 +766,294 @@ export class PostgresAlertMonitor {
 
 /**
  * Non-invasive hook onto an existing `pg.Pool` (never modifies `postgres-pool.ts`).
- * Returns a detach callback removing listeners and restoring `pool.query`.
+ *
+ * What it watches, and where (#6431):
+ * - Statements are timed on the client, not on the pool. `pool.query` is only a
+ *   `connect()` followed by `client.query()`, and every transaction in this API
+ *   runs on a client taken with `pool.connect()` (`pg-sql.ts`,
+ *   `transaction.postgres.adapter.ts`, the lease and rate-limit stores), so a
+ *   wrapper on `pool.query` alone never sees one. Each physical client is
+ *   wrapped once, when the pool announces it with `connect`, or when it is first
+ *   handed out. `pool.query` is then left alone: wrapping both would time every
+ *   `pool.query` statement twice. A pool with no `connect()` (a test stand-in)
+ *   keeps the `pool.query` wrapper.
+ * - A `pool.connect()` that is refused is a connection error. The pool emits no
+ *   `error` event for it: that event is for idle clients only. A refusal while
+ *   the pool is ending is shutdown, not an outage, and is not counted.
+ * - A statement that fails on the connection (a restart signal, a refused or
+ *   reset socket, SQLSTATE class 08) is a connection error as well. A statement
+ *   the server refused (`23505`, `40001`) is not.
+ * - A `COMMIT` that succeeds is a clean transaction, which is what lets
+ *   `pg.serialization_retries` clear. Nothing else calls `recordTransactionCommit`.
+ *
+ * Every call into the monitor is wrapped so that it cannot fail a query.
+ * Returns a detach callback that removes the listeners and restores every
+ * method it replaced, including `query` on each client it wrapped.
  */
 export function attachPostgresPoolMonitor(
   pool: pg.Pool | PoolLike,
   monitor: PostgresAlertMonitor,
 ): () => void {
+  const target = pool as PoolLike;
+  let attached = true;
+
   const publishPoolStats = () => {
     const totalCount =
-      typeof pool.totalCount === 'number' ? pool.totalCount : 0;
-    const idleCount = typeof pool.idleCount === 'number' ? pool.idleCount : 0;
+      typeof target.totalCount === 'number' ? target.totalCount : 0;
+    const idleCount =
+      typeof target.idleCount === 'number' ? target.idleCount : 0;
     const waitingCount =
-      typeof pool.waitingCount === 'number' ? pool.waitingCount : 0;
+      typeof target.waitingCount === 'number' ? target.waitingCount : 0;
     const max =
-      typeof pool.options?.max === 'number' && pool.options.max > 0
-        ? pool.options.max
+      typeof target.options?.max === 'number' && target.options.max > 0
+        ? target.options.max
         : Math.max(1, totalCount);
     monitor.recordPoolStats({ totalCount, idleCount, waitingCount, max });
   };
 
-  const onError = (error: unknown) => {
-    monitor.recordConnectionError(error);
-    const code = safeErrorCode(error);
-    if (code && RESTART_CODES.has(code)) {
-      monitor.recordComputeRestart({ reason: code });
-    }
-    if (isRetryableTransactionError(error)) {
-      monitor.recordSerializationRetry({ error });
-    }
+  const statementSucceeded = (startedMs: number, request: unknown) => {
+    if (!attached) return;
+    safely(() => {
+      monitor.recordStatement(monitor.nowMs() - startedMs);
+      if (isBareCommit(request)) monitor.recordTransactionCommit();
+    });
   };
 
-  const onConnect = () => {
-    monitor.recordConnectionSuccess();
-    publishPoolStats();
+  const statementFailed = (startedMs: number, error: unknown) => {
+    if (!attached) return;
+    safely(() => {
+      monitor.recordStatement(monitor.nowMs() - startedMs, error);
+      if (isConnectionLevelError(error)) monitor.recordConnectionError(error);
+    });
+  };
+
+  /** Times one call of `original`, in callback form or promise form. */
+  const timeStatement = (
+    original: (...args: unknown[]) => unknown,
+    self: unknown,
+    args: unknown[],
+  ): unknown => {
+    const startedMs = monitor.nowMs();
+    const last = args[args.length - 1];
+    if (typeof last === 'function') {
+      const callback = last as (...cbArgs: unknown[]) => unknown;
+      return original.apply(self, [
+        ...args.slice(0, -1),
+        (error: unknown, ...rest: unknown[]) => {
+          if (error === null || error === undefined) {
+            statementSucceeded(startedMs, args[0]);
+          } else {
+            statementFailed(startedMs, error);
+          }
+          return callback(error, ...rest);
+        },
+      ]);
+    }
+
+    let result: unknown;
+    try {
+      result = original.apply(self, args);
+    } catch (error) {
+      statementFailed(startedMs, error);
+      throw error;
+    }
+    // A submittable (a cursor or a stream) comes back as itself: pass it on.
+    if (!isThenable(result)) return result;
+    return result.then(
+      (value) => {
+        statementSucceeded(startedMs, args[0]);
+        return value;
+      },
+      (error: unknown) => {
+        statementFailed(startedMs, error);
+        throw error;
+      },
+    );
+  };
+
+  const wrappedClients = new Map<
+    object,
+    { descriptor: PropertyDescriptor | undefined }
+  >();
+
+  /** Wraps `client.query` once. Safe to call for every connect and checkout. */
+  const instrumentClient = (candidate: unknown) => {
+    if (!attached || typeof candidate !== 'object' || candidate === null) {
+      return;
+    }
+    const client = candidate as { query?: (...args: unknown[]) => unknown };
+    if (wrappedClients.has(client) || typeof client.query !== 'function') {
+      return;
+    }
+    const original = client.query;
+    safely(() => {
+      const descriptor = Object.getOwnPropertyDescriptor(client, 'query');
+      Object.defineProperty(client, 'query', {
+        value: function monitoredClientQuery(
+          this: unknown,
+          ...args: unknown[]
+        ): unknown {
+          return attached
+            ? timeStatement(original, this, args)
+            : original.apply(this, args);
+        },
+        configurable: true,
+        writable: true,
+        enumerable: descriptor?.enumerable ?? false,
+      });
+      wrappedClients.set(client, { descriptor });
+    });
+  };
+
+  const connectRefused = (error: unknown) => {
+    if (!attached || target.ending === true || target.ended === true) return;
+    safely(() => monitor.recordConnectionError(error));
+  };
+
+  const onError = (error: unknown) => {
+    safely(() => {
+      monitor.recordConnectionError(error);
+      const code = safeErrorCode(error);
+      if (code && RESTART_CODES.has(code)) {
+        monitor.recordComputeRestart({ reason: code });
+      }
+      if (isRetryableTransactionError(error)) {
+        monitor.recordSerializationRetry({ error });
+      }
+    });
+  };
+
+  const onConnect = (client?: unknown) => {
+    instrumentClient(client);
+    safely(() => {
+      monitor.recordConnectionSuccess();
+      publishPoolStats();
+    });
   };
 
   const onPoolChange = () => {
-    publishPoolStats();
+    safely(publishPoolStats);
   };
 
-  pool.on('error', onError);
-  pool.on('connect', onConnect);
-  pool.on('acquire', onPoolChange);
-  pool.on('release', onPoolChange);
-  pool.on('remove', onPoolChange);
+  /**
+   * pg-pool emits `release` before it puts the client back on its idle list, so
+   * counting the pool inside the listener sees that client as still checked
+   * out: a pool of one would stay saturated after its only client came back.
+   * The sample is taken when the call that released the client has finished. A
+   * sample still waiting when the monitor is detached is dropped.
+   */
+  const onRelease = () => {
+    queueMicrotask(() => {
+      if (attached) onPoolChange();
+    });
+  };
 
-  const hadOwnQuery = Object.prototype.hasOwnProperty.call(pool, 'query');
-  const originalQuery =
-    typeof pool.query === 'function' ? pool.query : undefined;
+  const onRemove = (client?: unknown) => {
+    // The client is gone for good: forget it, and no restore is needed.
+    if (typeof client === 'object' && client !== null) {
+      wrappedClients.delete(client);
+    }
+    onPoolChange();
+  };
 
-  if (originalQuery) {
-    pool.query = function monitoredQuery(
+  target.on('error', onError);
+  target.on('connect', onConnect);
+  target.on('acquire', onPoolChange);
+  target.on('release', onRelease);
+  target.on('remove', onRemove);
+
+  const hadOwnConnect = Object.prototype.hasOwnProperty.call(target, 'connect');
+  const originalConnect =
+    typeof target.connect === 'function' ? target.connect : undefined;
+
+  if (originalConnect) {
+    target.connect = function monitoredConnect(
       this: unknown,
       ...args: unknown[]
     ): unknown {
-      const startedMs = monitor.nowMs();
       const last = args[args.length - 1];
       if (typeof last === 'function') {
         const callback = last as (...cbArgs: unknown[]) => unknown;
-        const wrappedArgs = [
+        return originalConnect.apply(this, [
           ...args.slice(0, -1),
-          (error: unknown, ...rest: unknown[]) => {
-            monitor.recordStatement(monitor.nowMs() - startedMs, error);
-            return callback(error, ...rest);
+          (error: unknown, client?: unknown, ...rest: unknown[]) => {
+            if (error) connectRefused(error);
+            else instrumentClient(client);
+            return callback(error, client, ...rest);
           },
-        ];
-        return originalQuery.apply(this, wrappedArgs);
+        ]);
       }
+      const result = originalConnect.apply(this, args);
+      if (!isThenable(result)) return result;
+      return result.then(
+        (client) => {
+          instrumentClient(client);
+          return client;
+        },
+        (error: unknown) => {
+          connectRefused(error);
+          throw error;
+        },
+      );
+    };
+  }
 
-      try {
-        return Promise.resolve(originalQuery.apply(this, args)).then(
-          (result) => {
-            monitor.recordStatement(monitor.nowMs() - startedMs);
-            return result;
-          },
-          (error: unknown) => {
-            monitor.recordStatement(monitor.nowMs() - startedMs, error);
-            throw error;
-          },
-        );
-      } catch (error) {
-        monitor.recordStatement(monitor.nowMs() - startedMs, error);
-        throw error;
-      }
+  // Only a pool that cannot hand out clients is timed at the pool.
+  const hadOwnQuery = Object.prototype.hasOwnProperty.call(target, 'query');
+  const originalQuery =
+    !originalConnect && typeof target.query === 'function'
+      ? target.query
+      : undefined;
+
+  if (originalQuery) {
+    target.query = function monitoredQuery(
+      this: unknown,
+      ...args: unknown[]
+    ): unknown {
+      return attached
+        ? timeStatement(originalQuery, this, args)
+        : originalQuery.apply(this, args);
     };
   }
 
   return () => {
+    if (!attached) return;
+    attached = false;
+
     const remove = (event: string, listener: (...args: unknown[]) => void) => {
-      if (typeof pool.off === 'function') {
-        pool.off(event, listener);
-      } else if (typeof pool.removeListener === 'function') {
-        pool.removeListener(event, listener);
+      if (typeof target.off === 'function') {
+        target.off(event, listener);
+      } else if (typeof target.removeListener === 'function') {
+        target.removeListener(event, listener);
       }
     };
     remove('error', onError);
     remove('connect', onConnect);
     remove('acquire', onPoolChange);
-    remove('release', onPoolChange);
-    remove('remove', onPoolChange);
-    if (originalQuery) {
-      if (hadOwnQuery) {
-        pool.query = originalQuery;
+    remove('release', onRelease);
+    remove('remove', onRemove);
+
+    if (originalConnect) {
+      if (hadOwnConnect) {
+        target.connect = originalConnect;
       } else {
-        delete pool.query;
+        delete target.connect;
       }
     }
+    if (originalQuery) {
+      if (hadOwnQuery) {
+        target.query = originalQuery;
+      } else {
+        delete target.query;
+      }
+    }
+    for (const [client, { descriptor }] of wrappedClients) {
+      if (descriptor) {
+        Object.defineProperty(client, 'query', descriptor);
+      } else {
+        delete (client as { query?: unknown }).query;
+      }
+    }
+    wrappedClients.clear();
   };
 }
