@@ -32,7 +32,11 @@ import {
   UpdateQuestTasksDto,
 } from './dto/create-quest.dto';
 import { PointLedgerReadPort } from './point-ledger-read.port';
-import { PointStorePort } from './point-store.port';
+import {
+  PointStorePort,
+  type MemberLockedCreditRefusals,
+  type MemberMergeState,
+} from './point-store.port';
 import {
   mongoPointStoreAdapterFromLegacyArgs,
   mongoPointStoreAdapterFromLegacyFields,
@@ -626,6 +630,82 @@ export class PointService {
     }
     await this.refreshQuestProjectionForPoint(row as unknown as Point);
     return row as unknown as Point;
+  }
+
+  /**
+   * A keyed credit that never lands on a merged account, nor on a closed one
+   * when `refusals.closed` (#9046 C1). For the rewarded-ad writers: the SSV
+   * callback, and the settlement sweep that pays late, after a merge or a
+   * deletion may have closed the member. A row already under the key answers
+   * first, so a paid key never pays twice, and it must hold this same effect,
+   * as in `addPointsToUser` (409 POINT_IDEMPOTENCY_KEY_CONFLICT otherwise). A
+   * new row locks the member with NOT_MERGED in its own transaction and
+   * refuses any merge pointer, then (when refused) a closed member, on the
+   * locked row. `merged`, `closed` and `missing` wrote nothing; the caller
+   * decides what follows.
+   */
+  async addPointsUnderMemberLock(
+    userId: string,
+    points: number,
+    conversion_id: number,
+    action: string,
+    idempotencyKey: string,
+    refusals: MemberLockedCreditRefusals,
+  ): Promise<'inserted' | 'replayed' | 'merged' | 'closed' | 'missing'> {
+    const key = idempotencyKey.trim();
+    if (!key || key.length > 512) {
+      throw new BadRequestException('idempotencyKey must be a nonempty string');
+    }
+    // Points are whole (#9046 review). Both stores keep the amount as a
+    // float (Postgres `double precision`) and would store a fraction as
+    // given, so it is refused here, as on the take-back below.
+    if (!Number.isSafeInteger(points) || points < 0) {
+      throw new BadRequestException('points must be a non-negative integer');
+    }
+    const credit = await this.store().creditPointsUnderMemberLock(
+      {
+        userId,
+        point: points,
+        conversion_id,
+        type: 'add',
+        action,
+        idempotency_key: key,
+      },
+      refusals,
+    );
+    if (
+      credit.outcome === 'merged' ||
+      credit.outcome === 'closed' ||
+      credit.outcome === 'missing'
+    ) {
+      return credit.outcome;
+    }
+    const durable = assertSamePointLedgerEffect(credit.value, {
+      user_id: new Types.ObjectId(userId),
+      point: points,
+      conversion_id,
+      type: 'add',
+      action,
+      idempotency_key: key,
+    });
+    if (credit.outcome === 'inserted') {
+      await this.analytics.capture(
+        'points_granted',
+        { userId, distinctId: userId, platform: 'api' },
+        { points, reason: action, source: 'conversion_approval' },
+      );
+    }
+    await this.refreshQuestProjectionForPoint(durable as unknown as Point);
+    return credit.outcome;
+  }
+
+  /**
+   * Whether the member holds a merge pointer (any stored shape), read lean,
+   * or `missing`. For a writer that must know a merge did not land between
+   * two of its steps (the rewarded-ad quest double's reversal check).
+   */
+  memberMergeState(userId: string): Promise<MemberMergeState> {
+    return this.store().memberMergeState(userId);
   }
 
   /**
