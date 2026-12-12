@@ -139,14 +139,14 @@ test("one refused file fails a run that also checks a safe one", () => {
 
 // The settings are the repository's, whoever runs it and from where
 
-test("the settings file is pinned: PostgreSQL 18, each file in one transaction, prefer-bigint-over-int off", () => {
+test("the settings file is pinned: PostgreSQL 19, each file in one transaction, prefer-bigint-over-int off", () => {
   assert.equal(
     readFileSync(join(toolDir, "squawk.toml"), "utf8")
       .split("\n")
       .filter((line) => line.trim() !== "" && !line.startsWith("#"))
       .join("\n"),
     [
-      'pg_version = "18.0"',
+      'pg_version = "19.0"',
       "assume_in_transaction = true",
       'excluded_rules = ["prefer-bigint-over-int"]',
     ].join("\n"),

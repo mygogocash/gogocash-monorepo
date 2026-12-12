@@ -4,7 +4,12 @@
 > containment only. Provider work stays open until value-free restriction or
 > revocation receipts exist.
 
-Canonical production is Railway. Google Cloud Run and Atlas are parked rollback
+> **Status as of 12 Dec 2026.** Production moved to Cloudflare Workers and
+> Containers with Neon PostgreSQL 19 on 10 Dec 2026. The Railway steps below are
+> historical and no longer rotate a live secret. The Cloudflare procedure is
+> tracked in #9190.
+
+Google Cloud Run and Atlas are parked rollback
 only; do not treat either as the live production lane and do not re-enable their
 schedulers while Railway owns production.
 

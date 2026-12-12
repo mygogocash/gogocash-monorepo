@@ -75,7 +75,7 @@
           "kind": "test"
         }
       ],
-      "ciJobs": ["app"],
+      "ciJobs": ["app", "app-checks"],
       "ciTestJobs": ["app"],
       "shellKey": "APP"
     },
@@ -309,7 +309,7 @@
           "command": "npm run test:hidden-code"
         }
       ],
-      "ciJobs": ["delivery", "delivery-api-shards"],
+      "ciJobs": ["delivery", "delivery-2", "delivery-api-shards"],
       "shellKey": "DELIVERY_SCRIPTS"
     },
     {
