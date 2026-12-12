@@ -228,6 +228,26 @@ function failureOf(run: Promise<unknown>): Promise<unknown> {
   );
 }
 
+/**
+ * Runs every cleanup step, even after one fails, then throws what failed. A
+ * pool that does not end, which is what a connection never given back looks
+ * like, fails the run instead of passing quietly, and the server still stops.
+ */
+async function runTeardown(steps: ReadonlyArray<() => unknown>): Promise<void> {
+  const failures: unknown[] = [];
+  for (const step of steps) {
+    try {
+      await step();
+    } catch (error) {
+      failures.push(error);
+    }
+  }
+  if (failures.length === 1) throw failures[0];
+  if (failures.length > 1) {
+    throw new AggregateError(failures, 'The cleanup failed.');
+  }
+}
+
 describeLive(
   'a pooled Postgres run on a connection that stops answering (#9046 review)',
   () => {
@@ -293,20 +313,28 @@ describeLive(
     });
 
     afterEach(async () => {
-      liveProxy().dropStalled();
       const ending = pool;
       pool = undefined;
-      if (ending !== undefined) {
-        await within(ending.end(), 10_000, 'pool end').catch(() => undefined);
-      }
+      await runTeardown([
+        () => proxy?.dropStalled(),
+        async () => {
+          if (ending !== undefined) {
+            await within(ending.end(), 10_000, 'pool end');
+          }
+        },
+      ]);
     });
 
-    afterAll(async () => {
-      await admin?.end().catch(() => undefined);
-      await proxy?.stop();
-      restoreTrust?.();
-      await server?.stop();
-    }, 30_000);
+    afterAll(
+      () =>
+        runTeardown([
+          () => admin?.end(),
+          () => proxy?.stop(),
+          () => restoreTrust?.(),
+          () => server?.stop(),
+        ]),
+      30_000,
+    );
 
     it('gives up on a stalled transaction at the statement timeout plus the grace, and hands its only slot to the caller waiting for it', async () => {
       const adapter = new DirectPgTransactionAdapter(livePool());
