@@ -368,13 +368,14 @@ function filteredListObject(
 const routeProperty = {
   type: "string",
   pattern: "^[a-z0-9_]{1,64}$",
+  maxLength: 64,
   description: "A `route` from admin_catalog.",
 };
 
 const pathParamsProperty = {
   type: "object",
   description: "One value per `:name` segment of the route's path.",
-  additionalProperties: { type: ["string", "number"] },
+  additionalProperties: { type: ["string", "number"], maxLength: 128 },
 };
 
 export const TOOL_INPUT_SCHEMAS: Record<string, Record<string, unknown>> = {
@@ -400,7 +401,10 @@ export const TOOL_INPUT_SCHEMAS: Record<string, Record<string, unknown>> = {
       query: {
         type: "object",
         description: "Query string filters, at most 20.",
-        additionalProperties: { type: ["string", "number", "boolean"] },
+        additionalProperties: {
+          type: ["string", "number", "boolean"],
+          maxLength: 200,
+        },
       },
     },
     required: ["route"],

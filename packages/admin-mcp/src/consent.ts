@@ -45,7 +45,7 @@ export function isConsentId(value: unknown): value is string {
 }
 
 /** The host that will receive the authorization code, for display only. */
-export function redirectHostOf(redirectUri: unknown): string {
+function redirectHostOf(redirectUri: unknown): string {
   if (typeof redirectUri !== "string") return "unknown";
   try {
     const url = new URL(redirectUri);

@@ -24,7 +24,7 @@ const EMAIL_IN_TEXT = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
 
 const MAX_DEPTH = 12;
 
-export const SCRUB_REMOVED = "[removed]";
+const SCRUB_REMOVED = "[removed]";
 
 function scrubText(value: string): string {
   return value.replace(EMAIL_IN_TEXT, "[email]");

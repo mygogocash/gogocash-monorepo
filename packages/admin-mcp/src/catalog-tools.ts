@@ -22,7 +22,7 @@ import {
 } from "./route-catalog.js";
 import { scrubPersonalData } from "./scrub.js";
 
-export const CATALOG_LIMITS = {
+const CATALOG_LIMITS = {
   routeId: 64,
   search: 80,
   pathParam: 128,
@@ -57,7 +57,7 @@ const queryInput = z
   .record(z.string(), z.union([z.string(), z.number(), z.boolean()]))
   .optional();
 
-export const readInput = z
+const readInput = z
   .object({
     route: z.string().regex(ROUTE_ID),
     path_params: pathParamsInput,
@@ -65,7 +65,7 @@ export const readInput = z
   })
   .strict();
 
-export const writeInput = z
+const writeInput = z
   .object({
     route: z.string().regex(ROUTE_ID),
     path_params: pathParamsInput,
@@ -123,7 +123,7 @@ export function listCatalog(input: unknown) {
 }
 
 /** Fill `:name` segments; every one must be given and look like an id. */
-export function buildPath(
+function buildPath(
   route: AdminRoute,
   params: Record<string, string | number> | undefined,
 ): string {
@@ -149,7 +149,7 @@ export function buildPath(
     .join("/");
 }
 
-export function buildQuery(
+function buildQuery(
   query: Record<string, string | number | boolean> | undefined,
 ): string {
   if (!query) return "";
@@ -173,7 +173,7 @@ export function buildQuery(
 }
 
 /** Keep a result small enough for the model; say so when it was cut. */
-export function boundResult(payload: unknown): unknown {
+function boundResult(payload: unknown): unknown {
   const text = JSON.stringify(payload);
   if (text === undefined || text.length <= CATALOG_LIMITS.resultBytes) {
     return payload;

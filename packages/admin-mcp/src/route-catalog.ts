@@ -439,7 +439,7 @@ export function findAdminRoute(id: unknown): AdminRoute | undefined {
   return typeof id === "string" ? BY_ID.get(id) : undefined;
 }
 
-export const SENSITIVE_ROUTE_KINDS: ReadonlySet<AdminRouteKind> = new Set([
+const SENSITIVE_ROUTE_KINDS: ReadonlySet<AdminRouteKind> = new Set([
   "money",
   "access",
   "outreach",
