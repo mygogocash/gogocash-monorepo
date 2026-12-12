@@ -30,6 +30,18 @@ import {
 import { ADMIN_MCP_READ_KEY, ADMIN_MCP_WRITE_KEY } from './admin-mcp-write';
 import { findAdminMcpCatalogRoute } from './admin-mcp-route-catalog';
 import { assertAdminMcpSensitiveAllowed } from './payout-mcp-gate/admin-mcp-sensitive-gate';
+import { readTrustedDeploymentEnvironment } from '../customer-billing/revenuecat-deployment-environment';
+
+/**
+ * Deployments where a catalog-only MCP write (one the route catalog opens,
+ * with no @AdminMcpWrite on its handler) may run. Security decision 02: a
+ * model supplies `confirm`, so these never run against production, whatever
+ * the writes switch says.
+ */
+const ADMIN_MCP_CATALOG_WRITE_ENVIRONMENTS: ReadonlySet<string> = new Set([
+  'preview',
+  'staging',
+]);
 
 export const ADMIN_READ_OPERATION_KEY = 'admin_read_operation';
 export const ADMIN_WRITE_OPERATION_KEY = 'admin_write_operation';
@@ -282,13 +294,26 @@ export class AuthAdminGuard implements CanActivate {
     }
 
     if (sessionChannel === ADMIN_MCP_SESSION_CHANNEL && !readOnly) {
-      const allowlisted =
+      const decorated =
         this.reflector.getAllAndOverride<boolean>(ADMIN_MCP_WRITE_KEY, [
           context.getHandler(),
           context.getClass(),
-        ]) === true ||
-        catalogRoute?.kind === 'write' ||
-        sensitiveRoute;
+        ]) === true;
+      const catalogOnly = !decorated && catalogRoute?.kind === 'write';
+      if (catalogOnly) {
+        const deployment = readTrustedDeploymentEnvironment();
+        if (
+          !deployment ||
+          !ADMIN_MCP_CATALOG_WRITE_ENVIRONMENTS.has(deployment)
+        ) {
+          throw new ForbiddenException({
+            statusCode: 403,
+            code: ADMIN_MCP_WRITES_DISABLED_CODE,
+            message: 'Admin MCP catalog writes run on preview or staging only.',
+          });
+        }
+      }
+      const allowlisted = decorated || catalogOnly || sensitiveRoute;
       if (allowlisted !== true) {
         throw new ForbiddenException({
           statusCode: 403,

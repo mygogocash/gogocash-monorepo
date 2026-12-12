@@ -270,7 +270,10 @@ describe("admin_write", () => {
 
   it("returns only the status of a missing-order claim it changed", async () => {
     const { client } = recorder({
-      data: { status: "under_review", remarks: "call me 0812345678", evidence: ["x"] },
+      _id: "m1",
+      status: "under_review",
+      remarks: "call me 0812345678",
+      evidence: ["x"],
     });
     const result = await runAdminMcpTool(
       "admin_write",
@@ -278,7 +281,7 @@ describe("admin_write", () => {
       {
         route: "post_missing_orders_id_notes",
         path_params: { id: "m1" },
-        body: { note: "checked" },
+        body: { text: "checked" },
         confirm: true,
       },
     );
@@ -286,6 +289,29 @@ describe("admin_write", () => {
       route: "post_missing_orders_id_notes",
       done: true,
       status: "under_review",
+    });
+  });
+
+  it("returns only the status of a support thread it linked", async () => {
+    const { client } = recorder({
+      id: "t1",
+      status: "open",
+      messages: [{ body: "call me 0812345678" }],
+    });
+    const result = await runAdminMcpTool(
+      "admin_write",
+      { client, writesEnabled: true },
+      {
+        route: "post_customer_inbox_threadid_link",
+        path_params: { threadId: "t1" },
+        body: {},
+        confirm: true,
+      },
+    );
+    assert.deepEqual(JSON.parse(text(result)), {
+      route: "post_customer_inbox_threadid_link",
+      done: true,
+      status: "open",
     });
   });
 
