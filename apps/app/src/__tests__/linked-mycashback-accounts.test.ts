@@ -13,8 +13,8 @@ describe("maskMyCashbackContact (#957)", () => {
   });
 
   it("given only an email > then masks the local part", () => {
-    expect(maskMyCashbackContact({ email: "app.member@example.com" })).toBe(
-      "a***@example.com",
+    expect(maskMyCashbackContact({ email: "app.member@example.net" })).toBe(
+      "a***@example.net",
     );
   });
 
