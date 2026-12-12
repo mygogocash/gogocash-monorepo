@@ -115,7 +115,10 @@ consumed permit that paid nothing, and Google's retry was answered
   the kept account also gives. `double_incomplete`: a double with no amount,
   key or source. `member_merged`, `member_missing` and `member_closed`: as
   above; the points were never given, as with a scheduled reward of a merged
-  account, so an admin can grant them to the kept account.
+  account, so an admin can grant them to the kept account. Before any manual
+  grant, check the points ledger for a row under the permit's
+  `point_idempotency_key` (on the member, or on the account it was merged
+  into): if one exists, the points were paid and a grant pays them twice.
   `double_reversal_unverified`: a quest double paid here whose member was
   merged before the check that reverses a double of a reversed quest reward
   could be trusted (the merge moves the reward's row to the kept account).
@@ -130,7 +133,10 @@ consumed permit that paid nothing, and Google's retry was answered
   within 30 seconds (`SETTLE_PERMIT_MAX_MS`) counts as failed too
   (`name=SettlePermitTimedOutError`), so one stalled permit never holds back
   the permits after it. That write is not cancelled; if it lands, it lands
-  under its key, and the next scan adds no row.
+  under its key, and the next scan adds no row. The attempt starts nothing
+  after it: no reversal check of a quest double and no settle mark (#9046
+  review). The permit stays unmarked, and a later run replays its paid key,
+  runs the check and marks it.
 - A run that the database never answers is given up after 5 minutes
   (`SETTLEMENT_RUN_BOUND_MS`): it logs
   `rewarded_ads_settlement_run_timed_out bound_ms=300000`, and the next tick
@@ -141,11 +147,15 @@ consumed permit that paid nothing, and Google's retry was answered
   stopped run counts among the five resumed runs before a retry from the
   oldest, and a stopped retry run keeps the place where it was. If the next
   run has already started, the stopped run leaves the place to it. A write
-  already under way is not cancelled; if it lands, it lands
-  under its key, so the next run adds no row. Each page read is also bounded
-  on the database at 20 seconds (`UNSETTLED_READ_MAX_MS`: MongoDB
-  `maxTimeMS`, PostgreSQL `statement_timeout`), so a read with no answer
-  fails the run instead of holding it.
+  already under way is not cancelled; if it lands, it lands under its key,
+  so the next run adds no row, but nothing after it starts: that permit is
+  not marked (it counts as failed, `name=SettleAttemptStoppedError`), and a
+  later run finishes it. Each page read is also bounded on the database at
+  20 seconds (`UNSETTLED_READ_MAX_MS`: MongoDB `maxTimeMS`, PostgreSQL
+  `statement_timeout`), so a read with no answer fails the run instead of
+  holding it. A run whose page read fails keeps the walk's place after the
+  last permit it tried, as a stopped run does, so the next run does not try
+  the pages before it again (#9046 review).
 
 No settlement log carries a member, permit or transaction id. A run that found
 work logs `rewarded_ads_settlement scanned= settled= final= failed= deferred=`.
