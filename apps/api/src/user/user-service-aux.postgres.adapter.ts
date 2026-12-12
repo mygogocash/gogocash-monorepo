@@ -24,16 +24,14 @@ import {
   type UserPgPrisma,
   utcCol,
 } from './pg-sql';
+import { type ReferralEvidence } from './referral-attribution';
 import {
   type InviterRow,
   inviterChainReaches,
   referredByReader,
 } from './referral-chain';
 import { REFERRAL_CLAIM_METHODS } from './referral-claim';
-import {
-  type CreditReferralClaimInput,
-  evidenceEarnsJoinPoints,
-} from './referral-claim-settle';
+import { type CreditReferralClaimInput } from './referral-claim-settle';
 import {
   isReferralLinkShape,
   normalizeReferralLinkValue,
@@ -71,6 +69,24 @@ function writeFailureOf(error: unknown): string {
   const state = sqlStateOf(error);
   if (state) return `SQLSTATE ${state}`;
   return error instanceof Error ? error.name : 'an unknown error';
+}
+
+/**
+ * Evidence that earns the inviter join points as well as the cash (owner
+ * decision D1, #2819): the three values MongoDB's `creditReferralClaimNow`
+ * accepts (`JOIN_POINTS_EVIDENCE` in referral-claim-settle.ts). Typed as
+ * evidence names, so a misspelt value fails the typecheck. The PostgreSQL
+ * port spec pins every evidence value against this list, and the recorded
+ * parity specs compare both stores (#9098).
+ */
+const JOIN_POINTS_EVIDENCE: ReadonlySet<ReferralEvidence> =
+  new Set<ReferralEvidence>(['route', 'typed_code', 'friend_named']);
+
+function evidenceEarnsJoinPoints(evidence: unknown): boolean {
+  return (
+    typeof evidence === 'string' &&
+    (JOIN_POINTS_EVIDENCE as ReadonlySet<string>).has(evidence)
+  );
 }
 
 const USER_READ_COLS = `
