@@ -16,6 +16,12 @@ import { withSessionTimeZone } from 'src/test-support/session-time-zone';
 import { __resetAnalyticsActorSecretCacheForTests } from '../analytics/actor-key';
 import { MergedAccountUnresolvedError } from './merged-account';
 import { resolveReferralViewId } from './referral-view-id';
+import {
+  adminRepairInviterWrites,
+  expectSameInviterMarkers,
+  readInviterMarkers,
+  seedImportedMember,
+} from './testing/inviter-markers.postgres.kit';
 import { PostgresUserServiceAuxAdapter } from './user-service-aux.postgres.adapter';
 import { describeUserServiceAuxPortContract } from './user-service-aux.port.contract';
 
@@ -553,6 +559,158 @@ describePostgres('PostgresUserServiceAuxAdapter on PostgreSQL', () => {
         [`Referral join points not queued for ${refs}: SQLSTATE 23514`],
         [`referral_claim_audit_write_failed ${refs}: SQLSTATE 23514`],
       ]);
+    });
+  });
+
+  /*
+   * #9097: the instant credit's write and its take-back keep the inviter
+   * markers of migration 0055 in step with `referred_by`, as the admin
+   * repair's writes do, and an inviter the move kept raw is an inviter, as
+   * MongoDB's "no inviter yet" filter answers. Each marker case seeds two
+   * members alike with the move's encoder, writes one through this adapter
+   * and the other through the admin repair, and reads both markers back.
+   */
+  describe('creditReferralClaimNow keeps the inviter markers in step (#9097)', () => {
+    const NOW = new Date('2026-12-10T04:59:00.000Z');
+    const seedImported = (
+      id: Types.ObjectId,
+      referredBy?: string | null | Types.ObjectId,
+    ) => seedImportedMember(pool, schema, id, referredBy);
+    const adminRepair = () => adminRepairInviterWrites(pool, schema);
+
+    function credit(friend: Types.ObjectId, inviter: Types.ObjectId) {
+      return adapter.creditReferralClaimNow({
+        evidence: 'friend_named',
+        friendId: friend,
+        inviterId: inviter.toHexString(),
+        masked: '',
+        namedBy: '',
+        now: NOW,
+      });
+    }
+
+    async function countRows(table: string): Promise<number> {
+      const res = await pool.query<{ n: number }>(
+        `SELECT count(*)::int AS n FROM "${schema}".${table}`,
+      );
+      return res.rows[0]?.n ?? 0;
+    }
+
+    it('a credit over a stored null inviter leaves the markers the admin repair leaves', async () => {
+      const friend = new Types.ObjectId();
+      const twin = new Types.ObjectId();
+      const inviter = new Types.ObjectId();
+      await seedImported(inviter);
+      await seedImported(friend, null);
+      await seedImported(twin, null);
+
+      expect(await credit(friend, inviter)).toEqual({ credited: true });
+      expect(
+        await adminRepair().setInviterIfUnset(
+          twin.toHexString(),
+          inviter.toHexString(),
+        ),
+      ).toBe(true);
+
+      expect(
+        await expectSameInviterMarkers(pool, schema, friend, twin),
+      ).toMatchObject({
+        referred_by: inviter.toHexString(),
+        referred_by_kind: null,
+        referred_by_raw: null,
+        stored_null_keys: null,
+      });
+    });
+
+    /*
+     * The trigger records the friend as the inviter's inviter in the same
+     * statement as the credit's write, so the walk before the write reads
+     * clear and the walk after it finds the loop and takes the write back.
+     */
+    it('the take-back after a loop leaves the markers the admin repair leaves', async () => {
+      const friend = new Types.ObjectId();
+      const twin = new Types.ObjectId();
+      const inviter = new Types.ObjectId();
+      await seedImported(inviter);
+      await seedImported(friend, null);
+      await seedImported(twin, null);
+      await pool.query(`
+        CREATE OR REPLACE FUNCTION "${schema}".close_referral_loop()
+        RETURNS trigger LANGUAGE plpgsql AS $fn$
+        BEGIN
+          UPDATE "${schema}".users SET referred_by = NEW.id
+          WHERE id = NEW.referred_by;
+          RETURN NULL;
+        END
+        $fn$`);
+      await pool.query(`
+        CREATE TRIGGER close_referral_loop
+        AFTER UPDATE OF referred_by ON "${schema}".users
+        FOR EACH ROW
+        WHEN (NEW.id = '${friend.toHexString()}'
+              AND NEW.referred_by = '${inviter.toHexString()}')
+        EXECUTE FUNCTION "${schema}".close_referral_loop()`);
+      try {
+        expect(await credit(friend, inviter)).toEqual({
+          credited: false,
+          reason: 'referral_cycle',
+        });
+      } finally {
+        await pool.query(
+          `DROP TRIGGER IF EXISTS close_referral_loop ON "${schema}".users`,
+        );
+        await pool.query(
+          `DROP FUNCTION IF EXISTS "${schema}".close_referral_loop()`,
+        );
+      }
+      expect(
+        await adminRepair().setInviterIfUnset(
+          twin.toHexString(),
+          inviter.toHexString(),
+        ),
+      ).toBe(true);
+      expect(
+        await adminRepair().restoreInviterIfStill(
+          twin.toHexString(),
+          inviter.toHexString(),
+          null,
+        ),
+      ).toBe(true);
+
+      expect(
+        await expectSameInviterMarkers(pool, schema, friend, twin),
+      ).toMatchObject({
+        referred_by: null,
+        referred_by_kind: null,
+        referred_by_raw: null,
+        stored_null_keys: null,
+      });
+      expect(await countRows('referralclaims')).toBe(0);
+      expect(await countRows('quest_outbox')).toBe(0);
+    });
+
+    it('answers already referred for an inviter the move kept raw, and leaves it', async () => {
+      const friend = new Types.ObjectId();
+      const keptInviter = new Types.ObjectId();
+      const other = new Types.ObjectId();
+      await seedImported(other);
+      await seedImported(friend, keptInviter);
+      const before = await readInviterMarkers(pool, schema, friend);
+      expect(before).toMatchObject({
+        referred_by: null,
+        referred_by_kind: 'json',
+        referred_by_raw: keptInviter.toHexString(),
+      });
+
+      expect(await credit(friend, other)).toEqual({
+        credited: false,
+        reason: 'already_referred',
+      });
+
+      // Nothing was written to the row, its stamp included.
+      expect(await readInviterMarkers(pool, schema, friend)).toEqual(before);
+      expect(await countRows('referralclaims')).toBe(0);
+      expect(await countRows('quest_outbox')).toBe(0);
     });
   });
 
