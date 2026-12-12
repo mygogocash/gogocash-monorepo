@@ -3,7 +3,12 @@ import { URL } from 'node:url';
 import type { Pool } from 'pg';
 
 import { resolveDataStoreConfig } from '../../config/data-store.config';
-import { MigrationRunnerError, runMigrations } from './migration-runner';
+import {
+  MigrationRunnerError,
+  runMigrations,
+  type MigrationReport,
+  type MigrationStatus,
+} from './migration-runner';
 import { createPostgresPool } from './postgres-pool';
 import {
   POSTGRES_URL_DRIVER_MESSAGES,
@@ -22,6 +27,14 @@ import { redactedDriverError } from './redacted-driver-error';
  * as host and database only, and file names, statuses and counts. It never
  * prints the URL, the user or the password: a failure from the driver is
  * printed through `redactedDriverError`.
+ *
+ * `--verify` is the read-only check (#9080). It connects with
+ * `POSTGRES_VERIFY_URL` and nothing else, so a login that may only read
+ * `schema_migrations` is enough and the owner's address is never used. It
+ * runs the dry run (a READ ONLY transaction that creates nothing), prints the
+ * schema head the files expect beside the one the database records, and
+ * exits 1 when anything is pending, changed or missing. It refuses
+ * `--apply`, `--dry-run` and `--confirm-target` beside it.
  */
 
 /** The schema the app reads its tables from: the default of its pool. */
@@ -43,29 +56,82 @@ class CliRefusal extends Error {}
 
 interface CliArguments {
   apply: boolean;
+  verify: boolean;
   confirmTarget: string | undefined;
+}
+
+/** What `--verify` prints: the dry run's report, the two heads and the drift. */
+interface VerifyReport extends Omit<MigrationReport, 'mode'> {
+  mode: 'verify';
+  /** The last file in the folder: the schema head this code expects. */
+  expectedHead: string;
+  /** The highest name the database records, or null when it records none. */
+  liveHead: string | null;
+  /** True only when no file is pending or changed and no recorded name is missing. */
+  inSync: boolean;
+  drift: { pending: string[]; changed: string[]; missing: string[] };
 }
 
 function parseArguments(argv: readonly string[]): CliArguments {
   let apply = false;
   let dryRun = false;
+  let verify = false;
   let confirmTarget: string | undefined;
   for (const argument of argv) {
     if (argument === '--apply') apply = true;
     else if (argument === '--dry-run') dryRun = true;
+    else if (argument === '--verify') verify = true;
     else if (argument.startsWith(CONFIRM_PREFIX)) {
       confirmTarget = argument.slice(CONFIRM_PREFIX.length);
     } else {
       // The argument is not printed: it could be the connection string.
       throw new CliRefusal(
-        `unknown argument: use --dry-run (the default), or --apply with ${CONFIRM_PREFIX}<host>/<database>`,
+        `unknown argument: use --dry-run (the default), --verify, or --apply with ${CONFIRM_PREFIX}<host>/<database>`,
       );
     }
   }
   if (apply && dryRun) {
     throw new CliRefusal('--apply and --dry-run contradict each other');
   }
-  return { apply, confirmTarget };
+  if (verify && (apply || dryRun || confirmTarget !== undefined)) {
+    throw new CliRefusal(
+      '--verify only reads: give it alone, without --apply, --dry-run or --confirm-target',
+    );
+  }
+  return { apply, verify, confirmTarget };
+}
+
+/** The dry run's report as the check reads it: which head, and what drifted. */
+function toVerifyReport(report: MigrationReport): VerifyReport {
+  const named = (status: MigrationStatus) =>
+    report.files
+      .filter((file) => file.status === status)
+      .map((file) => file.name);
+  const drift = {
+    pending: named('pending'),
+    changed: named('changed'),
+    missing: [...report.missing],
+  };
+  // Every name the record holds: the files it ran (the same or changed since)
+  // and the names with no file. The four-digit number leads, so they sort.
+  const recordedNames = [
+    ...named('applied'),
+    ...drift.changed,
+    ...drift.missing,
+  ].sort();
+  return {
+    ...report,
+    mode: 'verify',
+    // The runner refuses a folder with no file before it connects.
+    expectedHead: report.files[report.files.length - 1].name,
+    liveHead:
+      recordedNames.length > 0 ? recordedNames[recordedNames.length - 1] : null,
+    inSync:
+      drift.pending.length === 0 &&
+      drift.changed.length === 0 &&
+      drift.missing.length === 0,
+    drift,
+  };
 }
 
 /** `<host>/<database>`, from the driver's own reading of the checked URL. */
@@ -106,21 +172,38 @@ export async function runPostgresMigrateCli(
     args = parseArguments(options.argv);
     // The store is forced to Postgres so the app's own checks all run: the
     // production gate, the URL, the TLS rule and the PG* variables. Their
-    // messages are fixed text and hold no part of the URL. Prefer
-    // POSTGRES_MIGRATE_URL when set so migrations run on an unpooled host.
-    const migrateUrl = options.env.POSTGRES_MIGRATE_URL?.trim();
-    env = {
-      ...options.env,
-      ...(migrateUrl ? { POSTGRES_URL: migrateUrl } : {}),
-      DATA_STORE: 'postgres',
-    };
+    // messages are fixed text and hold no part of the URL.
+    if (args.verify) {
+      // The check's own login, and no other: it never falls back to the
+      // owner's POSTGRES_MIGRATE_URL or to POSTGRES_URL.
+      const verifyUrl = options.env.POSTGRES_VERIFY_URL?.trim();
+      if (!verifyUrl) {
+        throw new CliRefusal(
+          '--verify connects with POSTGRES_VERIFY_URL only, and it is not set',
+        );
+      }
+      env = { ...options.env, POSTGRES_URL: verifyUrl, DATA_STORE: 'postgres' };
+      delete env.POSTGRES_MIGRATE_URL;
+    } else {
+      // Prefer POSTGRES_MIGRATE_URL when set so migrations run on an unpooled
+      // host.
+      const migrateUrl = options.env.POSTGRES_MIGRATE_URL?.trim();
+      env = {
+        ...options.env,
+        ...(migrateUrl ? { POSTGRES_URL: migrateUrl } : {}),
+        DATA_STORE: 'postgres',
+      };
+    }
     const config = resolveDataStoreConfig(env);
     if (config.postgres === null) {
       throw new CliRefusal('the Postgres settings are not available');
     }
     if (new URL(config.postgres.url).hostname.includes('-pooler.')) {
+      const variable = args.verify
+        ? 'POSTGRES_VERIFY_URL'
+        : 'POSTGRES_MIGRATE_URL';
       throw new CliRefusal(
-        'refusing pooled host (-pooler.): set POSTGRES_MIGRATE_URL to a direct (unpooled) host',
+        `refusing pooled host (-pooler.): set ${variable} to a direct (unpooled) host`,
       );
     }
     target = describeTarget(config.postgres.url);
@@ -141,9 +224,16 @@ export async function runPostgresMigrateCli(
       throw new CliRefusal('the Postgres settings are not available');
     }
     const report = await runMigrations(pool, TARGET_SCHEMA, {
-      apply: args.apply,
+      // The check never applies: the dry run reads the record in a READ ONLY
+      // transaction and creates nothing, not even the record table.
+      apply: args.verify ? false : args.apply,
       dir: options.migrationsDir,
     });
+    if (args.verify) {
+      const verified = toVerifyReport(report);
+      console.log(JSON.stringify({ target, ...verified }, null, 2));
+      return verified.inSync ? 0 : 1;
+    }
     console.log(JSON.stringify({ target, ...report }, null, 2));
     // A changed file or a recorded file with no file is a refusal, also in a
     // dry run. A pending file is not: that is what a dry run is for.
