@@ -215,7 +215,7 @@ describe("approval page and admin_action_execute", () => {
     assert.match(html, /Approve a withdrawal/);
     assert.match(html, /1500\.75/);
 
-    const forged = await handleApprovalDecision(approvePost(id, csrf, "f".repeat(64)), kv);
+    const forged = await handleApprovalDecision(approvePost(id, csrf, "f".repeat(64)), kv, CLOCK);
     assert.equal(forged.status, 403);
 
     const approved = await handleApprovalDecision(approvePost(id, csrf, csrf), kv, CLOCK);
