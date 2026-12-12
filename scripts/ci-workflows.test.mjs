@@ -1516,12 +1516,12 @@ test('ci-gate waits on both app jobs and all three admin jobs, with no serial ad
   const gate = jobBlock(read(CI), 'ci-gate');
   const needs = gateDependencies(gate);
   const results = gateResultReferences(gate);
-  for (const job of ['app', 'admin-typecheck', 'admin-lint', 'admin-test']) {
+  for (const job of ['app', 'app-checks', 'admin-typecheck', 'admin-lint', 'admin-test']) {
     assert.ok(needs.includes(job), `ci-gate must need ${job}`);
     assert.ok(results.includes(job), `ci-gate must inspect the ${job} result`);
   }
   assert.ok(!needs.includes('admin'), 'the serial admin job is gone, so ci-gate must not need it');
-  assert.ok(!needs.includes('app-typecheck'), 'the app type check is folded back into the app job');
+  assert.ok(!needs.includes('app-typecheck'), 'the app type check runs in app-checks, beside the tests (GGC-2237)');
 });
 
 // #7345: admin tests read API source and a few shared files as text. #7330
@@ -1662,12 +1662,14 @@ test('preview promote is batched hourly and promotes the newest release-ready ma
 });
 
 test('app tests are three shards plus a merge that enforces coverage without the shard env', () => {
-  const app = jobBlock(read(CI), 'app');
-  const typecheck = app.indexOf('npm run typecheck -w @gogocash/mobile');
-  assert.ok(
-    typecheck > 0 && typecheck < app.indexOf('Run app test shards'),
-    'the app job must run tsc before the shards, so a failing tsc fails the gate',
-  );
+  const ci = read(CI);
+  const app = jobBlock(ci, 'app');
+  // tsc and oxlint run in app-checks, beside the shards, on the same paths;
+  // CI gate needs both jobs, so a failing tsc still fails the gate (GGC-2237).
+  const checks = jobBlock(ci, 'app-checks');
+  assert.ok(runLines(checks).includes('npm run typecheck -w @gogocash/mobile'), 'app-checks must run tsc');
+  assert.equal(ciJobIf(ci, 'app-checks'), ciJobIf(ci, 'app'), 'app-checks runs exactly when the app tests run');
+  assert.doesNotMatch(checks, /continue-on-error/, 'no app-checks step may continue on error');
   const steps = app.split(/\n(?=      - )/);
   const shard = steps.find((step) => step.includes('--shard='));
   const merge = steps.find((step) => step.includes('--merge-reports='));
@@ -1858,6 +1860,29 @@ test('api · tests: the join needs every shard and fails unless each one succeed
   ].map((name) => steps.findIndex((step) => step.includes(`- name: ${name}`)));
   assert.deepEqual([...order].sort((a, b) => a - b), order, 'results, download, list, then join');
   assert.equal(order.at(-1), steps.length - 1, 'the join is the last step');
+});
+
+test('api · tests: only the join installs one workspace, the api, from the same clean tree (GGC-2237)', () => {
+  // The join runs after every shard, so its install is on the api path. It
+  // lists jest's spec files and merges coverage with jest's own reporter, so
+  // the api workspace and the root are all it needs: about 30 s against about
+  // 90 s for the whole monorepo.
+  const setup = read(SETUP);
+  assert.match(setup, /^ {2}workspace:\n(?: {4}.+\n)*? {4}default:\s*""\s*$/m, 'workspace must default to empty: the whole monorepo');
+  // Both pins read the install step itself: the input moved to any other step
+  // would leave the join on the full install, about a minute slower.
+  const install = compositeSteps(setup).find((step) => stepTitle(step) === 'Install (root, workspace-aware)');
+  assert.ok(install, 'the composite must have its install step');
+  assert.match(
+    install,
+    /^ {6}run: npm ci --include=dev \$\{INSTALL_WORKSPACE:\+--workspace="\$INSTALL_WORKSPACE" --ignore-scripts\}$/m,
+    'an empty workspace must run the plain npm ci --include=dev',
+  );
+  assert.match(install, /^ {8}INSTALL_WORKSPACE: \$\{\{ inputs\.workspace \}\}$/m, 'the install step must read the input');
+  const users = activeSteps()
+    .filter(({ step }) => usesSetup(step) && setupStepInputs(step).workspace !== undefined)
+    .map((place) => `${placeOf(place)} -> ${setupStepInputs(place.step).workspace}`);
+  assert.deepEqual(users, [`${CI} api-test: ${SETUP_USES} -> gogocash-api`], 'only the api join installs one workspace');
 });
 
 test('api · tests: CI gate needs the join and every shard', () => {
@@ -2588,7 +2613,7 @@ test('ci.yml and pre-push run oxlint for the app and every package with a lint s
   const appScripts = JSON.parse(read('apps/app/package.json')).scripts;
   assert.match(appScripts['lint:ci'] ?? '', /^oxlint\b/, 'the app must have a lint:ci script that runs oxlint');
   assert.doesNotMatch(appScripts['lint:ci'], /--fix\b/, 'the app lint:ci must not change files');
-  assert.ok(runLines(jobBlock(ci, 'app')).includes('npm run lint:ci -w @gogocash/mobile'), 'the app job must run oxlint');
+  assert.ok(runLines(jobBlock(ci, 'app-checks')).includes('npm run lint:ci -w @gogocash/mobile'), 'the app-checks job must run oxlint');
   assert.match(hook, /^\s*run '[^']+'\s+npm run lint:ci -w @gogocash\/mobile\s*$/m, 'pre-push must run the app oxlint');
 });
 
@@ -2915,6 +2940,30 @@ test('the delivery guards stay on 4 vCPU: one fewer core runs their test files o
     /^\s{4}runs-on:\s*depot-ubuntu-24\.04-4\s*$/m,
     'delivery must run on depot-ubuntu-24.04-4',
   );
+});
+
+test('the delivery suite runs as two shard jobs that together cover every file, on the same paths, size and gate as before (GGC-2237)', () => {
+  // One `node --test` run of the whole suite took about 7.5 minutes and
+  // finished last in every CI run it was in. Each job runs half the files
+  // through scripts/ci/delivery-suite.mjs, which passes --test-shard before
+  // the file names (node ignores it after them and runs every file).
+  const ci = read(CI);
+  const first = jobBlock(ci, 'delivery');
+  const second = jobBlock(ci, 'delivery-2');
+  assert.match(first, /^ {6}- run: node scripts\/ci\/delivery-suite\.mjs --shard 1\/2$/m);
+  assert.match(second, /^ {6}- run: node scripts\/ci\/delivery-suite\.mjs --shard 2\/2$/m);
+  assert.doesNotMatch(first, /npm run test:delivery-scripts/, 'delivery must not run the whole suite again');
+  assert.doesNotMatch(second, /npm run test:delivery-scripts/, 'delivery-2 must not run the whole suite');
+  assert.equal(ciJobIf(ci, 'delivery-2'), ciJobIf(ci, 'delivery'), 'delivery-2 runs exactly when delivery runs');
+  assert.match(second, /^\s{4}runs-on:\s*depot-ubuntu-24\.04-4\s*$/m, 'delivery-2 must run on depot-ubuntu-24.04-4');
+  assert.match(second, /^\s{4}timeout-minutes:\s*10\s*$/m);
+  const gate = jobBlock(ci, 'ci-gate');
+  assert.ok(gateDependencies(gate).includes('delivery-2'), 'ci-gate must need delivery-2');
+  assert.ok(gateResultReferences(gate).includes('delivery-2'), 'ci-gate must inspect the delivery-2 result');
+  const area = loadAreasManifest().areas.find(({ id }) => id === 'delivery');
+  assert.ok(area.ciJobs.includes('delivery-2'), 'the delivery area must name delivery-2');
+  const scripts = JSON.parse(read('package.json')).scripts;
+  assert.match(scripts['test:delivery-scripts'], /scripts\/ci\/delivery-suite\.test\.mjs/);
 });
 
 test('setup-node composite pins Node 26.5.1 and installs with npm ci', () => {

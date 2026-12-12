@@ -438,11 +438,14 @@ export class PostgresAccountRegistrationAdapter extends AccountRegistrationPort 
       );
     }
 
+    // The predicate lets PostgreSQL infer id_firebase_1, which migration 0062
+    // made partial (WHERE id_firebase IS NOT NULL). A bare (id_firebase)
+    // target matches no unique index and fails with 42P10 (#9126).
     try {
       const row = await exec.queryOne<Record<string, unknown>>(pgSql`
         INSERT INTO ${this.usersTable} (${colList})
         VALUES (${valList})
-        ON CONFLICT (id_firebase) DO UPDATE
+        ON CONFLICT (id_firebase) WHERE id_firebase IS NOT NULL DO UPDATE
         SET ${pgJoin(updateAssignments, ', ')}
         WHERE ${this.usersTable}.id = ${docIdHex}
         RETURNING ${USER_SELECT_FRAGMENT}

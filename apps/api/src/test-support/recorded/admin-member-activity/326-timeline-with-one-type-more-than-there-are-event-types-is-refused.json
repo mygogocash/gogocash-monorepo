@@ -1,0 +1,35 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/members/64024b010000000000000001/activity?type=reward&type=reward&type=reward&type=reward&type=reward&type=reward&type=reward&type=reward&type=reward&type=reward&type=reward&type=reward&type=reward&type=reward&type=reward&type=reward&type=reward&type=reward&type=reward&type=reward&type=reward&type=reward&type=reward&type=reward&type=reward"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "570",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"23a-oeUIkK/o9xgoysrImxj0n5s4qgU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "type must contain no more than 24 elements",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/members/64024b010000000000000001/activity?type=[redacted]&type=[redacted]&type=[redacted]&type=[redacted]&type=[redacted]&type=[redacted]&type=[redacted]&type=[redacted]&type=[redacted]&type=[redacted]&type=[redacted]&type=[redacted]&type=[redacted]&type=[redacted]&type=[redacted]&type=[redacted]&type=[redacted]&type=[redacted]&type=[redacted]&type=[redacted]&type=[redacted]&type=[redacted]&type=[redacted]&type=[redacted]&type=[redacted]"
+    }
+  },
+  "effects": {
+    "activity": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/members/64024b010000000000000001/activity?type=[redacted]&type=[redacted]&type=[redacted]&type=[redacted]&type=[redacted]&type=[redacted]&type=[redacted]&type=[redacted]&type=[redacted]&type=[redacted]&type=[redacted]&type=[redacted]&type=[redacted]&type=[redacted]&type=[redacted]&type=[redacted]&type=[redacted]&type=[redacted]&type=[redacted]&type=[redacted]&type=[redacted]&type=[redacted]&type=[redacted]&type=[redacted]&type=[redacted] -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      }
+    ],
+    "failedCalls": [],
+    "commands": []
+  }
+}

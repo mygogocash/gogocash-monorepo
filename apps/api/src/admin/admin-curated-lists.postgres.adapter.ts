@@ -216,6 +216,7 @@ function rowToRailOffer(raw: Record<string, unknown>): RailOfferRow {
     marketplace_store_offer: false,
     competitor_rates: [],
     commissions: [],
+    countries_iso: [],
     merchant_domains: [],
     product_type: [],
     special_commissions: [],

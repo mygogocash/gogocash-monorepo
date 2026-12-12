@@ -1,11 +1,14 @@
 import { Types } from 'mongoose';
 
 import { bangkokDayKey } from 'src/ads/rewarded-ads-day';
+import { memberLogRef } from 'src/common/member-log-ref';
 import { normalizeReferralCode } from 'src/common/referral-code';
 import { DuplicateKeyError } from 'src/data-access/duplicate-key.error';
+import { sqlStateOf } from 'src/data-access/postgres/transaction-retry';
 import { resolveInviterRewardSettings } from 'src/point/referral-reward-settings';
 import { buildReferralAttributionRepairedOutboxDoc } from 'src/quest-task-engine/referral-phone-verified-recovery';
 
+import { pgInviterSetSql } from './inviter-write-pg.helpers';
 import { type MergeLinkRow } from './merged-account';
 import {
   empty,
@@ -22,6 +25,7 @@ import {
   type UserPgPrisma,
   utcCol,
 } from './pg-sql';
+import { type ReferralEvidence } from './referral-attribution';
 import {
   type InviterRow,
   inviterChainReaches,
@@ -56,6 +60,35 @@ import {
 export type UserServiceAuxPrisma = UserPgPrisma;
 
 const REFERRAL_ID_PATTERN = /^[0-9a-f]{24}$/i;
+
+/**
+ * What a log line may say about a failed write: its SQLSTATE, or the error's
+ * class when it has none. Never the message, which can carry the row's values
+ * (P-L3, #5862).
+ */
+function writeFailureOf(error: unknown): string {
+  const state = sqlStateOf(error);
+  if (state) return `SQLSTATE ${state}`;
+  return error instanceof Error ? error.name : 'an unknown error';
+}
+
+/**
+ * Evidence that earns the inviter join points as well as the cash (owner
+ * decision D1, #2819): the three values MongoDB's `creditReferralClaimNow`
+ * accepts (`JOIN_POINTS_EVIDENCE` in referral-claim-settle.ts). Typed as
+ * evidence names, so a misspelt value fails the typecheck. The PostgreSQL
+ * port spec pins every evidence value against this list, and the recorded
+ * parity specs compare both stores (#9098).
+ */
+const JOIN_POINTS_EVIDENCE: ReadonlySet<ReferralEvidence> =
+  new Set<ReferralEvidence>(['route', 'typed_code', 'friend_named']);
+
+function evidenceEarnsJoinPoints(evidence: unknown): boolean {
+  return (
+    typeof evidence === 'string' &&
+    (JOIN_POINTS_EVIDENCE as ReadonlySet<string>).has(evidence)
+  );
+}
 
 const USER_READ_COLS = `
   id, id_firebase, email, username, country, market, locale, privilege,
@@ -1197,11 +1230,14 @@ export class PostgresUserServiceAuxAdapter extends UserServiceAuxPort {
     ) {
       return { credited: false, reason: 'referral_cycle' };
     }
+    // An inviter the import kept raw is an inviter (#9097): MongoDB's "no
+    // inviter yet" filter does not match it either.
     const updated = await this.prisma.$executeRaw(
       pgSql`UPDATE ${this.usersTable}
-            SET referred_by = ${inviterHex}
+            SET ${pgInviterSetSql(inviterHex)}
             WHERE id = ${input.friendId.toHexString()}
-              AND (referred_by IS NULL OR referred_by = '')`,
+              AND (referred_by IS NULL OR referred_by = '')
+              AND referred_by_raw IS NULL`,
     );
     if (updated === 0) return { credited: false, reason: 'already_referred' };
     /*
@@ -1222,27 +1258,80 @@ export class PostgresUserServiceAuxAdapter extends UserServiceAuxPort {
       if (loops) {
         await this.prisma.$executeRaw(
           pgSql`UPDATE ${this.usersTable}
-                SET referred_by = NULL
+                SET ${pgInviterSetSql(null)}
                 WHERE id = ${input.friendId.toHexString()}
-                  AND referred_by = ${inviterHex}`,
+                  AND referred_by = ${inviterHex}
+                  AND referred_by_raw IS NULL`,
         );
       }
     }
     if (loops) return { credited: false, reason: 'referral_cycle' };
 
-    const outboxDoc = buildReferralAttributionRepairedOutboxDoc({
-      userId: input.friendId,
-      referrerId: new Types.ObjectId(inviterHex),
-      occurredAt: input.now ?? new Date(),
-    });
+    const now = input.now ?? new Date();
+    const refs = `friendRef=${memberLogRef(input.friendId.toHexString())} inviterRef=${memberLogRef(inviterHex)}`;
+    // Join points only for evidence somebody can vouch for (owner decision
+    // D1, #2819): the check MongoDB's `creditReferralClaimNow` makes (#9098).
+    if (evidenceEarnsJoinPoints(input.evidence)) {
+      const outboxDoc = buildReferralAttributionRepairedOutboxDoc({
+        userId: input.friendId,
+        referrerId: new Types.ObjectId(inviterHex),
+        occurredAt: now,
+      });
+      try {
+        await this.upsertQuestOutbox({}, outboxDoc);
+      } catch (error) {
+        warn?.(
+          `Referral join points not queued for ${refs}: ${writeFailureOf(error)}`,
+        );
+      }
+    }
+    await this.recordAutomaticApproval(input, { inviterHex, now, refs }, warn);
+    return { credited: true };
+  }
+
+  /**
+   * The approved, automatic claim row MongoDB's `creditReferralClaimNow`
+   * leaves after every credit (#9098), in the columns the MongoDB copy gives
+   * that document: `decided_by` 'auto' (a rule decided, not a person),
+   * `decided_at` the credit's instant, the evidence and the method only when
+   * the call names them, and the write time as `created_at` and `updated_at`
+   * with `version` 0, as Mongoose stamps a new document.
+   * `attributionRestsOnInviterWord` reads this row to decide join points.
+   *
+   * Best-effort, as on MongoDB: the credit already stands, so a refused row
+   * is only reported.
+   */
+  private async recordAutomaticApproval(
+    input: CreditReferralClaimInput,
+    credit: { inviterHex: string; now: Date; refs: string },
+    warn?: (message: string) => void,
+  ): Promise<void> {
+    const writtenAt = new Date().toISOString();
     try {
-      await this.upsertQuestOutbox({}, outboxDoc);
+      await this.prisma.$executeRaw(
+        pgSql`INSERT INTO ${this.claimsTable}
+                (id, claimant_id, named_by, evidence, masked, inviter_id, status,
+                 decided_by, decided_at, created_at, updated_at, version)
+              VALUES (
+                ${new Types.ObjectId().toHexString()},
+                ${input.friendId.toHexString()},
+                ${input.namedBy || null},
+                ${input.evidence || null},
+                ${input.masked ?? null},
+                ${credit.inviterHex},
+                'approved',
+                'auto',
+                ${credit.now.toISOString()}::timestamptz,
+                ${writtenAt}::timestamptz,
+                ${writtenAt}::timestamptz,
+                0
+              )`,
+      );
     } catch (error) {
       warn?.(
-        `Failed to enqueue repaired referral outbox for ${input.friendId.toHexString()}: ${error instanceof Error ? error.message : String(error)}`,
+        `referral_claim_audit_write_failed ${credit.refs}: ${writeFailureOf(error)}`,
       );
     }
-    return { credited: true };
   }
 
   hasReferralProgramme(): boolean {

@@ -114,9 +114,11 @@ the name is reserved/auto-injected; for cloud EAS it is an EAS secret env.
 
 ## SDK pin
 
-The customer app is on **Expo SDK 58 beta**
-(`expo@58.0.0-preview.2`, React Native `0.88.0-rc.0`). Store binaries remain
-SDK 57 until a new native build. Rebuild the dev client after any SDK or
+The customer app is on **Expo SDK 58** (`expo ~58.0.23`, React Native
+`0.88.1`, expo-router `~58.0.30`; read from `apps/app/package.json` on
+2026-12-12). In August, on the SDK 58 beta, store binaries still carried SDK 57
+until a new native build; check a store build's runtime version before assuming
+which SDK it carries. Rebuild the dev client after any SDK or
 native plugin bump — a stale client against a bumped SDK fails in ways that
 look like application bugs. OTA cannot ship this bump.
 

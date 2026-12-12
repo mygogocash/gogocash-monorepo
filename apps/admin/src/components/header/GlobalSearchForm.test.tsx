@@ -17,7 +17,7 @@ describe("GlobalSearchForm", () => {
       <GlobalSearchForm
         variant="desktop"
         inputRef={createRef<HTMLInputElement>()}
-        searchQuery="prajuabmon@gmail.com"
+        searchQuery="mcb.member@example.com"
         onSearchQueryChange={vi.fn()}
         previewOpen={true}
         onPreviewOpenChange={vi.fn()}
@@ -27,7 +27,7 @@ describe("GlobalSearchForm", () => {
           mycashbackUsers: [
             {
               _id: "652a3ed1d92d82000b8b5035",
-              email: "prajuabmon@gmail.com",
+              email: "mcb.member@example.com",
               firstName: "C",
               lastName: "P",
             },
@@ -41,12 +41,12 @@ describe("GlobalSearchForm", () => {
     );
 
     expect(
-      screen.queryByText('No results for "prajuabmon@gmail.com"'),
+      screen.queryByText('No results for "mcb.member@example.com"'),
     ).not.toBeInTheDocument();
     expect(screen.getByText("MyCashback")).toBeInTheDocument();
-    expect(screen.getByText("prajuabmon@gmail.com")).toBeInTheDocument();
+    expect(screen.getByText("mcb.member@example.com")).toBeInTheDocument();
     expect(
-      screen.getByRole("link", { name: /prajuabmon@gmail.com/i }),
+      screen.getByRole("link", { name: /mcb.member@example.com/i }),
     ).toHaveAttribute(
       "href",
       expect.stringMatching(/^\/users\/mycashback\?ref=[0-9a-f]{16}$/),

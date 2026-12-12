@@ -819,6 +819,224 @@ describe('rewarded-ad points settlement (C1)', () => {
       );
     });
 
+    describe('an attempt whose permit bound passed (#9046 review)', () => {
+      /** Delays the write under this key, which then lands as it would. */
+      function answerLate(
+        h: ReturnType<typeof makeHarness>,
+        key: string,
+        ms: number,
+      ) {
+        const write = h.store.pointService.addPointsUnderMemberLock;
+        const ledger = write.getMockImplementation();
+        if (!ledger) throw new Error('the fake ledger writes for itself');
+        let landed: Promise<unknown> = Promise.resolve();
+        write.mockImplementation(async (...args) => {
+          if (args[4] !== key) return ledger(...args);
+          const late = new Promise((resolve) => setTimeout(resolve, ms)).then(
+            () => ledger(...args),
+          );
+          landed = late;
+          return late;
+        });
+        return () => landed;
+      }
+
+      it('starts no mark after a write that answered late: the permit stays unmarked, and the next run replays its key and marks it', async () => {
+        const warn = jest
+          .spyOn(Logger.prototype, 'warn')
+          .mockImplementation(() => undefined);
+        const h = makeHarness();
+        seedConsumedDaily(h.store, {
+          id: 'p1',
+          tx: 'tx-1',
+          at: ago(40),
+          points: 3,
+        });
+        const landed = answerLate(h, 'ssv:tx-1', 60);
+        const markSettled = jest.spyOn(h.permits, 'markSettled');
+
+        await expect(
+          h.service.settleUnsettledPermits(NOW, { permitMaxMs: 20 }),
+        ).resolves.toEqual({ ...NONE, scanned: 1, failed: 1 });
+        await landed();
+        // Let the attempt's own steps after the write run, if it had any.
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        expect(adRows(h.store)).toEqual([
+          expect.objectContaining({ point: 3, idempotency_key: 'ssv:tx-1' }),
+        ]);
+        expect(markSettled).not.toHaveBeenCalled();
+        expect(permitRow(h.store, 'p1')?.points_settled_at).toBeUndefined();
+        expect(warn).toHaveBeenCalledWith(
+          'rewarded_ads_settlement_failed name=SettlePermitTimedOutError',
+        );
+
+        // The next run replays the paid key (no second row) and marks it.
+        await expect(h.service.settleUnsettledPermits(NOW)).resolves.toEqual({
+          ...NONE,
+          scanned: 1,
+          settled: 1,
+        });
+        expect(adRows(h.store)).toHaveLength(1);
+        expect(permitRow(h.store, 'p1')?.points_settled_at).toEqual(NOW);
+      });
+
+      it('starts no reversal check of a quest double whose write answered late, and leaves it for the next run', async () => {
+        process.env.REWARDED_ADS_DOUBLE_ENABLED = '1';
+        jest
+          .spyOn(Logger.prototype, 'warn')
+          .mockImplementation(() => undefined);
+        const h = makeHarness();
+        const identity = `quest_task_v2:6550bb000000000000000001:task-1:${USER}`;
+        const key = `ad_double:v1:${identity}`;
+        h.store.permits.insert({
+          permit_id: 'quest-double',
+          user_id: new Types.ObjectId(USER),
+          placement_id: 'double_reward',
+          status: 'consumed',
+          day_key: DAY,
+          expires_at: new Date(ago(40).getTime() + 15 * MINUTE),
+          ssv_transaction_id: 'tx-quest',
+          point_idempotency_key: key,
+          grant_source: 'quest_task',
+          grant_key: identity,
+          reward_points: 20,
+          createdAt: ago(41),
+          updatedAt: ago(40),
+        });
+        const landed = answerLate(h, key, 60);
+        const reversal = jest.spyOn(
+          RewardedAdsDoubleService.prototype,
+          'reverseDoubleIfAwardReversed',
+        );
+
+        await expect(
+          h.service.settleUnsettledPermits(NOW, { permitMaxMs: 20 }),
+        ).resolves.toEqual({ ...NONE, scanned: 1, failed: 1 });
+        await landed();
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        expect(
+          h.store.points.docs.filter((doc) => doc.idempotency_key === key),
+        ).toHaveLength(1);
+        expect(reversal).not.toHaveBeenCalled();
+        expect(
+          permitRow(h.store, 'quest-double')?.points_settled_at,
+        ).toBeUndefined();
+
+        // The next run replays the paid key, runs the reversal check, marks it.
+        await expect(h.service.settleUnsettledPermits(NOW)).resolves.toEqual({
+          ...NONE,
+          scanned: 1,
+          settled: 1,
+        });
+        expect(reversal).toHaveBeenCalledTimes(1);
+        expect(permitRow(h.store, 'quest-double')?.points_settled_at).toEqual(
+          NOW,
+        );
+      });
+    });
+
+    describe('a page read that fails (#9046 review)', () => {
+      /** Fails the page reads numbered in `failing` (1 is the run's first). */
+      function failReads(h: ReturnType<typeof makeHarness>, failing: number[]) {
+        const read = h.permits.findUnsettled.bind(h.permits);
+        let reads = 0;
+        jest.spyOn(h.permits, 'findUnsettled').mockImplementation((...args) => {
+          reads += 1;
+          if (failing.includes(reads)) {
+            return Promise.reject(
+              Object.assign(new Error('read timed out'), { code: 50 }),
+            );
+          }
+          return read(...args);
+        });
+      }
+
+      it('keeps its place after the pages it finished, so the next run goes on after them instead of trying their unpaid permits again', async () => {
+        jest
+          .spyOn(Logger.prototype, 'warn')
+          .mockImplementation(() => undefined);
+        const h = makeHarness();
+        for (const [id, minutes] of [
+          ['a', 50],
+          ['b', 40],
+          ['c', 30],
+        ] as const) {
+          seedConsumedDaily(h.store, {
+            id,
+            tx: `tx-${id}`,
+            at: ago(minutes),
+            points: 1,
+          });
+        }
+        // a's write keeps failing, so a stays unpaid; the second page read fails.
+        const write = h.store.pointService.addPointsUnderMemberLock;
+        const ledger = write.getMockImplementation();
+        if (!ledger) throw new Error('the fake ledger writes for itself');
+        write.mockImplementation(async (...args) => {
+          if (args[4] === 'ssv:tx-a') throw new Error('write failed');
+          return ledger(...args);
+        });
+        failReads(h, [2]);
+
+        await expect(
+          h.service.settleUnsettledPermits(NOW, { pageSize: 1 }),
+        ).rejects.toMatchObject({ code: 50 });
+
+        // The next run goes on after a, and pays b and c; a waits for the
+        // retry from the oldest.
+        await expect(
+          h.service.settleUnsettledPermits(NOW, { pageSize: 1, maxPages: 2 }),
+        ).resolves.toEqual({ ...NONE, scanned: 2, settled: 2 });
+        expect(permitRow(h.store, 'b')?.points_settled_at).toEqual(NOW);
+        expect(permitRow(h.store, 'c')?.points_settled_at).toEqual(NOW);
+        expect(permitRow(h.store, 'a')?.points_settled_at).toBeUndefined();
+      });
+
+      it("leaves the walk's place as it was when the run's first page read fails", async () => {
+        jest
+          .spyOn(Logger.prototype, 'warn')
+          .mockImplementation(() => undefined);
+        const h = makeHarness();
+        for (const [id, minutes] of [
+          ['a', 50],
+          ['b', 40],
+          ['c', 30],
+        ] as const) {
+          seedConsumedDaily(h.store, {
+            id,
+            tx: `tx-${id}`,
+            at: ago(minutes),
+            points: 1,
+          });
+        }
+        const write = h.store.pointService.addPointsUnderMemberLock;
+        const ledger = write.getMockImplementation();
+        if (!ledger) throw new Error('the fake ledger writes for itself');
+        // Every write fails, so nothing is ever marked and the walk's place
+        // alone decides what each run reads first.
+        write.mockImplementation(async () => {
+          throw new Error('write failed');
+        });
+        const firstRead = () => {
+          const calls = (h.permits.findUnsettled as jest.Mock).mock.calls;
+          return calls[calls.length - 1]?.[0];
+        };
+        // A run that spends its budget after a: the place is after a.
+        failReads(h, [2]);
+        await expect(
+          h.service.settleUnsettledPermits(NOW, { pageSize: 1, maxPages: 1 }),
+        ).resolves.toMatchObject({ failed: 1 });
+        // The next run's first read fails: the place stays after a.
+        await expect(
+          h.service.settleUnsettledPermits(NOW, { pageSize: 1, maxPages: 1 }),
+        ).rejects.toMatchObject({ code: 50 });
+        await expect(
+          h.service.settleUnsettledPermits(NOW, { pageSize: 1, maxPages: 1 }),
+        ).resolves.toMatchObject({ failed: 1 });
+        expect(firstRead()).toMatchObject({ permitId: 'a' });
+      });
+    });
+
     describe('a member merged, closed or gone since the consume (#9046 review)', () => {
       const adRowsByMember = (store: FakeAdsStore) =>
         adRows(store).map((row) => ({
@@ -911,7 +1129,11 @@ describe('rewarded-ad points settlement (C1)', () => {
         ]);
         expect(h.store.members.lockSeq.get(USER)).toBeUndefined();
         expect(h.store.members.lockSeq.get(OTHER)).toBe(1);
-        expect(permitRow(h.store, 'p1')?.points_settled_at).toEqual(NOW);
+        // The reason is stored with the mark: operators find the permit by it.
+        expect(permitRow(h.store, 'p1')).toMatchObject({
+          points_settled_at: NOW,
+          points_settled_reason: 'member_closed',
+        });
         expect(error).toHaveBeenCalledWith(
           'rewarded_ads_settlement_final reason=member_closed',
         );
@@ -936,7 +1158,11 @@ describe('rewarded-ad points settlement (C1)', () => {
         });
         expect(doubleRows(h.store)).toEqual([]);
         expect(h.store.members.lockSeq.get(USER)).toBeUndefined();
-        expect(permitRow(h.store, 'double-1')?.points_settled_at).toEqual(NOW);
+        // The reason is stored with the mark: operators find the permit by it.
+        expect(permitRow(h.store, 'double-1')).toMatchObject({
+          points_settled_at: NOW,
+          points_settled_reason: 'member_closed',
+        });
         expect(error).toHaveBeenCalledWith(
           'rewarded_ads_settlement_final reason=member_closed',
         );
@@ -961,7 +1187,11 @@ describe('rewarded-ad points settlement (C1)', () => {
           final: 1,
         });
         expect(adRows(h.store)).toEqual([]);
-        expect(permitRow(h.store, 'p1')?.points_settled_at).toEqual(NOW);
+        // The reason is stored with the mark: operators find the permit by it.
+        expect(permitRow(h.store, 'p1')).toMatchObject({
+          points_settled_at: NOW,
+          points_settled_reason: 'member_missing',
+        });
         expect(error).toHaveBeenCalledWith(
           'rewarded_ads_settlement_final reason=member_missing',
         );
@@ -983,7 +1213,11 @@ describe('rewarded-ad points settlement (C1)', () => {
         });
         expect(doubleRows(h.store)).toEqual([]);
         expect(h.store.members.lockSeq.get(USER)).toBeUndefined();
-        expect(permitRow(h.store, 'double-1')?.points_settled_at).toEqual(NOW);
+        // The reason is stored with the mark: operators find the permit by it.
+        expect(permitRow(h.store, 'double-1')).toMatchObject({
+          points_settled_at: NOW,
+          points_settled_reason: 'member_merged',
+        });
         expect(error).toHaveBeenCalledWith(
           'rewarded_ads_settlement_final reason=member_merged',
         );
@@ -1371,8 +1605,8 @@ describe('rewarded-ad points settlement (C1)', () => {
         );
       });
 
-      it('finishes the write under way, starts no other permit, and stops', async () => {
-        jest
+      it('lets the write under way finish but starts no step after it (no mark) and no other permit, and stops; the next run marks it (#9046 review)', async () => {
+        const warn = jest
           .spyOn(Logger.prototype, 'warn')
           .mockImplementation(() => undefined);
         const h = makeHarness();
@@ -1395,13 +1629,30 @@ describe('rewarded-ad points settlement (C1)', () => {
         ).resolves.toEqual({
           ...NONE,
           scanned: 1,
-          settled: 1,
+          failed: 1,
           stopped: 'deadline',
         });
+        // The write that was sent landed; the attempt marked nothing after it.
         expect(adRows(h.store)).toEqual([
           expect.objectContaining({ idempotency_key: 'ssv:tx-1' }),
         ]);
+        expect(permitRow(h.store, 'p1')?.points_settled_at).toBeUndefined();
+        expect(warn).toHaveBeenCalledWith(
+          'rewarded_ads_settlement_failed name=SettleAttemptStoppedError',
+        );
         expect(h.store.permits.readBounds).toEqual([UNSETTLED_READ_MAX_MS]);
+
+        // A later run replays p1's paid key (no second row) and marks it.
+        await expect(
+          h.service.settleUnsettledPermits(NOW, { pageSize: 3 }),
+        ).resolves.toMatchObject({ settled: 2 });
+        await expect(
+          h.service.settleUnsettledPermits(NOW, { pageSize: 3 }),
+        ).resolves.toMatchObject({ settled: 1 });
+        expect(permitRow(h.store, 'p1')?.points_settled_at).toEqual(NOW);
+        expect(
+          adRows(h.store).filter((row) => row.idempotency_key === 'ssv:tx-1'),
+        ).toHaveLength(1);
       });
 
       it('stops even when the write under way was the last of the walk', async () => {
@@ -1423,7 +1674,7 @@ describe('rewarded-ad points settlement (C1)', () => {
         ).resolves.toEqual({
           ...NONE,
           scanned: 1,
-          settled: 1,
+          failed: 1,
           stopped: 'deadline',
         });
       });
@@ -1463,8 +1714,8 @@ describe('rewarded-ad points settlement (C1)', () => {
         ).resolves.toEqual({
           ...NONE,
           scanned: 2,
-          settled: 1,
-          failed: 1,
+          // a's write failed; b's landed after the stop, so it is not marked.
+          failed: 2,
           stopped: 'deadline',
         });
         // Two page reads, each bounded on the database, and no third.

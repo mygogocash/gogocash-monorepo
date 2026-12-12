@@ -56,8 +56,8 @@ const REAL_USER = {
   _id: REAL_ID,
   address: REAL_WALLET,
   __v: 0,
-  email: "kanokwan.srisawat2026@gmail.com",
-  username: "kanokwan_srisawat_bkk_2026",
+  email: "synthetic.member2026@example.com",
+  username: "synthetic_member_bkk_2026",
   membershipTier: "Basic",
   subscriptionPlan: "Annual Premium",
   creditScore: 900,
@@ -179,11 +179,11 @@ describe("UsersTable inside the redesigned frame", () => {
     vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", "frame");
     answerWith([REAL_USER]);
     const { container } = render(<UsersTable />);
-    await screen.findByText("kanokwan_srisawat_bkk_2026");
+    await screen.findByText("synthetic_member_bkk_2026");
 
     const email = container.querySelector("tbody td:nth-child(2) > div");
-    expect(email?.innerHTML).toBe("kanokwan.srisawat2026<wbr>@gmail.com");
-    expect(email?.textContent).toBe("kanokwan.srisawat2026@gmail.com");
+    expect(email?.innerHTML).toBe("synthetic.member2026<wbr>@example.com");
+    expect(email?.textContent).toBe("synthetic.member2026@example.com");
     expect(email?.className).toBe(
       "text-ggc-body text-ggc-ink max-w-[14rem] break-words",
     );
@@ -197,7 +197,7 @@ describe("UsersTable inside the redesigned frame", () => {
     vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", "frame");
     answerWith([{ ...REAL_USER, email: "no-at-sign" }]);
     const { container } = render(<UsersTable />);
-    await screen.findByText("kanokwan_srisawat_bkk_2026");
+    await screen.findByText("synthetic_member_bkk_2026");
 
     const email = container.querySelector("tbody td:nth-child(2) > div");
     expect(email?.innerHTML).toBe("no-at-sign");
@@ -212,12 +212,12 @@ describe("UsersTable inside the redesigned frame", () => {
     });
     answerWith([REAL_USER]);
     render(<UsersTable />);
-    const name = await screen.findByText("kanokwan_srisawat_bkk_2026");
+    const name = await screen.findByText("synthetic_member_bkk_2026");
 
     expect(name.className).toBe(
       "text-ggc-body text-ggc-ink max-w-[10rem] truncate font-medium",
     );
-    expect(name.getAttribute("title")).toBe("kanokwan_srisawat_bkk_2026");
+    expect(name.getAttribute("title")).toBe("synthetic_member_bkk_2026");
     const id = screen.getByText(`ID: ${REAL_ID}`);
     expect(id.className).toBe("min-w-0 max-w-[6.5rem] truncate");
     expect(id.getAttribute("title")).toBe(REAL_ID);

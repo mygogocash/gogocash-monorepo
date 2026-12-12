@@ -1,0 +1,57 @@
+{
+  "call": {
+    "port": "UserServiceAuxPort",
+    "method": "creditReferralClaimNow",
+    "friendInviter": null,
+    "input": {
+      "friendId": "69098a000000000000000001",
+      "inviterId": "69098a000000000000000002",
+      "now": "2026-12-10T04:59:00.000Z",
+      "evidence": "friend_named",
+      "masked": "",
+      "namedBy": ""
+    }
+  },
+  "output": {
+    "credited": true
+  },
+  "effects": {
+    "trail": {
+      "referredBy": "69098a000000000000000002",
+      "claims": [
+        {
+          "claimant_id": "69098a000000000000000001",
+          "inviter_id": "69098a000000000000000002",
+          "named_by": null,
+          "evidence": "friend_named",
+          "masked": "",
+          "referral_code": null,
+          "status": "approved",
+          "decided_by": "auto",
+          "decided_at": "2026-12-10T04:59:00.000Z",
+          "decided_reason": null,
+          "created_at": "2026-12-10T05:00:00.000Z",
+          "updated_at": "2026-12-10T05:00:00.000Z",
+          "version": 0
+        }
+      ],
+      "joinPoints": [
+        {
+          "source_type": "account_registration",
+          "source_event_id": "account:69098a000000000000000001:attribution_repaired:v1",
+          "aggregate_id": "69098a000000000000000001",
+          "event_type": "attribution_repaired",
+          "transition_version": 1,
+          "occurred_at": "2026-12-10T04:59:00.000Z",
+          "payload": {
+            "user_id": "69098a000000000000000001",
+            "referrer_id": "69098a000000000000000002",
+            "base_referral_reconciliation_required": true
+          },
+          "status": "pending",
+          "attempts": 0
+        }
+      ]
+    }
+  }
+}

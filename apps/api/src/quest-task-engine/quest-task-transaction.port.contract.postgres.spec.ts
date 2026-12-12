@@ -9,6 +9,7 @@ import {
 
 import { QUEST_TASK_V2_CANONICAL_FENCE_ID as FENCE_ID } from './quest-task-index.contract';
 import { PostgresQuestTaskTransactionAdapter } from './quest-task-transaction.postgres.adapter';
+import { QuestTaskTransactionService } from './quest-task-transaction.service';
 
 const skipReason = postgresTestSkipReason();
 if (process.env.GOGOCASH_TEST_PG === '1' && skipReason !== null) {
@@ -84,5 +85,59 @@ describePostgres('QuestTaskTransactionPort (PostgreSQL)', () => {
     await expect(broken.readCanonicalSourceConfigFence()).rejects.toThrow(
       /readiness could not be verified/,
     );
+  });
+
+  // #9126: account registration takes its legacy path, the only caller of
+  // upsertUserByFirebase, when durableJournalRequired() answers false. On
+  // PostgreSQL that answer would need the fence table to be absent, and the
+  // fence read refuses an absent table first, so sign-up refuses (503)
+  // instead. These pin that no PostgreSQL database answers false.
+  describe('durableJournalRequired with task v2 off (#9126)', () => {
+    const absentSchema = 'quest_tx_absent';
+    const originalFlag = process.env.QUEST_TASK_V2_ENABLED;
+
+    beforeAll(async () => {
+      await pool.query(`CREATE SCHEMA IF NOT EXISTS "${absentSchema}"`);
+    });
+
+    beforeEach(() => {
+      process.env.QUEST_TASK_V2_ENABLED = 'false';
+    });
+
+    afterEach(() => {
+      if (originalFlag === undefined) {
+        delete process.env.QUEST_TASK_V2_ENABLED;
+      } else {
+        process.env.QUEST_TASK_V2_ENABLED = originalFlag;
+      }
+    });
+
+    const serviceOn = (onSchema: string) =>
+      new QuestTaskTransactionService(
+        undefined,
+        new PostgresQuestTaskTransactionAdapter(pool, onSchema),
+      );
+
+    it('refuses when the fence table is absent', async () => {
+      await expect(
+        serviceOn(absentSchema).durableJournalRequired(),
+      ).rejects.toThrow(/readiness could not be verified/);
+    });
+
+    it('refuses when the fence table has no canonical row', async () => {
+      await expect(serviceOn(schema).durableJournalRequired()).rejects.toThrow(
+        /canonical source\/config fence is missing/,
+      );
+    });
+
+    it('answers true when the canonical row is present', async () => {
+      await pool.query(
+        `INSERT INTO "${schema}".quest_source_config_fence (id, fence_key, revision) VALUES ($1, $2, $3)`,
+        [FENCE_ID, FENCE_ID, 0],
+      );
+      await expect(serviceOn(schema).durableJournalRequired()).resolves.toBe(
+        true,
+      );
+    });
   });
 });

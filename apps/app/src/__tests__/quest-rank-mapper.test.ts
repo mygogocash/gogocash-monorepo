@@ -27,7 +27,7 @@ const leaderboardPayload = [
     _id: "69701fc66e498fea442c9e17",
     user_id: "69701fc66e498fea442c9e17",
     username: "Jobjob 3",
-    email: "grvos21@gmail.com",
+    email: "member3@example.com",
     point: 56477,
     extra_point_received: 50,
     bonus_over_300_received: 50,

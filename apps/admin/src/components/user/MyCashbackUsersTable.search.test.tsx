@@ -50,7 +50,7 @@ afterEach(cleanup);
 
 describe("MyCashbackUsersTable URL search", () => {
   beforeEach(() => {
-    mocks.searchParams = new URLSearchParams("search=prajuabmon%40gmail.com");
+    mocks.searchParams = new URLSearchParams("search=mcb.member%40example.com");
     mocks.listMyCashbackUsers.mockReset().mockResolvedValue({
       data: [],
       pagination: { page: 1, limit: 12, total: 0, totalPages: 1 },
@@ -70,7 +70,7 @@ describe("MyCashbackUsersTable URL search", () => {
     await waitFor(() => expect(mocks.listMyCashbackUsers).toHaveBeenCalled());
     expect(mocks.listMyCashbackUsers).toHaveBeenCalledWith(
       expect.objectContaining({
-        search: "prajuabmon@gmail.com",
+        search: "mcb.member@example.com",
         page: 1,
       }),
     );
@@ -92,7 +92,7 @@ describe("MyCashbackUsersTable URL search", () => {
       expect.objectContaining({ search: "" }),
     );
 
-    mocks.searchParams = new URLSearchParams("search=prajuabmon%40gmail.com");
+    mocks.searchParams = new URLSearchParams("search=mcb.member%40example.com");
     // A fresh element, as a navigation gives: React skips re-rendering an
     // identical one, and the test would then pass only by timing.
     rerender(
@@ -104,7 +104,7 @@ describe("MyCashbackUsersTable URL search", () => {
     await waitFor(() =>
       expect(mocks.listMyCashbackUsers).toHaveBeenCalledWith(
         expect.objectContaining({
-          search: "prajuabmon@gmail.com",
+          search: "mcb.member@example.com",
           page: 1,
         }),
       ),

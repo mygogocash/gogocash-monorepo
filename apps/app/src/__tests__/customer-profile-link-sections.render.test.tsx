@@ -47,11 +47,11 @@ describe("ProfileInfoPanel — MyCashBack + social link sections (web parity)", 
   // Issue #411: live sessions must show real contact fields, not mock.user@gogocash.test.
   it("profile > given backend session email/mobile > then Link Email / Phone show those values", () => {
     renderPanel({
-      email: "jan.phatsar@gmail.com",
+      email: "app.member@example.com",
       mobile: "+66812345678",
       username: "Jan",
     });
-    expect(screen.getByText("jan.phatsar@gmail.com")).toBeTruthy();
+    expect(screen.getByText("app.member@example.com")).toBeTruthy();
     expect(screen.getByText("+66812345678")).toBeTruthy();
     expect(screen.queryByText("mock.user@gogocash.test")).toBeNull();
     expect(screen.queryByText("+66123456789")).toBeNull();
@@ -74,7 +74,7 @@ describe("ProfileInfoPanel — MyCashBack + social link sections (web parity)", 
         {},
         createElement(ProfileInfoPanel, {
           session: {
-            email: "jan.phatsar@gmail.com",
+            email: "app.member@example.com",
             mobile: "+66812345678",
             username: "Jan",
           },
@@ -82,7 +82,7 @@ describe("ProfileInfoPanel — MyCashBack + social link sections (web parity)", 
       ),
     );
 
-    expect(screen.getByText("jan.phatsar@gmail.com")).toBeTruthy();
+    expect(screen.getByText("app.member@example.com")).toBeTruthy();
     expect(screen.getByText("+66812345678")).toBeTruthy();
   });
 

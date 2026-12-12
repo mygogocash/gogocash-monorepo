@@ -1,5 +1,6 @@
 import { Types } from 'mongoose';
 
+import { buildReferralAttributionRepairedOutboxDoc } from 'src/quest-task-engine/referral-phone-verified-recovery';
 import { expectPlainRow } from 'src/test-support/mongo-port-contract';
 
 import type { ReferralReconcilePort } from './referral-reconcile.port';
@@ -30,11 +31,48 @@ export interface ReferralReconcileContractHarness {
     conversionStatus: string,
   ) => Promise<void>;
   readUserReferredBy: (userId: Types.ObjectId) => Promise<string | null>;
+  /**
+   * #9097: seeds a member whose inviter was stored as a value that is not a
+   * string: an explicit `null`, or an ObjectId. MongoDB holds the value
+   * itself. PostgreSQL holds it in the inviter markers beside `referred_by`
+   * (`referred_by_kind`, `referred_by_raw`, `stored_null_keys`), written by
+   * the move's own encoder.
+   */
+  seedStoredInviter: (
+    userId: Types.ObjectId,
+    referredBy: null | Types.ObjectId,
+  ) => Promise<void>;
+  /**
+   * The member's inviter as the store's member read decodes it, markers
+   * included: `{ stored: false }` when the member has none, otherwise the
+   * stored value, with an ObjectId given as its hex string.
+   */
+  readStoredInviter: (
+    userId: Types.ObjectId,
+  ) => Promise<{ stored: false } | { stored: true; value: string | null }>;
   countOutboxRows: (
     sourceType: string,
     sourceEventId: string,
   ) => Promise<number>;
+  /**
+   * The outbox row with this key as the store holds it: the payload the
+   * consumer reads, when it becomes due, and when it was written. `null`
+   * when there is no such row.
+   */
+  readOutboxRow: (
+    sourceType: string,
+    sourceEventId: string,
+  ) => Promise<{
+    payload: unknown;
+    availableAt: Date | null;
+    createdAt: Date | null;
+  } | null>;
   countClaimsForClaimant: (claimantId: Types.ObjectId) => Promise<number>;
+  /** The claimant's claim row timestamps, or `null` when there is no row. */
+  readClaimTimestamps: (claimantId: Types.ObjectId) => Promise<{
+    createdAt: Date | null;
+    updatedAt: Date | null;
+  } | null>;
   readFunnelStepCount: (day: string, step: string) => Promise<number>;
 }
 
@@ -245,31 +283,114 @@ export function describeReferralReconcilePortContract(
       expect(await harness.readUserReferredBy(friend)).toBeNull();
     });
 
-    it('upsertQuestOutboxRepaired is idempotent on (source_type, source_event_id)', async () => {
-      const userId = new Types.ObjectId();
-      const referrerId = new Types.ObjectId();
-      const doc = {
-        _id: new Types.ObjectId(),
-        source_type: 'referral_attribution_repaired',
-        source_event_id: `repaired:${userId.toHexString()}`,
-        user_id: userId,
-        referrer_id: referrerId,
-        occurred_at: new Date('2026-10-03T00:00:00.000Z'),
-      };
+    /*
+     * #9097: a member the move kept with a stored null inviter. The write
+     * leaves every member read decoding the inviter it wrote, and the
+     * take-back leaves no inviter at all, as MongoDB's `$set` and `$unset`
+     * do. A marker left behind would still read as a stored null.
+     */
+    it('setInviterIfUnset over a stored null inviter reads back as that inviter, and its take-back as none (#9097)', async () => {
+      const friend = new Types.ObjectId();
+      const inviter = new Types.ObjectId();
+      await harness.seedStoredInviter(friend, null);
+      expect(await harness.readStoredInviter(friend)).toEqual({
+        stored: true,
+        value: null,
+      });
 
-      expect(await harness.port().upsertQuestOutboxRepaired(doc)).toBe(true);
-      expect(await harness.port().upsertQuestOutboxRepaired(doc)).toBe(true);
       expect(
-        await harness.countOutboxRows(
-          'referral_attribution_repaired',
-          `repaired:${userId.toHexString()}`,
-        ),
-      ).toBe(1);
+        await harness.port().setInviterIfUnset(friend, inviter.toHexString()),
+      ).toBe(true);
+      expect(await harness.readStoredInviter(friend)).toEqual({
+        stored: true,
+        value: inviter.toHexString(),
+      });
+
+      expect(
+        await harness.port().clearInviterIfStill(friend, inviter.toHexString()),
+      ).toBe(true);
+      expect(await harness.readStoredInviter(friend)).toEqual({
+        stored: false,
+      });
     });
 
-    it('createApprovedClaim inserts an approved claim row', async () => {
+    /*
+     * #9097: an inviter stored as an ObjectId is an inviter. MongoDB's "no
+     * inviter yet" filter does not match it, so the member is already
+     * referred: the nightly repair neither picks the member up nor writes
+     * over that inviter, and its take-back leaves it alone.
+     */
+    it('counts an inviter stored as an ObjectId as already referred (#9097)', async () => {
+      const friend = new Types.ObjectId();
+      const inviter = new Types.ObjectId();
+      const other = new Types.ObjectId();
+      await harness.seedStoredInviter(friend, inviter);
+
+      expect(await harness.port().findUsersWithoutInviter([friend], 5)).toEqual(
+        [],
+      );
+      expect(
+        await harness.port().setInviterIfUnset(friend, other.toHexString()),
+      ).toBe(false);
+      expect(
+        await harness.port().clearInviterIfStill(friend, inviter.toHexString()),
+      ).toBe(false);
+      expect(await harness.readStoredInviter(friend)).toEqual({
+        stored: true,
+        value: inviter.toHexString(),
+      });
+    });
+
+    /*
+     * #9114: the join-points row the nightly repair queues, built by the
+     * repair's own builder. The consumer (`effectForEvent`) reads `user_id`
+     * and `referrer_id` from the row's payload and never re-reads the member,
+     * so the store must keep the document's `payload` as the payload. A row
+     * whose payload is the whole document pays nothing, and its event id is
+     * spent, so the repair never queues it again.
+     */
+    it('upsertQuestOutboxRepaired stores the repair row once, with its payload as the payload', async () => {
+      const friend = new Types.ObjectId();
+      const inviter = new Types.ObjectId();
+      const repairedAt = new Date('2026-10-03T00:00:00.000Z');
+      const doc = buildReferralAttributionRepairedOutboxDoc({
+        userId: friend,
+        referrerId: inviter,
+        occurredAt: repairedAt,
+      });
+
+      expect(await harness.port().upsertQuestOutboxRepaired({ ...doc })).toBe(
+        true,
+      );
+      expect(await harness.port().upsertQuestOutboxRepaired({ ...doc })).toBe(
+        true,
+      );
+      expect(
+        await harness.countOutboxRows(doc.source_type, doc.source_event_id),
+      ).toBe(1);
+
+      const stored = await harness.readOutboxRow(
+        doc.source_type,
+        doc.source_event_id,
+      );
+      expect(stored?.payload).toEqual({
+        user_id: friend.toHexString(),
+        referrer_id: inviter.toHexString(),
+        base_referral_reconciliation_required: true,
+      });
+      expect(stored?.availableAt?.toISOString()).toBe(repairedAt.toISOString());
+      expect(stored?.createdAt).toBeInstanceOf(Date);
+    });
+
+    /*
+     * #9118: the audit row carries the time it was written, as MongoDB's
+     * schema timestamps give it. The admin claim list orders by creation
+     * time, so a row without one sorts last and shows no date.
+     */
+    it('createApprovedClaim inserts an approved claim row, stamped when it is written', async () => {
       const claimantId = new Types.ObjectId();
       const inviterId = new Types.ObjectId();
+      const before = Date.now();
       await harness.port().createApprovedClaim({
         claimant_id: claimantId,
         decided_at: new Date('2026-10-04T00:00:00.000Z'),
@@ -279,7 +400,14 @@ export function describeReferralReconcilePortContract(
         referral_code: 'K7M2QX',
         status: 'approved',
       });
+      const after = Date.now();
       expect(await harness.countClaimsForClaimant(claimantId)).toBe(1);
+
+      const stamps = await harness.readClaimTimestamps(claimantId);
+      const createdAt = stamps?.createdAt?.getTime() ?? Number.NaN;
+      expect(createdAt).toBeGreaterThanOrEqual(before);
+      expect(createdAt).toBeLessThanOrEqual(after);
+      expect(stamps?.updatedAt?.getTime()).toBe(createdAt);
     });
 
     it('friendState reports phoneVerified, activated, and conversionApproved', async () => {

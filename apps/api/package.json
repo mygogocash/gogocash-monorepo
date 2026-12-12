@@ -211,6 +211,7 @@
     "typecheck": "tsc --noEmit",
     "pg:migrate": "node -r ./scripts/register-swc-runtime.cjs scripts/postgres-migrate.ts",
     "pg:migrate:dry": "node -r ./scripts/register-swc-runtime.cjs scripts/postgres-migrate.ts --dry-run",
+    "pg:migrate:verify": "node -r ./scripts/register-swc-runtime.cjs scripts/postgres-migrate.ts --verify",
     "audit:payout-identifier-validation": "node -r ./scripts/register-swc-runtime.cjs scripts/audit-payout-identifier-validation.ts",
     "audit:payout-validation-shadow": "node -r ./scripts/register-swc-runtime.cjs scripts/audit-payout-validation-shadow.ts",
     "audit:quest-overlay-divergence": "node -r ./scripts/register-swc-runtime.cjs scripts/audit-quest-overlay-divergence.ts",
