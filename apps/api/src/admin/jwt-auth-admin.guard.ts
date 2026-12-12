@@ -28,6 +28,7 @@ import {
   isAdminMcpWritesEnabled,
 } from './session/admin-mcp-session';
 import { ADMIN_MCP_READ_KEY, ADMIN_MCP_WRITE_KEY } from './admin-mcp-write';
+import { findAdminMcpCatalogRoute } from './admin-mcp-route-catalog';
 
 export const ADMIN_READ_OPERATION_KEY = 'admin_read_operation';
 export const ADMIN_WRITE_OPERATION_KEY = 'admin_write_operation';
@@ -36,6 +37,8 @@ export const ADMIN_MCP_WRITE_NOT_ALLOWLISTED_CODE =
   'ADMIN_MCP_WRITE_NOT_ALLOWLISTED';
 export const ADMIN_MCP_READ_NOT_ALLOWLISTED_CODE =
   'ADMIN_MCP_READ_NOT_ALLOWLISTED';
+export const ADMIN_MCP_SENSITIVE_ACTION_CLOSED_CODE =
+  'ADMIN_MCP_SENSITIVE_ACTION_CLOSED';
 
 /** Marks a non-GET compatibility route as semantically read-only. */
 export const AdminReadOperation = () =>
@@ -221,11 +224,32 @@ export class AuthAdminGuard implements CanActivate {
     const readOnly =
       declaredWrite !== true && (safeMethod || declaredRead === true);
 
+    // Admin MCP route catalog (admin-mcp-route-catalog.ts): reads and
+    // non-money writes the Worker's catalog tools may reach, on top of the
+    // per-handler decorators. Money, access and outreach routes in it stay
+    // closed here; only their own gate opens them.
+    const catalogRoute =
+      sessionChannel === ADMIN_MCP_SESSION_CHANNEL
+        ? findAdminMcpCatalogRoute(context)
+        : null;
+    if (
+      catalogRoute &&
+      catalogRoute.kind !== 'read' &&
+      catalogRoute.kind !== 'write'
+    ) {
+      throw new ForbiddenException({
+        statusCode: 403,
+        code: ADMIN_MCP_SENSITIVE_ACTION_CLOSED_CODE,
+        message: 'This admin MCP action is not open.',
+      });
+    }
+
     if (sessionChannel === ADMIN_MCP_SESSION_CHANNEL && readOnly) {
-      const allowlisted = this.reflector.getAllAndOverride<boolean>(
-        ADMIN_MCP_READ_KEY,
-        [context.getHandler(), context.getClass()],
-      );
+      const allowlisted =
+        this.reflector.getAllAndOverride<boolean>(ADMIN_MCP_READ_KEY, [
+          context.getHandler(),
+          context.getClass(),
+        ]) === true || catalogRoute?.kind === 'read';
       if (allowlisted !== true) {
         throw new ForbiddenException({
           statusCode: 403,
@@ -248,10 +272,11 @@ export class AuthAdminGuard implements CanActivate {
     }
 
     if (sessionChannel === ADMIN_MCP_SESSION_CHANNEL && !readOnly) {
-      const allowlisted = this.reflector.getAllAndOverride<boolean>(
-        ADMIN_MCP_WRITE_KEY,
-        [context.getHandler(), context.getClass()],
-      );
+      const allowlisted =
+        this.reflector.getAllAndOverride<boolean>(ADMIN_MCP_WRITE_KEY, [
+          context.getHandler(),
+          context.getClass(),
+        ]) === true || catalogRoute?.kind === 'write';
       if (allowlisted !== true) {
         throw new ForbiddenException({
           statusCode: 403,

@@ -1,4 +1,10 @@
 import { z, ZodError } from "zod/v4";
+import {
+  CatalogInputError,
+  catalogRead,
+  catalogWrite,
+  listCatalog,
+} from "./catalog-tools.ts";
 import { AdminMcpApiError, type AdminMcpClient } from "./client.ts";
 import {
   ALLOWED_WRITE_TOOLS,
@@ -97,6 +103,17 @@ export type AdminMcpToolContext = {
   writesEnabled: boolean;
 };
 
+/**
+ * Route-catalog tools (catalog-tools.ts). Their results follow whatever route
+ * they call, so the curated read tools' description rules (result shape,
+ * units, page size) do not apply, and the in-page WebMCP leaves them out.
+ */
+export const CATALOG_TOOL_NAMES: readonly string[] = [
+  "admin_catalog",
+  "admin_read",
+  "admin_write",
+];
+
 const READ_TOOLS = [
   "ping",
   "admin_whoami",
@@ -117,6 +134,9 @@ const READ_TOOLS = [
   "get_withdrawal_detail",
   // #5708 S18 slice 3: one member, redacted.
   "get_member_summary",
+  // Catalog (route-catalog.ts): every admin page's read routes, scrubbed.
+  "admin_catalog",
+  "admin_read",
 ] as const;
 
 type ToolHandler = (
@@ -341,6 +361,14 @@ const handlers: Record<string, ToolHandler> = {
     return jsonResult(redactMemberSummary(body));
   },
 
+  admin_catalog: async (_ctx, input) => jsonResult(listCatalog(input)),
+
+  admin_read: async (ctx, input) =>
+    jsonResult(await catalogRead(ctx.client, input)),
+
+  admin_write: async (ctx, input) =>
+    jsonResult(await catalogWrite(ctx.client, input)),
+
   update_offer_tracking: async (ctx, input) => {
     const parsed = z
       .object({
@@ -503,6 +531,9 @@ export async function runAdminMcpTool(
   } catch (error) {
     if (error instanceof ZodError) {
       return errorResult("Invalid tool arguments.");
+    }
+    if (error instanceof CatalogInputError) {
+      return errorResult(error.message);
     }
     if (error instanceof AdminMcpApiError) {
       return errorResult(`API ${error.status}`);

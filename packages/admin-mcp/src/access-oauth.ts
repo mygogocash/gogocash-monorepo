@@ -2,10 +2,23 @@
  * Cloudflare Access-for-SaaS OAuth for the Admin MCP Worker.
  *
  * The Worker is the OAuth server MCP clients talk to, and an OAuth client of
- * Access. Access policies are the operator allowlist — there is no extra HTML
- * consent screen. JWT_ADMIN_SECRET never lives here.
+ * Access. Access policies are the operator allowlist. After Access sign-in the
+ * operator confirms the connecting app on a consent screen (consent.ts) before
+ * a code is issued. JWT_ADMIN_SECRET never lives here.
  */
 import { isAllowedRedirectUri } from "./client-registration.js";
+import {
+  CONSENT_COOKIE,
+  CONSENT_PREFIX,
+  CONSENT_TTL_SECONDS,
+  consentPageResponse,
+  cookieValue,
+  displayClientName,
+  isConsentId,
+  messagePageResponse,
+  sameSecret,
+  type PendingConsent,
+} from "./consent.js";
 import { publicMcpOrigin } from "./tool-schemas.js";
 
 export type AccessOAuthEnv = {
@@ -31,6 +44,9 @@ export type AccessOAuthEnv = {
       scope: string[];
       [key: string]: unknown;
     }>;
+    lookupClient?(
+      clientId: string,
+    ): Promise<{ clientName?: string; redirectUris?: string[] } | null>;
     completeAuthorization(options: {
       request: unknown;
       userId: string;
@@ -427,15 +443,129 @@ export async function handleAccessOAuthRequest(
       return new Response("Access token verification failed", { status: 401 });
     }
 
-    const { redirectTo } = await env.OAUTH_PROVIDER.completeAuthorization({
-      request: oauthReqInfo,
-      userId: email,
-      metadata: { label: email },
-      scope: oauthReqInfo.scope,
-      props: { accessToken, email },
+    const fullReqInfo = oauthReqInfo as PendingConsent["oauthReqInfo"];
+    let registeredName: unknown;
+    try {
+      registeredName = (
+        await env.OAUTH_PROVIDER.lookupClient?.(fullReqInfo.clientId)
+      )?.clientName;
+    } catch {
+      registeredName = undefined;
+    }
+    const clientName = displayClientName(
+      registeredName,
+      fullReqInfo.redirectUri,
+    );
+    const consentId = randomToken();
+    const csrf = randomToken();
+    const pending: PendingConsent = {
+      oauthReqInfo: fullReqInfo,
+      accessToken,
+      email,
+      csrf,
+      clientName,
+    };
+    await env.OAUTH_KV.put(
+      `${CONSENT_PREFIX}${consentId}`,
+      JSON.stringify(pending),
+      { expirationTtl: CONSENT_TTL_SECONDS },
+    );
+    return consentPageResponse({
+      consentId,
+      csrf,
+      clientName,
+      redirectUri: fullReqInfo.redirectUri,
+      email,
     });
-    return Response.redirect(redirectTo, 302);
+  }
+
+  if (request.method === "POST" && url.pathname === "/consent") {
+    return handleConsentDecision(request, env);
   }
 
   return new Response("Not found", { status: 404 });
+}
+
+async function handleConsentDecision(
+  request: Request,
+  env: AccessOAuthEnv,
+): Promise<Response> {
+  if (!env.OAUTH_KV || !env.OAUTH_PROVIDER) {
+    return new Response("Access OAuth is not configured", { status: 503 });
+  }
+  const origin = request.headers.get("origin");
+  if (origin !== null && origin !== new URL(request.url).origin) {
+    return messagePageResponse(403, "Not allowed", "This request came from another site.");
+  }
+  const contentType = request.headers.get("content-type") ?? "";
+  if (!contentType.includes("application/x-www-form-urlencoded")) {
+    return messagePageResponse(415, "Not allowed", "Unsupported form.");
+  }
+  const raw = await request.text();
+  if (raw.length > 4096) {
+    return messagePageResponse(413, "Not allowed", "Form too large.");
+  }
+  const form = new URLSearchParams(raw);
+  const consentId = form.get("consent_id");
+  const csrf = form.get("csrf") ?? "";
+  const decision = form.get("decision");
+  if (!isConsentId(consentId)) {
+    return messagePageResponse(400, "Link expired", "Start connecting the app again.");
+  }
+  const key = `${CONSENT_PREFIX}${consentId}`;
+  const stored = await env.OAUTH_KV.get(key);
+  await env.OAUTH_KV.delete?.(key);
+  if (!stored) {
+    return messagePageResponse(400, "Link expired", "Start connecting the app again.");
+  }
+  let pending: PendingConsent;
+  try {
+    pending = JSON.parse(stored) as PendingConsent;
+  } catch {
+    return messagePageResponse(400, "Link expired", "Start connecting the app again.");
+  }
+  const cookie = cookieValue(request, CONSENT_COOKIE) ?? "";
+  if (
+    typeof pending.csrf !== "string" ||
+    !sameSecret(pending.csrf, csrf) ||
+    !sameSecret(pending.csrf, cookie)
+  ) {
+    return messagePageResponse(
+      403,
+      "Not allowed",
+      "Finish connecting in the same browser where you signed in.",
+    );
+  }
+  if (decision !== "allow") {
+    return messagePageResponse(
+      200,
+      "Not connected",
+      `${pending.clientName} was not given access. You can close this page.`,
+    );
+  }
+  if (
+    !pending.oauthReqInfo ||
+    typeof pending.oauthReqInfo.clientId !== "string" ||
+    !Array.isArray(pending.oauthReqInfo.scope) ||
+    !isAllowedRedirectUri(pending.oauthReqInfo.redirectUri) ||
+    typeof pending.accessToken !== "string" ||
+    typeof pending.email !== "string"
+  ) {
+    return messagePageResponse(400, "Link expired", "Start connecting the app again.");
+  }
+  const { redirectTo } = await env.OAUTH_PROVIDER.completeAuthorization({
+    request: pending.oauthReqInfo,
+    userId: pending.email,
+    metadata: { label: pending.email },
+    scope: pending.oauthReqInfo.scope,
+    props: { accessToken: pending.accessToken, email: pending.email },
+  });
+  return new Response(null, {
+    status: 302,
+    headers: {
+      location: redirectTo,
+      "cache-control": "no-store",
+      "set-cookie": `${CONSENT_COOKIE}=; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=0`,
+    },
+  });
 }

@@ -16,8 +16,8 @@ Host: Cloudflare Worker (`packages/admin-mcp`) at `https://mcp-admin-preview.gog
 
 ## Auth
 
-1. MCP client OAuth against this Worker (`/authorize`, `/token`, `/register`).
-2. Worker redirects to Cloudflare Access for SaaS (allowlisted operator emails).
+1. MCP client OAuth against this Worker (`/authorize`, `/token`, `/register`). Claude and ChatGPT callbacks are the only hosted web redirects registration accepts.
+2. Worker redirects to Cloudflare Access for SaaS (allowlisted operator emails), then shows a consent screen naming the app and the address that gets access; only Allow from the same browser issues a code.
 3. Worker verifies the Access JWT (RS256, iss, aud, exp/nbf) at login **and on every `POST /mcp`**. OAuth props are not trusted without that verify. A 60s Railway-token cache is used only after a live Access verify.
 4. Worker posts the Access JWT to Railway `POST /admin/session/mcp/exchange`. Railway JWKS is the live minting gate.
 5. API mints a 15-minute `session_channel: mcp` access token only if that email exists on `UserAdmin`.
@@ -38,6 +38,8 @@ Each read's description (`tool-schemas.ts`, #5706 S16) names its result shape, u
 Agent budget (#5706 L1, review r1 L2): on the routes behind these reads, a `session_channel: mcp` request spends its admin's agent budget in the API's `WebMcpBudgetGuard`: 22 calls a minute per route, shared with that admin's in-page [WebMCP](./webmcp.md) agent and held across replicas. The channel comes from the signed token, so the Worker sends no header for it. Call 23 gets 429 `RATE_LIMITED`, bucket `webmcp-admin`, with `Retry-After`, and the tool reports `API 429`. These reads still carry no `via` in the read log, because only the in-page client's `x-admin-agent: webmcp` sets it.
 
 Writes (flag + confirm): tracking-link patch, country membership, offer approve/reject, top-brands. Never fee, withdraw approve, wallet credit, IAM, markets close.
+
+Route catalog: `admin_catalog`, `admin_read` and `admin_write` reach every admin page's API route listed in `packages/admin-mcp/src/route-catalog.ts`. The API serves an MCP-channel request on a catalog route without a per-handler decorator: kind `read` always (RBAC, market scope and the read log still apply), kind `write` with `ADMIN_MCP_WRITES_ENABLED`. Kinds `money`, `access` and `outreach` are refused (`ADMIN_MCP_SENSITIVE_ACTION_CLOSED`) even when the handler carries `@AdminMcpWrite()`. Catalog reads drop contact, identity, banking, device and credential fields before the model sees them. The API's copy (`apps/api/src/admin/admin-mcp-route-catalog.ts`) must match the Worker's; its spec compares them.
 
 ## Related
 
