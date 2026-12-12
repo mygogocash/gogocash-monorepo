@@ -434,6 +434,54 @@ describeLive('postgres-migrate on PostgreSQL 19', () => {
     return rows.map((row) => String(row.name));
   }
 
+  /**
+   * A login with the production verifier's rights and nothing more (#9080):
+   * CONNECT, USAGE on public, SELECT on public.schema_migrations, sessions
+   * read-only by default, a 30 s statement timeout and at most 2 connections.
+   * `readsRecord: false` leaves out the SELECT.
+   */
+  async function verifierLogin(
+    database: string,
+    { readsRecord = true }: { readsRecord?: boolean } = {},
+  ) {
+    const user = `zz_verify_${randomBytes(4).toString('hex')}`;
+    const password = randomBytes(16).toString('hex');
+    const owner = new pg.Client(connectionTo(database));
+    await owner.connect();
+    try {
+      await owner.query(
+        `CREATE ROLE ${user} WITH LOGIN CONNECTION LIMIT 2 PASSWORD '${password}'`,
+      );
+      await owner.query(`GRANT CONNECT ON DATABASE ${database} TO ${user}`);
+      await owner.query(`GRANT USAGE ON SCHEMA public TO ${user}`);
+      if (readsRecord) {
+        await owner.query(
+          `GRANT SELECT ON TABLE public.schema_migrations TO ${user}`,
+        );
+      }
+      await owner.query(
+        `ALTER ROLE ${user} SET default_transaction_read_only = on`,
+      );
+      await owner.query(`ALTER ROLE ${user} SET statement_timeout = '30s'`);
+    } finally {
+      await owner.end().catch(() => undefined);
+    }
+    const url = new URL(urlOf(database));
+    url.username = user;
+    url.password = password;
+    return { user, password, url: url.href };
+  }
+
+  interface PrintedVerifyReport {
+    target: string;
+    mode: string;
+    expectedHead: string;
+    liveHead: string | null;
+    inSync: boolean;
+    drift: { pending: string[]; changed: string[]; missing: string[] };
+    appliedNow: string[];
+  }
+
   beforeAll(async () => {
     server = await startLocalServer(postgresTestBin());
     const parsed = new URL(server.url);
@@ -611,6 +659,95 @@ describeLive('postgres-migrate on PostgreSQL 19', () => {
       expect(await recordedNames(database.name)).toEqual(REAL_FILES);
       expectNoSecrets(dump, database);
     });
+
+    /** `--verify` in this process, connecting as `login` only. */
+    async function verifyAs(
+      login: { url: string },
+      migrationsDir: string,
+    ): Promise<{ code: number; dump: string; report?: PrintedVerifyReport }> {
+      const log = captureEveryLog();
+      try {
+        const code = await runPostgresMigrateCli({
+          argv: ['--verify'],
+          env: { POSTGRES_VERIFY_URL: login.url },
+          migrationsDir,
+        });
+        const lines = log.calls.filter((call) => call.via === 'console.log');
+        const report =
+          lines.length === 1
+            ? (JSON.parse(String(lines[0].args[0])) as PrintedVerifyReport)
+            : undefined;
+        return { code, dump: log.dump(), report };
+      } finally {
+        log.restore();
+      }
+    }
+
+    it('--verify as a login with only the verifier rights: reports the two heads, exits 1 when behind, and changes nothing (#9080)', async () => {
+      const database = await newDatabase();
+      const two = folderOf(REAL_FILES.slice(0, 2));
+      const three = folderOf(REAL_FILES.slice(0, 3));
+      await runCli(
+        ['--apply', `--confirm-target=${database.target}`],
+        database,
+        {
+          migrationsDir: two,
+        },
+      );
+      const login = await verifierLogin(database.name);
+
+      const inStep = await verifyAs(login, two);
+      const behind = await verifyAs(login, three);
+
+      expect(inStep.code).toBe(0);
+      expect(inStep.report).toMatchObject({
+        target: database.target,
+        mode: 'verify',
+        expectedHead: REAL_FILES[1],
+        liveHead: REAL_FILES[1],
+        inSync: true,
+        drift: { pending: [], changed: [], missing: [] },
+        appliedNow: [],
+      });
+      expect(behind.code).toBe(1);
+      expect(behind.report).toMatchObject({
+        expectedHead: REAL_FILES[2],
+        liveHead: REAL_FILES[1],
+        inSync: false,
+        drift: { pending: [REAL_FILES[2]], changed: [], missing: [] },
+        appliedNow: [],
+      });
+      // Neither check ran a file or wrote a row.
+      expect(await recordedNames(database.name)).toEqual(
+        REAL_FILES.slice(0, 2),
+      );
+      for (const run of [inStep, behind]) {
+        expectNoSecrets(run.dump, database);
+        expect(run.dump).not.toContain(login.password);
+        expect(run.dump).not.toContain(login.url);
+      }
+    });
+
+    it('--verify as a login that may not read the record: exits 1 with the SQLSTATE and prints no report', async () => {
+      const database = await newDatabase();
+      const two = folderOf(REAL_FILES.slice(0, 2));
+      await runCli(
+        ['--apply', `--confirm-target=${database.target}`],
+        database,
+        {
+          migrationsDir: two,
+        },
+      );
+      const login = await verifierLogin(database.name, { readsRecord: false });
+
+      const refused = await verifyAs(login, two);
+
+      expect(refused.code).toBe(1);
+      expect(refused.report).toBeUndefined();
+      expect(refused.dump).toContain('42501');
+      expectNoSecrets(refused.dump, database);
+      expect(refused.dump).not.toContain(login.password);
+    });
   });
 
   describe('as a command line, the way package.json and the container run it', () => {
@@ -625,7 +762,7 @@ describeLive('postgres-migrate on PostgreSQL 19', () => {
       return parts.slice(1);
     }
 
-    function child(args: string[], url: string) {
+    function child(args: string[], url: string, variable = 'POSTGRES_URL') {
       const result = spawnSync(process.execPath, args, {
         cwd: API_ROOT,
         encoding: 'utf8',
@@ -636,7 +773,7 @@ describeLive('postgres-migrate on PostgreSQL 19', () => {
           HOME: process.env.HOME,
           DOTENV_CONFIG_PATH: '/nonexistent/postgres-migrate.env',
           NODE_EXTRA_CA_CERTS: certificatePath,
-          POSTGRES_URL: url,
+          [variable]: url,
         },
       });
       return {
@@ -689,6 +826,40 @@ describeLive('postgres-migrate on PostgreSQL 19', () => {
       for (const run of [dry, noTarget, applied, again]) {
         expectNoSecrets(run.all, database);
       }
+    });
+
+    it('runs pg:migrate:verify as the read-only login, the way the production check runs it (#9080)', async () => {
+      const database = await newDatabase();
+      const applied = child(
+        [
+          ...nodeArguments('pg:migrate'),
+          '--apply',
+          `--confirm-target=${database.target}`,
+        ],
+        database.url,
+      );
+      expect(applied.code).toBe(0);
+      const login = await verifierLogin(database.name);
+
+      const verified = child(
+        nodeArguments('pg:migrate:verify'),
+        login.url,
+        'POSTGRES_VERIFY_URL',
+      );
+
+      expect(verified.stderr).toBe('');
+      expect(verified.code).toBe(0);
+      expect(JSON.parse(verified.stdout)).toMatchObject({
+        target: database.target,
+        mode: 'verify',
+        expectedHead: REAL_FILES[REAL_FILES.length - 1],
+        liveHead: REAL_FILES[REAL_FILES.length - 1],
+        inSync: true,
+        appliedNow: [],
+      });
+      expectNoSecrets(verified.all, database);
+      expect(verified.all).not.toContain(login.password);
+      expect(verified.all).not.toContain(login.url);
     });
 
     it('prints no secret when the server refuses the login or nothing answers', async () => {

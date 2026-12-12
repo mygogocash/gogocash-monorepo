@@ -1,8 +1,12 @@
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { captureEveryLog } from 'src/test-support/capture-every-log';
+import {
+  captureEveryLog,
+  type LoggedCall,
+} from 'src/test-support/capture-every-log';
 import { runPostgresMigrateCli, type MigrateCliOptions } from './migrate-cli';
 
 /**
@@ -61,7 +65,7 @@ async function run(
       env: environment,
       ...extra,
     });
-    return { code, dump: log.dump() };
+    return { code, dump: log.dump(), calls: [...log.calls] };
   } finally {
     log.restore();
   }
@@ -396,5 +400,309 @@ describe('postgres-migrate, a failure never prints the connection string', () =>
     expect(code).toBe(1);
     expect(dump).toContain('0002_missing.sql');
     expect(fakePool.end).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('postgres-migrate --verify, the read-only check (#9080)', () => {
+  // The verifier's own login: another user and password than the owner's.
+  const VERIFY_USER = 'zz_verify_9080';
+  const VERIFY_PASSWORD = 'zz_pw_9080_v3rify';
+  const VERIFY_URL = `postgres://${VERIFY_USER}:${VERIFY_PASSWORD}@${HOST}:5432/${DATABASE}?sslmode=require`;
+  const VERIFY_SECRETS = [VERIFY_USER, VERIFY_PASSWORD, VERIFY_URL];
+
+  const FILES = {
+    '0001_first.sql': 'SELECT 1;',
+    '0002_second.sql': 'SELECT 2;',
+    '0003_third.sql': 'SELECT 3;',
+  };
+  const NAMES = Object.keys(FILES);
+  const sha256 = (text: string) =>
+    createHash('sha256').update(text).digest('hex');
+  const recorded = (names: readonly string[]) =>
+    names.map((name) => ({
+      name,
+      sha256: sha256(FILES[name as keyof typeof FILES]),
+    }));
+
+  /** Every statement the verifier may send, in its order. */
+  const READ_ONLY_STATEMENTS = [
+    'BEGIN READ ONLY',
+    `SELECT to_regclass(format('%I.schema_migrations', $1::text)) IS NOT NULL AS found`,
+    'SELECT name, sha256 FROM "public".schema_migrations',
+    'ROLLBACK',
+  ];
+
+  /**
+   * A pool of one client that answers the record read with `record` (null:
+   * the record table does not exist) and keeps every statement it was sent.
+   */
+  function recordPool(
+    record: Array<{ name: string; sha256: string }> | null,
+    failOn?: { text: string; error: unknown },
+  ) {
+    const statements: string[] = [];
+    const client = {
+      query: jest.fn(async (text: string) => {
+        statements.push(text);
+        if (failOn !== undefined && text.includes(failOn.text)) {
+          throw failOn.error;
+        }
+        if (text.includes('to_regclass')) {
+          return { rows: [{ found: record !== null }] };
+        }
+        if (text.includes('schema_migrations')) return { rows: record ?? [] };
+        return { rows: [] };
+      }),
+      release: jest.fn(),
+    };
+    const pool = {
+      connect: jest.fn(async () => client),
+      end: jest.fn(async () => undefined),
+    };
+    return { pool, client, statements };
+  }
+
+  function verifyEnv(extra: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
+    return { POSTGRES_VERIFY_URL: VERIFY_URL, ...extra };
+  }
+
+  interface VerifyReport {
+    target: string;
+    schema: string;
+    mode: string;
+    expectedHead: string;
+    liveHead: string | null;
+    inSync: boolean;
+    drift: { pending: string[]; changed: string[]; missing: string[] };
+    appliedNow: string[];
+    counts: Record<string, number>;
+  }
+
+  function printedReport(calls: readonly LoggedCall[]): VerifyReport {
+    const lines = calls.filter((call) => call.via === 'console.log');
+    expect(lines).toHaveLength(1);
+    return JSON.parse(String(lines[0].args[0])) as VerifyReport;
+  }
+
+  function expectNoVerifySecrets(dump: string): void {
+    expectNoSecrets(dump);
+    for (const secret of VERIFY_SECRETS) expect(dump).not.toContain(secret);
+  }
+
+  async function verify(
+    record: Array<{ name: string; sha256: string }> | null,
+  ) {
+    const fake = recordPool(record);
+    const result = await run(['--verify'], verifyEnv(), {
+      createPool: () => fake.pool as never,
+      migrationsDir: folder(FILES),
+    });
+    return { ...result, ...fake };
+  }
+
+  it.each([
+    ['--apply', ['--verify', '--apply']],
+    [
+      '--apply and --confirm-target',
+      ['--verify', '--apply', `--confirm-target=${TARGET}`],
+    ],
+    ['--dry-run', ['--verify', '--dry-run']],
+    ['--confirm-target', ['--verify', `--confirm-target=${TARGET}`]],
+  ])(
+    'refuses --verify together with %s, and creates no pool',
+    async (_label, argv) => {
+      const createPool = jest.fn();
+
+      const { code, dump } = await run(argv, verifyEnv(), { createPool });
+
+      expect(code).toBe(1);
+      expect(dump).toContain('--verify');
+      expect(createPool).not.toHaveBeenCalled();
+      expectNoVerifySecrets(dump);
+    },
+  );
+
+  it('reads POSTGRES_VERIFY_URL only: unset, it refuses, though POSTGRES_URL and POSTGRES_MIGRATE_URL are set', async () => {
+    const createPool = jest.fn();
+
+    const { code, dump } = await run(
+      ['--verify'],
+      { POSTGRES_URL: URL_TEXT, POSTGRES_MIGRATE_URL: URL_TEXT },
+      { createPool },
+    );
+
+    expect(code).toBe(1);
+    expect(dump).toContain('POSTGRES_VERIFY_URL');
+    expect(createPool).not.toHaveBeenCalled();
+    expectNoVerifySecrets(dump);
+  });
+
+  it('connects with POSTGRES_VERIFY_URL, and the owner address never reaches the pool', async () => {
+    const seen: NodeJS.ProcessEnv[] = [];
+
+    await run(
+      ['--verify'],
+      verifyEnv({ POSTGRES_URL: URL_TEXT, POSTGRES_MIGRATE_URL: URL_TEXT }),
+      {
+        createPool: (environment) => {
+          seen.push(environment);
+          return failingPool(new Error('stop here')) as never;
+        },
+      },
+    );
+
+    expect(seen).toHaveLength(1);
+    expect(seen[0].POSTGRES_URL).toBe(VERIFY_URL);
+    expect(seen[0].POSTGRES_MIGRATE_URL).toBeUndefined();
+    expect(seen[0].DATA_STORE).toBe('postgres');
+  });
+
+  it("keeps the app's production gate", async () => {
+    const createPool = jest.fn();
+
+    const { code, dump } = await run(
+      ['--verify'],
+      verifyEnv({
+        NODE_ENV: 'production',
+        RAILWAY_ENVIRONMENT_NAME: 'production',
+      }),
+      { createPool },
+    );
+
+    expect(code).toBe(1);
+    expect(dump).toContain(PRODUCTION_REFUSAL);
+    expect(createPool).not.toHaveBeenCalled();
+  });
+
+  it('refuses a -pooler. host and names POSTGRES_VERIFY_URL', async () => {
+    const createPool = jest.fn();
+    const pooled = VERIFY_URL.replace(
+      HOST,
+      'ep-cool-123-pooler.ap-southeast-1.aws.neon.tech',
+    );
+
+    const { code, dump } = await run(
+      ['--verify'],
+      { POSTGRES_VERIFY_URL: pooled },
+      { createPool },
+    );
+
+    expect(code).toBe(1);
+    expect(dump).toContain('POSTGRES_VERIFY_URL');
+    expect(dump).not.toContain('ep-cool-123-pooler');
+    expect(createPool).not.toHaveBeenCalled();
+    expectNoVerifySecrets(dump);
+  });
+
+  it('in step: exits 0, the expected head is the live head, and it sends only the read-only statements', async () => {
+    const { code, calls, dump, statements, client, pool } = await verify(
+      recorded(NAMES),
+    );
+
+    expect(code).toBe(0);
+    expect(printedReport(calls)).toMatchObject({
+      target: TARGET,
+      schema: 'public',
+      mode: 'verify',
+      expectedHead: '0003_third.sql',
+      liveHead: '0003_third.sql',
+      inSync: true,
+      drift: { pending: [], changed: [], missing: [] },
+      appliedNow: [],
+      counts: { applied: 3, pending: 0, changed: 0, missing: 0 },
+    });
+    expect(statements).toEqual(READ_ONLY_STATEMENTS);
+    expect(client.release).toHaveBeenCalledTimes(1);
+    expect(pool.end).toHaveBeenCalledTimes(1);
+    expectNoVerifySecrets(dump);
+  });
+
+  it('behind the code: exits 1, names the pending file, and still only reads', async () => {
+    const { code, calls, dump, statements } = await verify(
+      recorded(NAMES.slice(0, 2)),
+    );
+
+    expect(code).toBe(1);
+    expect(printedReport(calls)).toMatchObject({
+      mode: 'verify',
+      expectedHead: '0003_third.sql',
+      liveHead: '0002_second.sql',
+      inSync: false,
+      drift: { pending: ['0003_third.sql'], changed: [], missing: [] },
+      appliedNow: [],
+      counts: { applied: 2, pending: 1, changed: 0, missing: 0 },
+    });
+    expect(statements).toEqual(READ_ONLY_STATEMENTS);
+    expectNoVerifySecrets(dump);
+  });
+
+  it('a database with no record table: exits 1, has no live head, and every file is pending', async () => {
+    const { code, calls, statements } = await verify(null);
+
+    expect(code).toBe(1);
+    expect(printedReport(calls)).toMatchObject({
+      expectedHead: '0003_third.sql',
+      liveHead: null,
+      inSync: false,
+      drift: { pending: NAMES, changed: [], missing: [] },
+    });
+    // The record table is looked for, not read, and nothing is created.
+    expect(statements).toEqual([
+      READ_ONLY_STATEMENTS[0],
+      READ_ONLY_STATEMENTS[1],
+      READ_ONLY_STATEMENTS[3],
+    ]);
+  });
+
+  it('a file changed after it ran: exits 1 and names it', async () => {
+    const record = recorded(NAMES);
+    record[1] = { name: record[1].name, sha256: 'b'.repeat(64) };
+
+    const { code, calls } = await verify(record);
+
+    expect(code).toBe(1);
+    expect(printedReport(calls)).toMatchObject({
+      liveHead: '0003_third.sql',
+      inSync: false,
+      drift: { pending: [], changed: ['0002_second.sql'], missing: [] },
+    });
+  });
+
+  it('a database ahead of the code: exits 1, and the live head is the recorded name with no file', async () => {
+    const record = [
+      ...recorded(NAMES),
+      { name: '0004_later.sql', sha256: 'c'.repeat(64) },
+    ];
+
+    const { code, calls } = await verify(record);
+
+    expect(code).toBe(1);
+    expect(printedReport(calls)).toMatchObject({
+      expectedHead: '0003_third.sql',
+      liveHead: '0004_later.sql',
+      inSync: false,
+      drift: { pending: [], changed: [], missing: ['0004_later.sql'] },
+    });
+  });
+
+  it('a login that may not read the record: exits 1 with the SQLSTATE and no secret', async () => {
+    const denied = Object.assign(
+      new Error(`permission denied for table schema_migrations`),
+      { code: '42501', severity: 'ERROR', detail: `role ${VERIFY_USER}` },
+    );
+    const fake = recordPool(recorded(NAMES), {
+      text: 'FROM "public".schema_migrations',
+      error: denied,
+    });
+
+    const { code, dump } = await run(['--verify'], verifyEnv(), {
+      createPool: () => fake.pool as never,
+      migrationsDir: folder(FILES),
+    });
+
+    expect(code).toBe(1);
+    expect(dump).toContain('42501');
+    expectNoVerifySecrets(dump);
+    expect(fake.pool.end).toHaveBeenCalledTimes(1);
   });
 });

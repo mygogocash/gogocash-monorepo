@@ -24,7 +24,7 @@ const ROW: McbRow = {
   _id: "5f7c0e93a1d4b28f6c3e9a17",
   firstName: "Somsak",
   lastName: "Thongdee",
-  email: "somsak.t@hotmail.com",
+  email: "somsak.t@example.com",
   phoneNumber: "+66895521043",
   banned: false,
   hasLinkedGoGoCashUser: true,
@@ -44,7 +44,7 @@ describe("accountName", () => {
 
   it("falls back to the email, then to the words 'No name'", () => {
     expect(accountName({ ...ROW, firstName: " ", lastName: "" })).toBe(
-      "somsak.t@hotmail.com",
+      "somsak.t@example.com",
     );
     expect(
       accountName({ ...ROW, firstName: "", lastName: "", email: "" }),
@@ -106,7 +106,7 @@ describe("linkedMemberOf", () => {
         user: {
           _id: "64b0c0ffee0000000000a001",
           username: "somsak88",
-          email: "somsak88@gmail.com",
+          email: "somsak88@example.com",
           mobile: "+66895521043",
         },
       }),
@@ -119,7 +119,7 @@ describe("linkedMemberOf", () => {
         user: {
           _id: "64b0c0ffee0000000000a001",
           username: " ",
-          email: "somsak88@gmail.com",
+          email: "somsak88@example.com",
         },
       }),
     ).toEqual({ id: "64b0c0ffee0000000000a001", name: "" });

@@ -280,7 +280,9 @@ describePostgres('BrandJoinPort on PostgreSQL', () => {
             );
             return res.rows.map((r) => {
               const out: Row = { _id: r.id };
-              const skip = new Set(['id', 'created_at', 'updated_at']);
+              // seq is the insertion order the store keeps (0055), not a
+              // field of the brand, as on offers above.
+              const skip = new Set(['id', 'seq', 'created_at', 'updated_at']);
               for (const [k, v] of Object.entries(r)) {
                 if (skip.has(k) || v === null || v === undefined) continue;
                 out[k] = v;

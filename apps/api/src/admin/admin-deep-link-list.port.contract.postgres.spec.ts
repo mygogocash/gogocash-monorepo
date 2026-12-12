@@ -150,10 +150,12 @@ describePostgres('PostgresAdminDeepLinkListAdapter on PostgreSQL', () => {
     await pool.query(
       `CREATE VIEW "${brokenSchema}".deeplinks AS
          SELECT ''::text AS id, ''::text AS user_id, ''::text AS user_id_kind,
-                0::bigint AS offer_id, 0::bigint AS merchant_id,
+                0::bigint AS offer_id, ''::text AS offer_id_kind,
+                0::bigint AS merchant_id,
                 ''::text AS source, ''::text AS source_kind, ''::text AS deeplink,
                 ''::text AS destination_url, ''::text AS destination_hash,
-                NULL::timestamptz[] AS click_date, 0::bigint AS seq,
+                NULL::timestamptz[] AS click_date, NULL::jsonb AS extra,
+                0::bigint AS seq,
                 now() AS created_at, now() AS updated_at
          WHERE 1 / 0 = 0`,
     );

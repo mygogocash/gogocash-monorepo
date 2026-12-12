@@ -78,7 +78,7 @@ const SOMSAK: McbRow = {
   _id: "5f7c0e93a1d4b28f6c3e9a17",
   firstName: "Somsak",
   lastName: "Thongdee",
-  email: "somsak.t@hotmail.com",
+  email: "somsak.t@example.com",
   phoneNumber: "0895521043",
   banned: false,
   hasLinkedGoGoCashUser: true,
@@ -93,7 +93,7 @@ const JIRAPA: McbRow = {
   _id: "5f8a21c0e4b7d93a1c6e0f52",
   firstName: "Jirapa",
   lastName: "Kaewmanee",
-  email: "jirapa.k@gmail.com",
+  email: "jirapa.k@example.com",
   phoneNumber: "0812345678",
   banned: false,
   hasLinkedGoGoCashUser: false,
@@ -105,7 +105,7 @@ const CHANIDA: McbRow = {
   _id: "5f6e3a1b9c07d24e8f5a1c33",
   firstName: "Chanida",
   lastName: "Aom",
-  email: "aom.chanida@yahoo.com",
+  email: "aom.chanida@example.com",
   phoneNumber: "0957704421",
   banned: true,
   hasLinkedGoGoCashUser: true,
@@ -145,7 +145,7 @@ const SOMSAK_MEMBER = {
   user: {
     _id: "64b0c0ffee0000000000a001",
     username: "somsak88",
-    email: "somsak88@gmail.com",
+    email: "somsak88@example.com",
     mobile: "+66895521043",
   },
   withdrawList: [],
@@ -321,7 +321,7 @@ describe("1A MyCashback users", () => {
         name: `Copy MyCashback ID ${JIRAPA._id}`,
       }),
     ).toBeTruthy();
-    expect(jirapa.getByText("jirapa.k@gmail.com")).toBeTruthy();
+    expect(jirapa.getByText("jirapa.k@example.com")).toBeTruthy();
     expect(jirapa.getByText("081 234 5678")).toBeTruthy();
     // Money is cut to 2 decimals, never rounded.
     expect(jirapa.getByText("1,240.50 THB")).toBeTruthy();
@@ -566,17 +566,17 @@ describe("1A MyCashback users", () => {
   });
 
   it("opens with the search a link to this page carries", async () => {
-    at({ search: "somsak.t@hotmail.com" });
+    at({ search: "somsak.t@example.com" });
     renderPage();
     await table();
-    expect(lastListQuery()).toMatchObject({ search: "somsak.t@hotmail.com" });
+    expect(lastListQuery()).toMatchObject({ search: "somsak.t@example.com" });
     expect(
       (
         screen.getByRole("searchbox", {
           name: "Search MyCashback accounts",
         }) as HTMLInputElement
       ).value,
-    ).toBe("somsak.t@hotmail.com");
+    ).toBe("somsak.t@example.com");
   });
 
   // #5862 P-L4: the top search hands a typed email or phone over in memory,
@@ -915,7 +915,7 @@ describe("1B One account opened", () => {
       }),
     ).toBeTruthy();
     expect(valueOf(panel, "Name")).toBe("Somsak Thongdee");
-    expect(valueOf(panel, "Email")).toBe("somsak.t@hotmail.com");
+    expect(valueOf(panel, "Email")).toBe("somsak.t@example.com");
     expect(valueOf(panel, "Phone")).toBe("089 552 1043");
     expect(valueClass(panel, "Phone")).not.toContain("text-ggc-ink-muted");
     expect(valueOf(panel, "Status")).toBe("Linked");
@@ -1521,13 +1521,13 @@ describe("a new filter starts at page 1", () => {
       window.history.pushState(
         null,
         "",
-        `${LIST_PATH}?search=aom.chanida%40yahoo.com`,
+        `${LIST_PATH}?search=aom.chanida%40example.com`,
       );
     });
     rerenderPage();
     await waitFor(() =>
       expect(lastListQuery()).toMatchObject({
-        search: "aom.chanida@yahoo.com",
+        search: "aom.chanida@example.com",
         page: 1,
       }),
     );
@@ -1537,7 +1537,7 @@ describe("a new filter starts at page 1", () => {
           name: "Search MyCashback accounts",
         }) as HTMLInputElement
       ).value,
-    ).toBe("aom.chanida@yahoo.com");
+    ).toBe("aom.chanida@example.com");
   });
 });
 
@@ -2172,7 +2172,7 @@ describe("MyCashback users keeps its view in the address (#5707 S13)", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(api.fetcherPost).not.toHaveBeenCalled();
     cleanup();
-    at({ open: "somsak.t@hotmail.com" });
+    at({ open: "somsak.t@example.com" });
     renderPage();
     await table();
     await waitFor(() => expect(address()).toBe(LIST_PATH));

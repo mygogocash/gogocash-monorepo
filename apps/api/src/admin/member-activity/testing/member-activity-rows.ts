@@ -1034,3 +1034,31 @@ export const BILLING_LATER_TRIAL: Row = billingRow(10, {
   price_minor: 0,
   observed_at: at('2026-11-09T05:00:00.000Z'),
 });
+
+/**
+ * Not seeded: one row of each billing event type the rows above have none of,
+ * by timeline type. The timeline step for that type alone adds it, so every
+ * GoGoPass type step lists a row (#9126). As the writer does, a non-money
+ * event records 0 and a transfer with no store transaction is keyed by its
+ * event id.
+ */
+export const BILLING_TYPE_STEP_ROWS: Readonly<Partial<Record<string, Row>>> = {
+  gogopass_expiration: billingRow(11, {
+    event_type: 'expiration',
+    provider_event_type: 'EXPIRATION',
+    price_minor: 0,
+    observed_at: at('2026-11-10T05:00:00.000Z'),
+  }),
+  gogopass_refund_reversed: billingRow(12, {
+    event_type: 'refund_reversed',
+    provider_event_type: 'REFUND_REVERSED',
+    observed_at: at('2026-11-11T05:00:00.000Z'),
+  }),
+  gogopass_transfer: billingRow(13, {
+    event_type: 'transfer',
+    provider_event_type: 'TRANSFER',
+    store_transaction_id: 'event:synthetic-billing-event-13',
+    price_minor: 0,
+    observed_at: at('2026-11-12T05:00:00.000Z'),
+  }),
+};

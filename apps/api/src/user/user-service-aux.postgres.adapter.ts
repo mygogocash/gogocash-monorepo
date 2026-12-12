@@ -8,6 +8,7 @@ import { sqlStateOf } from 'src/data-access/postgres/transaction-retry';
 import { resolveInviterRewardSettings } from 'src/point/referral-reward-settings';
 import { buildReferralAttributionRepairedOutboxDoc } from 'src/quest-task-engine/referral-phone-verified-recovery';
 
+import { pgInviterSetSql } from './inviter-write-pg.helpers';
 import { type MergeLinkRow } from './merged-account';
 import {
   empty,
@@ -1229,11 +1230,14 @@ export class PostgresUserServiceAuxAdapter extends UserServiceAuxPort {
     ) {
       return { credited: false, reason: 'referral_cycle' };
     }
+    // An inviter the import kept raw is an inviter (#9097): MongoDB's "no
+    // inviter yet" filter does not match it either.
     const updated = await this.prisma.$executeRaw(
       pgSql`UPDATE ${this.usersTable}
-            SET referred_by = ${inviterHex}
+            SET ${pgInviterSetSql(inviterHex)}
             WHERE id = ${input.friendId.toHexString()}
-              AND (referred_by IS NULL OR referred_by = '')`,
+              AND (referred_by IS NULL OR referred_by = '')
+              AND referred_by_raw IS NULL`,
     );
     if (updated === 0) return { credited: false, reason: 'already_referred' };
     /*
@@ -1254,9 +1258,10 @@ export class PostgresUserServiceAuxAdapter extends UserServiceAuxPort {
       if (loops) {
         await this.prisma.$executeRaw(
           pgSql`UPDATE ${this.usersTable}
-                SET referred_by = NULL
+                SET ${pgInviterSetSql(null)}
                 WHERE id = ${input.friendId.toHexString()}
-                  AND referred_by = ${inviterHex}`,
+                  AND referred_by = ${inviterHex}
+                  AND referred_by_raw IS NULL`,
         );
       }
     }

@@ -153,6 +153,27 @@ describeLocalMongo('MongoReferralReconcileAdapter on a real MongoDB', () => {
       const value: unknown = row?.referred_by;
       return typeof value === 'string' ? value : null;
     },
+    seedStoredInviter: async (userId, referredBy) => {
+      await users.collection.insertOne({
+        _id: userId,
+        id_firebase: `fb-${userId.toHexString()}`,
+        referred_by: referredBy,
+      });
+    },
+    readStoredInviter: async (userId) => {
+      const row = await users.collection.findOne(
+        { _id: userId },
+        { projection: { referred_by: 1 } },
+      );
+      if (!row || !('referred_by' in row)) return { stored: false };
+      const value: unknown = row.referred_by;
+      if (value instanceof Types.ObjectId) {
+        return { stored: true, value: value.toHexString() };
+      }
+      if (value === null) return { stored: true, value: null };
+      if (typeof value === 'string') return { stored: true, value };
+      throw new Error(`unexpected stored inviter: ${String(value)}`);
+    },
     countOutboxRows: async (sourceType, sourceEventId) =>
       outbox.collection.countDocuments({
         source_type: sourceType,

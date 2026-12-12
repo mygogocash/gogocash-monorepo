@@ -76,7 +76,7 @@ describe('redactDigestText (#4919 task 1, design doc §5.3)', () => {
   describe('emails', () => {
     it('masks an email as [email]', () => {
       expect(
-        redactDigestText('email me at somchai.jaidee@gmail.com thanks'),
+        redactDigestText('email me at somchai.jaidee@example.com thanks'),
       ).toBe('email me at [email] thanks');
     });
 
@@ -89,8 +89,8 @@ describe('redactDigestText (#4919 task 1, design doc §5.3)', () => {
       ],
       [
         'with a full-width at sign',
-        'somchai\uFF20gmail.com',
-        ['somchai', 'gmail'],
+        'somchai\uFF20example.com',
+        ['somchai', 'example'],
       ],
       ['with a hyphenated domain', 'x@e-f.org', ['e-f']],
     ])('masks an email %s', (_label, text, leaks) => {
@@ -425,7 +425,7 @@ describe('redactDigestText (#4919 task 1, design doc §5.3)', () => {
       'Somchai Jaidee',
       'สมชาย ใจดี',
       'nong fon',
-      'somchai.j@gmail.com',
+      'somchai.j@example.com',
       '0812345678',
     ];
 
@@ -503,7 +503,7 @@ describe('redactDigestText (#4919 task 1, design doc §5.3)', () => {
     });
 
     it('removes a known email in any case', () => {
-      expect(redactDigestText('mail SOMCHAI.J@GMAIL.COM', { known })).toBe(
+      expect(redactDigestText('mail SOMCHAI.J@EXAMPLE.COM', { known })).toBe(
         'mail [email]',
       );
     });
@@ -736,7 +736,7 @@ describe('redactDigestText (#4919 task 1, design doc §5.3)', () => {
   describe('a whole message', () => {
     it('masks a Thai message that holds every kind of personal data', () => {
       const input =
-        'สวัสดีค่ะ ชื่อ สมชาย ใจดี โทร 081-234-5678 อีเมล somchai.jaidee@gmail.com โอนเข้า SCB 123-4-56789-0 ออเดอร์ 2411087TABCDE เมื่อ 2026-11-02T07:32:15Z ยังไม่ได้ cashback จาก Shopee ใช้ iOS 18 แอป 1.0.12';
+        'สวัสดีค่ะ ชื่อ สมชาย ใจดี โทร 081-234-5678 อีเมล somchai.jaidee@example.com โอนเข้า SCB 123-4-56789-0 ออเดอร์ 2411087TABCDE เมื่อ 2026-11-02T07:32:15Z ยังไม่ได้ cashback จาก Shopee ใช้ iOS 18 แอป 1.0.12';
       expect(redactDigestText(input)).toBe(
         'สวัสดีค่ะ ชื่อ [name] โทร [phone] อีเมล [email] โอนเข้า [bank] ออเดอร์ [order] เมื่อ 2026-11-02T14:00:00+07:00 ยังไม่ได้ cashback จาก Shopee ใช้ iOS 18 แอป 1.0.12',
       );
@@ -744,7 +744,7 @@ describe('redactDigestText (#4919 task 1, design doc §5.3)', () => {
 
     it('masks an English message that holds every kind of personal data', () => {
       const input =
-        'Hi, my name is Somchai Jaidee. Call 081 234 5678 or email somchai.jaidee@gmail.com. Paid to KBank 1234567890, order no. 2411087TABCDE at 2026-11-02 14:32:15, iOS 18 app 1.0.12 on Shopee.';
+        'Hi, my name is Somchai Jaidee. Call 081 234 5678 or email somchai.jaidee@example.com. Paid to KBank 1234567890, order no. 2411087TABCDE at 2026-11-02 14:32:15, iOS 18 app 1.0.12 on Shopee.';
       expect(redactDigestText(input)).toBe(
         'Hi, my name is [name]. Call [phone] or email [email]. Paid to [bank], order no. [order] at 2026-11-02T14:00:00+07:00, iOS 18 app 1.0.12 on Shopee.',
       );
@@ -779,7 +779,7 @@ describe('redactDigestText (#4919 task 1, design doc §5.3)', () => {
       '012-3-45678-9',
       '1234567890',
       '4111 1111 1111 1111',
-      'somchai.jaidee@gmail.com',
+      'somchai.jaidee@example.com',
       'Somchai+gogo@Example.COM',
       'U4af4980629a1b2c3d4e5f60718293a4b',
       '66f1a2b3c4d5e6f7a8b9c0d1',
