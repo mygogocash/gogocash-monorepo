@@ -96,7 +96,7 @@
       "models": [],
       "collections": [],
       "sessionPassedTo": [
-        "broken.port.pointClosedAtKept"
+        "broken.port.inviterRowIn"
       ],
       "unresolved": true
     },
@@ -109,7 +109,7 @@
       "models": [],
       "collections": [],
       "sessionPassedTo": [
-        "broken.port.listClosedOnKept"
+        "broken.port.pointClosedAtKept"
       ],
       "unresolved": true
     },
@@ -119,6 +119,19 @@
       "enclosing": "describeMemberMergeWritePortContract",
       "via": "expectMethodRejectsInRun",
       "ordinal": 7,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "broken.port.listClosedOnKept"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "admin/member-merge/member-merge-write.port.contract.ts",
+      "enclosing": "describeMemberMergeWritePortContract",
+      "via": "expectMethodRejectsInRun",
+      "ordinal": 8,
       "models": [],
       "collections": [],
       "sessionPassedTo": [

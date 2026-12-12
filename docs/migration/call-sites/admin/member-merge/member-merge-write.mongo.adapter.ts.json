@@ -1,15 +1,15 @@
 {
   "file": "admin/member-merge/member-merge-write.mongo.adapter.ts",
   "module": "admin/member-merge",
-  "calls": 10,
-  "inTransaction": 8,
+  "calls": 11,
+  "inTransaction": 9,
   "moved": true,
   "locked": false,
   "models": [
     {
       "model": "User",
-      "calls": 5,
-      "passingSession": 4
+      "calls": 6,
+      "passingSession": 5
     },
     {
       "model": "MemberMerge",

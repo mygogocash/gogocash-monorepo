@@ -18,6 +18,7 @@
       "sessionPassedTo": [
         "MemberMergeWritePort.claimRecord",
         "MemberMergeWritePort.finishRecord",
+        "MemberMergeWritePort.inviterRowIn",
         "MemberMergeWritePort.listClosedOnKept",
         "MemberMergeWritePort.lockMember",
         "MemberMergeWritePort.membershipsIn",

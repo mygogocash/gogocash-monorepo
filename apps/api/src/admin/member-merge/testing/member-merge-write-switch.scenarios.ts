@@ -74,6 +74,7 @@ const PORT_METHODS = [
   'withdrawalStatusesIn',
   'membershipsIn',
   'keptNameRowIn',
+  'inviterRowIn',
   'pointClosedAtKept',
   'listClosedOnKept',
   'finishRecord',
@@ -90,6 +91,7 @@ const IN_RUN: ReadonlySet<PortMethod> = new Set([
   'withdrawalStatusesIn',
   'membershipsIn',
   'keptNameRowIn',
+  'inviterRowIn',
   'pointClosedAtKept',
   'listClosedOnKept',
   'finishRecord',
@@ -433,6 +435,34 @@ export function describeMemberMergeWriteSwitch(
         expect(appended).toHaveLength(1);
       });
 
+      it('hands the movers a loop-check read that goes through the port, in the same run (#9101)', async () => {
+        const rows: unknown[] = [];
+        await runMerge(
+          {
+            ...deps(),
+            movers: [
+              {
+                fields: MEMBER_MERGE_MOVE_FIELDS,
+                move: async (context) => {
+                  rows.push(await context.inviterRow?.(KEPT));
+                  return {};
+                },
+              },
+            ],
+          },
+          input(),
+        );
+
+        expect(callsOf('inviterRowIn').map((call) => call.args)).toEqual([
+          [KEPT.toHexString()],
+        ]);
+        const tokens = new Set(
+          calls.filter((call) => IN_RUN.has(call.method)).map((c) => c.tx),
+        );
+        expect(tokens.size).toBe(1);
+        expect(rows).toEqual([{ _id: KEPT, merged_into_user_id: null }]);
+      });
+
       it('builds the record index once per port, before the first claim', async () => {
         await merge();
         await merge({
@@ -758,6 +788,35 @@ export function describeMemberMergeWriteSwitch(
           expect(await everything()).toEqual(before);
         },
       );
+
+      it('rejects the merge with the error of a failing loop-check read, and commits nothing (#9101)', async () => {
+        const before = await everything();
+        const failure = new Error('store down: inviterRowIn');
+        answerNext('inviterRowIn', async () => {
+          throw failure;
+        });
+
+        const refusal = await settle(
+          runMerge(
+            {
+              ...deps(),
+              movers: [
+                {
+                  fields: MEMBER_MERGE_MOVE_FIELDS,
+                  move: async (context) => {
+                    await context.inviterRow?.(KEPT);
+                    return {};
+                  },
+                },
+              ],
+            },
+            input(),
+          ),
+        );
+
+        expect(refusal).toBe(failure);
+        expect(await everything()).toEqual(before);
+      });
 
       it('rejects a replay with the error of replayScopeRows, and logs no read', async () => {
         await merge();

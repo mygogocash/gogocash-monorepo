@@ -6,7 +6,10 @@ import type {
   TransactionToken,
 } from 'src/data-access/transaction.port';
 import { expectPlainRow } from 'src/test-support/mongo-port-contract';
+import { MergedAccountUnresolvedError } from 'src/user/merged-account';
+import { inviterChainReaches } from 'src/user/referral-chain';
 
+import { mergedReferredByReader } from './member-merge-record-movers';
 import {
   MemberMergeBusyError,
   type MemberMergeClaim,
@@ -817,6 +820,142 @@ export function describeMemberMergeWritePortContract(
         await expectMethodRejectsInRun(broken.transactions, (tx) =>
           broken.port.keptNameRowIn(tx, KEPT.toHexString()),
         );
+      });
+    });
+
+    describe('inviterRowIn', () => {
+      const FRIEND = new Types.ObjectId(hexOf(MEMBER, 0xa3));
+
+      it("answers the member's _id, referred_by and merge pointer only, not another stored before it", async () => {
+        await h.store(
+          'users',
+          member(DECOY, { referred_by: CLOSED.toHexString() }),
+          member(KEPT, { referred_by: FRIEND.toHexString() }),
+        );
+
+        const row = await run((tx) =>
+          h.port().inviterRowIn(tx, KEPT.toHexString()),
+        );
+
+        expectPlainRow(row);
+        expect(row).toEqual({
+          _id: KEPT,
+          referred_by: FRIEND.toHexString(),
+          merged_into_user_id: null,
+        });
+      });
+
+      it('answers a merge pointer to an account as that account id', async () => {
+        await h.store('users', member(CLOSED, { merged_into_user_id: KEPT }));
+
+        await expect(
+          run((tx) => h.port().inviterRowIn(tx, CLOSED.toHexString())),
+        ).resolves.toEqual({ _id: CLOSED, merged_into_user_id: KEPT });
+      });
+
+      it('answers a merge pointer that is not an id exactly as stored, for the walk to refuse', async () => {
+        await h.store(
+          'users',
+          member(CLOSED, { merged_into_user_id: 'not-an-id' }),
+        );
+
+        await expect(
+          run((tx) => h.port().inviterRowIn(tx, CLOSED.toHexString())),
+        ).resolves.toEqual({ _id: CLOSED, merged_into_user_id: 'not-an-id' });
+      });
+
+      it('answers null for an id no row has', async () => {
+        await h.store('users', member(DECOY));
+        await expect(
+          run((tx) => h.port().inviterRowIn(tx, KEPT.toHexString())),
+        ).resolves.toBeNull();
+      });
+
+      it('sees a member the same run wrote', async () => {
+        const row = await run(async (tx) => {
+          await h.storeIn(
+            tx,
+            'users',
+            member(KEPT, { referred_by: FRIEND.toHexString() }),
+          );
+          return h.port().inviterRowIn(tx, KEPT.toHexString());
+        });
+        expect(row).toMatchObject({ referred_by: FRIEND.toHexString() });
+      });
+
+      it('rejects on a failing store instead of answering null', async () => {
+        const broken = h.broken();
+        await expectMethodRejectsInRun(broken.transactions, (tx) =>
+          broken.port.inviterRowIn(tx, KEPT.toHexString()),
+        );
+      });
+
+      describe('under the merge loop check', () => {
+        /**
+         * The check `friendsMover` runs before a friend moves: does the
+         * kept account's inviter chain reach the friend? Every hop is read
+         * through this port, in the run.
+         */
+        const keptChainReaches = (
+          tx: TransactionToken,
+          friend: Types.ObjectId,
+        ) =>
+          inviterChainReaches(
+            mergedReferredByReader({
+              keptId: KEPT,
+              closedId: CLOSED,
+              inviterRow: (id) => h.port().inviterRowIn(tx, id.toHexString()),
+            }),
+            KEPT.toHexString(),
+            friend.toHexString(),
+          );
+
+        it('finds a loop through an inviter link the same run wrote', async () => {
+          await h.store(
+            'users',
+            member(FRIEND, { referred_by: CLOSED.toHexString() }),
+          );
+
+          await expect(
+            run(async (tx) => {
+              await h.storeIn(
+                tx,
+                'users',
+                member(KEPT, { referred_by: FRIEND.toHexString() }),
+              );
+              return keptChainReaches(tx, FRIEND);
+            }),
+          ).resolves.toBe(true);
+        });
+
+        it('reads the closed account as merged into the kept one, so a chain through it stops there', async () => {
+          // The kept account was invited by the closed one, which was
+          // invited by the friend. Once merged, that chain is the kept
+          // account itself, so the friend may move.
+          await h.store(
+            'users',
+            member(KEPT, { referred_by: CLOSED.toHexString() }),
+            member(CLOSED, { referred_by: FRIEND.toHexString() }),
+            member(FRIEND),
+          );
+
+          await expect(run((tx) => keptChainReaches(tx, FRIEND))).resolves.toBe(
+            false,
+          );
+        });
+
+        it('refuses a merge link it cannot follow instead of reading it as not merged', async () => {
+          await h.store(
+            'users',
+            member(KEPT, { referred_by: DECOY.toHexString() }),
+            member(DECOY, { merged_into_user_id: 'not-an-id' }),
+            member(FRIEND),
+          );
+
+          await expect(
+            run((tx) => keptChainReaches(tx, FRIEND)),
+          ).rejects.toThrow(MergedAccountUnresolvedError);
+        });
       });
     });
 
