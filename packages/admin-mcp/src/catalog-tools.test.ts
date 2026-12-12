@@ -85,11 +85,61 @@ describe("admin_catalog", () => {
       { kind: "write", search: "flash" },
     );
     const body = JSON.parse(text(result)) as {
-      routes: Array<{ route: string; kind: string }>;
+      routes: Array<{ route: string; kind: string; section: string }>;
     };
-    assert.ok(body.routes.length > 0);
-    for (const route of body.routes) assert.equal(route.kind, "write");
+    const expected = ADMIN_ROUTE_CATALOG.filter(
+      (route) =>
+        route.kind === "write" &&
+        `${route.id} ${route.path} ${route.section} ${route.summary}`
+          .toLowerCase()
+          .includes("flash"),
+    ).map((route) => route.id);
+    assert.ok(expected.length > 0);
+    assert.ok(
+      expected.length < ADMIN_ROUTE_CATALOG.filter((r) => r.kind === "write").length,
+    );
+    assert.deepEqual(
+      body.routes.map((route) => route.route),
+      expected,
+    );
     assert.equal(calls.length, 0);
+  });
+
+  it("filters by section alone", async () => {
+    const { client } = recorder();
+    const result = await runAdminMcpTool(
+      "admin_catalog",
+      { client, writesEnabled: false },
+      { section: "flash-sales" },
+    );
+    const body = JSON.parse(text(result)) as {
+      total: number;
+      routes: Array<{ section: string }>;
+    };
+    assert.equal(
+      body.total,
+      ADMIN_ROUTE_CATALOG.filter((route) => route.section === "flash-sales").length,
+    );
+    assert.ok(body.total > 0);
+    for (const route of body.routes) assert.equal(route.section, "flash-sales");
+  });
+
+  it("takes a whole-number page and refuses other JSON types", async () => {
+    const { client } = recorder();
+    const ok = await runAdminMcpTool(
+      "admin_catalog",
+      { client, writesEnabled: false },
+      { page: 2 },
+    );
+    assert.equal(ok.isError, undefined, text(ok));
+    for (const page of [true, "2", 1.5, 0]) {
+      const result = await runAdminMcpTool(
+        "admin_catalog",
+        { client, writesEnabled: false },
+        { page },
+      );
+      assert.equal(result.isError, true, JSON.stringify(page));
+    }
   });
 });
 
@@ -127,6 +177,8 @@ describe("admin_read", () => {
       { route: "post_flash_sales" },
       { route: "patch_withdraw_id_approve" },
       { route: "get_wallets_userid", path_params: { userId: "../../admin" } },
+      { route: "get_wallets_userid", path_params: { userId: ".." } },
+      { route: "get_wallets_userid", path_params: { userId: "." } },
       { route: "get_wallets_userid", path_params: {} },
       { route: "get_wallets", path_params: { extra: "x" } },
       { route: "get_wallets", query: { "bad key": "x" } },
@@ -180,6 +232,63 @@ describe("admin_write", () => {
     assert.equal(calls[0]?.init?.body, JSON.stringify({ title: "12.12" }));
   });
 
+  it("measures the body in UTF-8 bytes", async () => {
+    const { client, calls } = recorder({ ok: true });
+    const result = await runAdminMcpTool(
+      "admin_write",
+      { client, writesEnabled: true },
+      {
+        route: "put_flash_sales_id",
+        path_params: { id: "fs1" },
+        body: { title: "ก".repeat(6_000) },
+        confirm: true,
+      },
+    );
+    assert.equal(result.isError, true);
+    assert.equal(calls.length, 0);
+  });
+
+  it("keeps done and route when a large write response is cut", async () => {
+    const { client } = recorder({ data: { title: "ก".repeat(30_000) } });
+    const result = await runAdminMcpTool(
+      "admin_write",
+      { client, writesEnabled: true },
+      {
+        route: "put_flash_sales_id",
+        path_params: { id: "fs1" },
+        body: { title: "x" },
+        confirm: true,
+      },
+    );
+    const output = text(result);
+    assert.ok(new TextEncoder().encode(output).length <= 60_000);
+    const body = JSON.parse(output) as Record<string, unknown>;
+    assert.equal(body.done, true);
+    assert.equal(body.route, "put_flash_sales_id");
+    assert.equal(body.truncated, true);
+  });
+
+  it("returns only the status of a missing-order claim it changed", async () => {
+    const { client } = recorder({
+      data: { status: "under_review", remarks: "call me 0812345678", evidence: ["x"] },
+    });
+    const result = await runAdminMcpTool(
+      "admin_write",
+      { client, writesEnabled: true },
+      {
+        route: "post_missing_orders_id_notes",
+        path_params: { id: "m1" },
+        body: { note: "checked" },
+        confirm: true,
+      },
+    );
+    assert.deepEqual(JSON.parse(text(result)), {
+      route: "post_missing_orders_id_notes",
+      done: true,
+      status: "under_review",
+    });
+  });
+
   it("never reaches a money, access or outreach route", async () => {
     for (const route of ADMIN_ROUTE_CATALOG.filter(isSensitiveRoute)) {
       const { client, calls } = recorder();
@@ -192,7 +301,7 @@ describe("admin_write", () => {
         { route: route.id, path_params: params, body: {}, confirm: true },
       );
       assert.equal(result.isError, true, route.id);
-      assert.match(text(result), /approve/, route.id);
+      assert.match(text(result), /closed in this MCP/, route.id);
       assert.equal(calls.length, 0, route.id);
     }
   });

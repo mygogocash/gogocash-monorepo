@@ -38,7 +38,6 @@ type Row = [string, string, AdminMcpRouteKind, string | null];
 const ROWS: readonly Row[] = [
   ['GET', '/admin', 'read', null],
   ['POST', '/admin', 'access', 'admin_users'],
-  ['GET', '/admin/:id', 'read', null],
   ['PATCH', '/admin/:id', 'access', 'admin_users'],
   ['GET', '/admin/access-requests', 'read', null],
   [
@@ -101,7 +100,6 @@ const ROWS: readonly Row[] = [
   ['GET', '/admin/countries-with-regions', 'read', null],
   ['POST', '/admin/create-category', 'write', null],
   ['GET', '/admin/created-conversions', 'read', null],
-  ['GET', '/admin/credit-scores', 'read', null],
   [
     'PUT',
     '/admin/credit-scores/:userId/override',
@@ -196,8 +194,6 @@ const ROWS: readonly Row[] = [
   ['GET', '/admin/members/:id/summary', 'read', null],
   ['GET', '/admin/members/:userId/activity', 'read', null],
   ['GET', '/admin/members/lookup', 'read', null],
-  ['GET', '/admin/missing-orders', 'read', null],
-  ['GET', '/admin/missing-orders/:id', 'read', null],
   ['POST', '/admin/missing-orders/:id/notes', 'write', null],
   ['PUT', '/admin/missing-orders/:id/submit', 'write', null],
   ['GET', '/admin/missing-orders/stats', 'read', null],
@@ -467,7 +463,7 @@ const ROWS: readonly Row[] = [
   ['GET', '/admin/sponsors/missions', 'read', null],
   ['POST', '/admin/sponsors/missions', 'write', null],
   ['POST', '/admin/sponsors/missions/:id/approve', 'write', null],
-  ['POST', '/admin/sponsors/missions/:id/live', 'write', null],
+  ['POST', '/admin/sponsors/missions/:id/live', 'outreach', 'sponsor_publish'],
   ['POST', '/admin/sponsors/missions/:id/pause', 'write', null],
   ['GET', '/admin/top-brands', 'read', null],
   ['PUT', '/admin/top-brands', 'write', null],
@@ -495,7 +491,7 @@ const ROWS: readonly Row[] = [
   ['PATCH', '/admin/update-category/:id', 'write', null],
   ['PATCH', '/admin/update-conversion/:id', 'money', 'conversion_update'],
   ['PATCH', '/admin/update-fee-rate/:id', 'money', 'fee_rate_update'],
-  ['PATCH', '/admin/update-offer/:id', 'write', null],
+  ['PATCH', '/admin/update-offer/:id', 'money', 'offer_rates'],
   [
     'PATCH',
     '/admin/update-request-withdraw',
@@ -580,12 +576,6 @@ const ROWS: readonly Row[] = [
   ['PATCH', '/point/close-quest', 'money', 'quest_admin'],
   ['POST', '/point/create-quest', 'money', 'quest_admin'],
   ['GET', '/point/get-quest-all/:startDate/:endDate', 'read', null],
-  [
-    'GET',
-    '/point/get-spacial-point-next-round/:startDate/:endDate',
-    'read',
-    null,
-  ],
   ['GET', '/point/quest-list/:startDate/:endDate', 'read', null],
   ['GET', '/point/quest-tasks/:questId/insights', 'read', null],
   ['GET', '/point/quest-tasks/:questId/referral-earnings', 'read', null],

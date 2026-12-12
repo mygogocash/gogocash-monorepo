@@ -79,14 +79,43 @@ export function displayClientName(
   return "An MCP app";
 }
 
-const SECURITY_HEADERS: Record<string, string> = {
-  "content-type": "text/html; charset=utf-8",
-  "cache-control": "no-store",
-  "content-security-policy":
-    "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
-  "x-frame-options": "DENY",
-  "referrer-policy": "no-referrer",
-};
+const SCHEME_SOURCE = /^[a-z][a-z0-9+.-]*:$/;
+
+/**
+ * CSP `form-action` sources for a page whose form ends in a redirect to
+ * `redirectUri`. Browsers check each redirect of a form submission against
+ * the submitting page's form-action, so the client's callback origin (or a
+ * native app's scheme) must be listed or the code never reaches the client.
+ */
+function formActionSources(redirectUri: unknown): string {
+  const sources = ["'self'"];
+  if (typeof redirectUri === "string") {
+    try {
+      const url = new URL(redirectUri);
+      if (url.protocol === "https:" || url.protocol === "http:") {
+        sources.push(url.origin);
+      } else if (SCHEME_SOURCE.test(url.protocol)) {
+        sources.push(url.protocol);
+      }
+    } catch {
+      // Not a URL: only 'self'.
+    }
+  }
+  return sources.join(" ");
+}
+
+function securityHeaders(formAction = "'self'"): Record<string, string> {
+  return {
+    "content-type": "text/html; charset=utf-8",
+    "cache-control": "no-store",
+    "content-security-policy": `default-src 'none'; style-src 'unsafe-inline'; form-action ${formAction}; frame-ancestors 'none'; base-uri 'none'`,
+    "x-frame-options": "DENY",
+    "referrer-policy": "no-referrer",
+  };
+}
+
+/** Clears the consent cookie; send only once a decision used its record. */
+export const CLEAR_CONSENT_COOKIE = `${CONSENT_COOKIE}=; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=0`;
 
 function page(title: string, body: string): string {
   return `<!doctype html>
@@ -123,7 +152,7 @@ export function consentPageResponse(options: {
   const host = redirectHostOf(options.redirectUri);
   const body = `
 <h1>Connect ${escapeHtml(options.clientName)} to GoGoCash admin?</h1>
-<p>${escapeHtml(options.clientName)} will be able to read the admin panel as you, with your admin role and markets.</p>
+<p>${escapeHtml(options.clientName)} will be able to use the admin panel as you, with your admin role and markets. It can read admin pages, and it can change data where admin MCP writes are switched on. Payouts, money, admin access and messages to members are not part of this grant.</p>
 <dl>
 <dt>App</dt><dd>${escapeHtml(options.clientName)}</dd>
 <dt>Access goes to</dt><dd>${escapeHtml(host)}</dd>
@@ -141,26 +170,27 @@ export function consentPageResponse(options: {
   return new Response(page("Connect to GoGoCash admin", body), {
     status: 200,
     headers: {
-      ...SECURITY_HEADERS,
+      ...securityHeaders(formActionSources(options.redirectUri)),
       "set-cookie": `${CONSENT_COOKIE}=${options.csrf}; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=${CONSENT_TTL_SECONDS}`,
     },
   });
 }
 
+/**
+ * A plain message page. The consent cookie is cleared only when asked: a
+ * stale tab's refusal must not wipe the cookie a newer tab still needs.
+ */
 export function messagePageResponse(
   status: number,
   title: string,
   message: string,
+  options: { clearConsentCookie?: boolean } = {},
 ): Response {
+  const headers: Record<string, string> = securityHeaders();
+  if (options.clearConsentCookie) headers["set-cookie"] = CLEAR_CONSENT_COOKIE;
   return new Response(
     page(title, `<h1>${escapeHtml(title)}</h1><p>${escapeHtml(message)}</p>`),
-    {
-      status,
-      headers: {
-        ...SECURITY_HEADERS,
-        "set-cookie": `${CONSENT_COOKIE}=; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=0`,
-      },
-    },
+    { status, headers },
   );
 }
 

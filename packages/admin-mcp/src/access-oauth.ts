@@ -8,6 +8,7 @@
  */
 import { isAllowedRedirectUri } from "./client-registration.js";
 import {
+  CLEAR_CONSENT_COOKIE,
   CONSENT_COOKIE,
   CONSENT_PREFIX,
   CONSENT_TTL_SECONDS,
@@ -541,6 +542,7 @@ async function handleConsentDecision(
       200,
       "Not connected",
       `${pending.clientName} was not given access. You can close this page.`,
+      { clearConsentCookie: true },
     );
   }
   if (
@@ -551,7 +553,9 @@ async function handleConsentDecision(
     typeof pending.accessToken !== "string" ||
     typeof pending.email !== "string"
   ) {
-    return messagePageResponse(400, "Link expired", "Start connecting the app again.");
+    return messagePageResponse(400, "Link expired", "Start connecting the app again.", {
+      clearConsentCookie: true,
+    });
   }
   const { redirectTo } = await env.OAUTH_PROVIDER.completeAuthorization({
     request: pending.oauthReqInfo,
@@ -565,7 +569,7 @@ async function handleConsentDecision(
     headers: {
       location: redirectTo,
       "cache-control": "no-store",
-      "set-cookie": `${CONSENT_COOKIE}=; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=0`,
+      "set-cookie": CLEAR_CONSENT_COOKIE,
     },
   });
 }

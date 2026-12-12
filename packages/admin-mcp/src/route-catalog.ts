@@ -22,7 +22,9 @@
  * `/involve`), member erasure and merge, market close, sign-in provider and
  * member contact or payout-detail edits, and reads whose content is mostly a
  * member's own words or personal record (support threads, member messages,
- * sign-ins, billing, credit profiles). See README.md.
+ * sign-ins, billing, credit profiles, per-member credit scores, missing-order
+ * claims, special-point member lists). Missing-order claims are listed by the
+ * redacted list_missing_orders tool instead. See README.md.
  */
 
 export type AdminRouteKind = "read" | "write" | "money" | "access" | "outreach";
@@ -59,7 +61,6 @@ function r(
 export const ADMIN_ROUTE_CATALOG: readonly AdminRoute[] = [
   r("get_admin_users", "GET", "/admin", "read", "admin", "find all"),
   r("post_admin_users", "POST", "/admin", "access", "admin", "create", "admin_users"),
-  r("get_admin_users_id", "GET", "/admin/:id", "read", "admin", "get one"),
   r("patch_admin_users_id", "PATCH", "/admin/:id", "access", "admin", "update", "admin_users"),
   r("get_access_requests", "GET", "/admin/access-requests", "read", "access-requests", "list"),
   r("post_access_requests_id_approve", "POST", "/admin/access-requests/:id/approve", "access", "access-requests", "approve", "admin_access_requests"),
@@ -107,7 +108,6 @@ export const ADMIN_ROUTE_CATALOG: readonly AdminRoute[] = [
   r("get_countries_with_regions", "GET", "/admin/countries-with-regions", "read", "countries-with-regions", "list"),
   r("post_create_category", "POST", "/admin/create-category", "write", "create-category", "create category"),
   r("get_created_conversions", "GET", "/admin/created-conversions", "read", "created-conversions", "get created conversions"),
-  r("get_credit_scores", "GET", "/admin/credit-scores", "read", "credit-scores", "find all"),
   r("put_credit_scores_userid_override", "PUT", "/admin/credit-scores/:userId/override", "money", "credit-scores", "override", "credit_score_override"),
   r("get_credit_scores_config", "GET", "/admin/credit-scores/config", "read", "credit-scores", "get config"),
   r("put_credit_scores_config", "PUT", "/admin/credit-scores/config", "money", "credit-scores", "update config", "credit_score_override"),
@@ -177,8 +177,6 @@ export const ADMIN_ROUTE_CATALOG: readonly AdminRoute[] = [
   r("get_members_id_summary", "GET", "/admin/members/:id/summary", "read", "members", "get one"),
   r("get_members_userid_activity", "GET", "/admin/members/:userId/activity", "read", "members", "list"),
   r("get_members_lookup", "GET", "/admin/members/lookup", "read", "members", "lookup"),
-  r("get_missing_orders", "GET", "/admin/missing-orders", "read", "missing-orders", "find all"),
-  r("get_missing_orders_id", "GET", "/admin/missing-orders/:id", "read", "missing-orders", "find one"),
   r("post_missing_orders_id_notes", "POST", "/admin/missing-orders/:id/notes", "write", "missing-orders", "add note"),
   r("put_missing_orders_id_submit", "PUT", "/admin/missing-orders/:id/submit", "write", "missing-orders", "submit"),
   r("get_missing_orders_stats", "GET", "/admin/missing-orders/stats", "read", "missing-orders", "get stats"),
@@ -313,7 +311,7 @@ export const ADMIN_ROUTE_CATALOG: readonly AdminRoute[] = [
   r("get_sponsors_missions", "GET", "/admin/sponsors/missions", "read", "sponsors", "list missions"),
   r("post_sponsors_missions", "POST", "/admin/sponsors/missions", "write", "sponsors", "create mission"),
   r("post_sponsors_missions_id_approve", "POST", "/admin/sponsors/missions/:id/approve", "write", "sponsors", "approve mission"),
-  r("post_sponsors_missions_id_live", "POST", "/admin/sponsors/missions/:id/live", "write", "sponsors", "go live"),
+  r("post_sponsors_missions_id_live", "POST", "/admin/sponsors/missions/:id/live", "outreach", "sponsors", "go live", "sponsor_publish"),
   r("post_sponsors_missions_id_pause", "POST", "/admin/sponsors/missions/:id/pause", "write", "sponsors", "pause mission"),
   r("get_top_brands", "GET", "/admin/top-brands", "read", "top-brands", "get top brands"),
   r("put_top_brands", "PUT", "/admin/top-brands", "write", "top-brands", "save top brands"),
@@ -341,7 +339,7 @@ export const ADMIN_ROUTE_CATALOG: readonly AdminRoute[] = [
   r("patch_update_category_id", "PATCH", "/admin/update-category/:id", "write", "update-category", "update category"),
   r("patch_update_conversion_id", "PATCH", "/admin/update-conversion/:id", "money", "update-conversion", "update conversion data by conversion id", "conversion_update"),
   r("patch_update_fee_rate_id", "PATCH", "/admin/update-fee-rate/:id", "money", "update-fee-rate", "update fee rate", "fee_rate_update"),
-  r("patch_update_offer_id", "PATCH", "/admin/update-offer/:id", "write", "update-offer", "update offer"),
+  r("patch_update_offer_id", "PATCH", "/admin/update-offer/:id", "money", "update-offer", "update offer", "offer_rates"),
   r("patch_update_request_withdraw", "PATCH", "/admin/update-request-withdraw", "money", "update-request-withdraw", "update request withdraw", "withdraw_update_request"),
   r("get_wallets", "GET", "/admin/wallets", "read", "wallets", "find all"),
   r("get_wallets_userid", "GET", "/admin/wallets/:userId", "read", "wallets", "find one"),
@@ -416,7 +414,6 @@ export const ADMIN_ROUTE_CATALOG: readonly AdminRoute[] = [
   r("patch_point_close_quest", "PATCH", "/point/close-quest", "money", "point", "close quest", "quest_admin"),
   r("post_point_create_quest", "POST", "/point/create-quest", "money", "point", "create quest", "quest_admin"),
   r("get_point_get_quest_all_startdate_enddate", "GET", "/point/get-quest-all/:startDate/:endDate", "read", "point", "get quest end to round"),
-  r("get_point_get_spacial_point_next_round_startdate_enddate", "GET", "/point/get-spacial-point-next-round/:startDate/:endDate", "read", "point", "get spacial point next round"),
   r("get_point_quest_list_startdate_enddate", "GET", "/point/quest-list/:startDate/:endDate", "read", "point", "get quest rank list"),
   r("get_point_quest_tasks_questid_insights", "GET", "/point/quest-tasks/:questId/insights", "read", "point", "get insights"),
   r("get_point_quest_tasks_questid_referral_earnings", "GET", "/point/quest-tasks/:questId/referral-earnings", "read", "point", "get referral earnings"),

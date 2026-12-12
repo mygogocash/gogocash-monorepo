@@ -24,6 +24,7 @@ import {
   ADMIN_MCP_WRITES_FLAG,
 } from './session/admin-mcp-session';
 import { AdminMcpWrite } from './admin-mcp-write';
+import { SanitisedExceptionFilter } from '../common/sanitised-exception.filter';
 import {
   ADMIN_MCP_CATALOG_ROUTES,
   adminMcpRouteKey,
@@ -186,15 +187,26 @@ describe('AuthAdminGuard with the MCP route catalog', () => {
     return (caught as ForbiddenException).getResponse() as { code?: string };
   };
 
+  const flags = [
+    ADMIN_MCP_SESSION_FLAG,
+    ADMIN_MCP_SESSION_GENERATION_FLAG,
+    ADMIN_MCP_WRITES_FLAG,
+  ] as const;
+  const saved = new Map<string, string | undefined>();
+
   beforeEach(() => {
+    for (const flag of flags) saved.set(flag, process.env[flag]);
     process.env[ADMIN_MCP_SESSION_FLAG] = 'true';
     process.env[ADMIN_MCP_SESSION_GENERATION_FLAG] = 'test-mcp-generation-1';
+    process.env[ADMIN_MCP_WRITES_FLAG] = 'false';
   });
 
   afterEach(() => {
-    delete process.env[ADMIN_MCP_SESSION_FLAG];
-    delete process.env[ADMIN_MCP_SESSION_GENERATION_FLAG];
-    delete process.env[ADMIN_MCP_WRITES_FLAG];
+    for (const flag of flags) {
+      const value = saved.get(flag);
+      if (value === undefined) delete process.env[flag];
+      else process.env[flag] = value;
+    }
   });
 
   it('serves an undecorated catalog read to an MCP session', async () => {
@@ -239,6 +251,32 @@ describe('AuthAdminGuard with the MCP route catalog', () => {
       const response = await refusal(call('PATCH', cls, handler));
       expect(response.code).toBe(ADMIN_MCP_SENSITIVE_ACTION_CLOSED_CODE);
     }
+  });
+
+  it('keeps the closed-action code through the response filter', async () => {
+    process.env[ADMIN_MCP_WRITES_FLAG] = 'true';
+    let caught: unknown;
+    try {
+      await call(
+        'PATCH',
+        FakeRootController,
+        FakeRootController.prototype.approve,
+      );
+    } catch (error) {
+      caught = error;
+    }
+    const json = jest.fn();
+    const status = jest.fn().mockReturnValue({ json });
+    new SanitisedExceptionFilter().catch(caught, {
+      switchToHttp: () => ({
+        getResponse: () => ({ status }),
+        getRequest: () => ({ method: 'PATCH', url: '/withdraw/x/approve' }),
+      }),
+    } as never);
+    expect(status).toHaveBeenCalledWith(403);
+    expect(json.mock.calls[0][0].code).toBe(
+      ADMIN_MCP_SENSITIVE_ACTION_CLOSED_CODE,
+    );
   });
 
   it('never changes what a web session may do', async () => {

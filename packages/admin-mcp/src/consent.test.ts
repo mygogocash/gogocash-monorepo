@@ -110,6 +110,36 @@ describe("consent screen", () => {
     assert.match(html, /chatgpt\.com/);
     assert.match(response.headers.get("content-security-policy") ?? "", /frame-ancestors 'none'/);
     assert.match(response.headers.get("set-cookie") ?? "", /__Host-admin-mcp-consent=b+; Path=\/; Secure; HttpOnly; SameSite=Strict/);
+    assert.match(html, /change data where admin MCP writes are switched on/);
+  });
+
+  it("lets the Allow redirect reach the client's callback origin or app scheme", () => {
+    const formAction = (redirectUri: string) =>
+      /form-action ([^;]+);/.exec(
+        consentPageResponse({
+          consentId: CONSENT_ID,
+          csrf: CSRF,
+          clientName: "App",
+          redirectUri,
+          email: "ops@gogocash.co",
+        }).headers.get("content-security-policy") ?? "",
+      )?.[1];
+    assert.equal(
+      formAction("https://chatgpt.com/connector/oauth/abc"),
+      "'self' https://chatgpt.com",
+    );
+    assert.equal(formAction("cursor://anysphere.cursor-mcp/oauth/callback"), "'self' cursor:");
+    assert.equal(formAction("not a url"), "'self'");
+  });
+
+  it("keeps a newer tab's cookie when a stale tab is refused", async () => {
+    const { env } = harness();
+    const stale = await handleAccessOAuthRequest(
+      consentPost({ consent_id: CONSENT_ID, csrf: CSRF, decision: "allow" }, "c".repeat(64)),
+      env,
+    );
+    assert.equal(stale.status, 403);
+    assert.equal(stale.headers.get("set-cookie"), null);
   });
 
   it("issues the code only after Allow from the browser that signed in", async () => {
@@ -162,6 +192,7 @@ describe("consent screen", () => {
       env,
     );
     assert.equal(cancel.status, 200);
+    assert.match(cancel.headers.get("set-cookie") ?? "", new RegExp(`${CONSENT_COOKIE}=; .*Max-Age=0`));
     const replay = await handleAccessOAuthRequest(
       consentPost({ consent_id: CONSENT_ID, csrf: CSRF, decision: "allow" }),
       env,

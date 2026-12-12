@@ -20,14 +20,54 @@ const PERSON_MARKERS = /^(?:e?mail|phone|mobile|user_?id|userid|member_?id|uid|f
 
 const NAME_KEY = /^(?:name|username|user_?name)$/i;
 
-const EMAIL_IN_TEXT = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
+const EMAIL_LOCAL_CHAR = /[A-Za-z0-9._%+-]/;
+const EMAIL_DOMAIN_CHAR = /[A-Za-z0-9.-]/;
+/** A domain must end in a dot and two or more letters; checked on ≤253 chars. */
+const EMAIL_DOMAIN_END = /^(.*\.[A-Za-z]{2,})/;
+const EMAIL_LOCAL_MAX = 256;
+const EMAIL_DOMAIN_MAX = 253;
 
 const MAX_DEPTH = 12;
 
 const SCRUB_REMOVED = "[removed]";
 
+/**
+ * Mask email addresses in text. Work starts only at each `@` and is bounded
+ * on both sides, so the cost stays linear in the length of the text (a
+ * backtracking regex over long text with no `@` is not).
+ */
 function scrubText(value: string): string {
-  return value.replace(EMAIL_IN_TEXT, "[email]");
+  let at = value.indexOf("@");
+  if (at === -1) return value;
+  let out = "";
+  let last = 0;
+  while (at !== -1) {
+    let start = at;
+    while (
+      start > last &&
+      at - start < EMAIL_LOCAL_MAX &&
+      EMAIL_LOCAL_CHAR.test(value[start - 1] ?? "")
+    ) {
+      start -= 1;
+    }
+    let end = at + 1;
+    while (
+      end < value.length &&
+      end - at - 1 < EMAIL_DOMAIN_MAX &&
+      EMAIL_DOMAIN_CHAR.test(value[end] ?? "")
+    ) {
+      end += 1;
+    }
+    const domain = EMAIL_DOMAIN_END.exec(value.slice(at + 1, end));
+    if (start < at && domain?.[1]) {
+      out += `${value.slice(last, start)}[email]`;
+      last = at + 1 + domain[1].length;
+      at = value.indexOf("@", last);
+    } else {
+      at = value.indexOf("@", at + 1);
+    }
+  }
+  return out + value.slice(last);
 }
 
 function scrubValue(value: unknown, depth: number, dropped: { count: number }): unknown {

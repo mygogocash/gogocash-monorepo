@@ -6,9 +6,8 @@
  * - admin_write: call a write route (writes switch + confirm: true, never
  *   against a production API).
  *
- * Money, access and outreach routes are not reachable here; they go through
- * the action tools (actions.ts), which need their own switch and a human
- * approval page.
+ * Money, access and outreach routes are not reachable here; the API guard
+ * refuses them on the MCP channel too.
  */
 import { z } from "zod/v4";
 import type { AdminMcpClient } from "./client.js";
@@ -37,6 +36,18 @@ const CATALOG_LIMITS = {
 const PATH_PARAM_VALUE = /^[A-Za-z0-9._:@-]{1,128}$/;
 const QUERY_KEY = /^[A-Za-z0-9_.[\]-]{1,40}$/;
 const ROUTE_ID = /^[a-z0-9_]{1,64}$/;
+/** `.` and `..` would be resolved away by URL parsing and reach another route. */
+const DOT_SEGMENT = /^\.+$/;
+const utf8 = new TextEncoder();
+
+function utf8Bytes(text: string): number {
+  return utf8.encode(text).length;
+}
+
+/** The text the model gets back (tools.ts jsonResult serializes the same way). */
+function modelText(payload: unknown): string {
+  return JSON.stringify(payload, null, 2) ?? "";
+}
 
 export class CatalogInputError extends Error {}
 
@@ -45,7 +56,7 @@ const catalogInput = z
     section: z.string().max(40).optional(),
     kind: z.enum(["read", "write", "money", "access", "outreach"]).optional(),
     search: z.string().max(CATALOG_LIMITS.search).optional(),
-    page: z.coerce.number().int().min(1).optional(),
+    page: z.number().int().min(1).optional(),
   })
   .strict();
 
@@ -73,6 +84,10 @@ const writeInput = z
     confirm: z.literal(true),
   })
   .strict();
+
+/** Where money, access and outreach routes go instead of admin_read / admin_write. */
+const SENSITIVE_ROUTE_HINT =
+  "closed in this MCP; use the admin web app";
 
 function describeRoute(route: AdminRoute) {
   return {
@@ -115,9 +130,9 @@ export function listCatalog(input: unknown) {
     kinds: {
       read: "admin_read",
       write: "admin_write (writes switch, confirm: true)",
-      money: "admin_action_prepare, then a person approves on the approval page",
-      access: "admin_action_prepare, then a person approves on the approval page",
-      outreach: "admin_action_prepare, then a person approves on the approval page",
+      money: SENSITIVE_ROUTE_HINT,
+      access: SENSITIVE_ROUTE_HINT,
+      outreach: SENSITIVE_ROUTE_HINT,
     } satisfies Record<AdminRouteKind, string>,
   };
 }
@@ -141,7 +156,7 @@ function buildPath(
       const name = segment.slice(1);
       const raw = given[name];
       const value = raw === undefined ? "" : String(raw);
-      if (!PATH_PARAM_VALUE.test(value)) {
+      if (!PATH_PARAM_VALUE.test(value) || DOT_SEGMENT.test(value)) {
         throw new CatalogInputError(`Path parameter ${name} is missing or not an id.`);
       }
       return encodeURIComponent(value);
@@ -172,17 +187,52 @@ function buildQuery(
   return encoded ? `?${encoded}` : "";
 }
 
-/** Keep a result small enough for the model; say so when it was cut. */
-function boundResult(payload: unknown): unknown {
-  const text = JSON.stringify(payload);
-  if (text === undefined || text.length <= CATALOG_LIMITS.resultBytes) {
-    return payload;
-  }
-  return {
+/**
+ * Keep the text the model receives under the byte budget, envelope and
+ * truncation note included. Only `data` is cut; the envelope (route, done,
+ * removed_fields) always survives so a finished write still says so.
+ */
+function boundResult(
+  envelope: Record<string, unknown>,
+  data: unknown,
+): Record<string, unknown> {
+  const full = { ...envelope, data };
+  if (utf8Bytes(modelText(full)) <= CATALOG_LIMITS.resultBytes) return full;
+  const compact = JSON.stringify(data) ?? "";
+  const cut = (length: number) => ({
+    ...envelope,
     truncated: true,
     note: "The result was too large. Ask for a smaller page or add filters.",
-    preview: text.slice(0, CATALOG_LIMITS.resultBytes),
-  };
+    preview: compact.slice(0, length),
+  });
+  let low = 0;
+  let high = compact.length;
+  while (low < high) {
+    const mid = Math.ceil((low + high) / 2);
+    if (utf8Bytes(modelText(cut(mid))) <= CATALOG_LIMITS.resultBytes) {
+      low = mid;
+    } else {
+      high = mid - 1;
+    }
+  }
+  return cut(low);
+}
+
+/**
+ * Sections whose write responses carry a member's own words or evidence
+ * (missing-order claims: remarks, notes, evidence links). The model gets only
+ * that the write was done and the record's status.
+ */
+const STATUS_ONLY_SECTIONS: ReadonlySet<string> = new Set(["missing-orders"]);
+
+function statusOf(response: unknown): string | null {
+  if (response === null || typeof response !== "object") return null;
+  const record = response as Record<string, unknown>;
+  const inner =
+    record.data !== null && typeof record.data === "object"
+      ? (record.data as Record<string, unknown>)
+      : record;
+  return typeof inner.status === "string" ? inner.status.slice(0, 40) : null;
 }
 
 function routeOfKind(id: string, kinds: AdminRouteKind[]): AdminRoute {
@@ -191,7 +241,7 @@ function routeOfKind(id: string, kinds: AdminRouteKind[]): AdminRoute {
   if (!kinds.includes(route.kind)) {
     if (isSensitiveRoute(route)) {
       throw new CatalogInputError(
-        `${id} is a ${route.kind} route. Use admin_action_prepare; a person must approve it.`,
+        `${id} is a ${route.kind} route. It is ${SENSITIVE_ROUTE_HINT}.`,
       );
     }
     throw new CatalogInputError(
@@ -212,7 +262,7 @@ export async function catalogRead(
   const path = buildPath(route, parsed.path_params) + buildQuery(parsed.query);
   const body = await client.request(path);
   const { data, removed_fields } = scrubPersonalData(body);
-  return boundResult({ route: route.id, removed_fields, data });
+  return boundResult({ route: route.id, removed_fields }, data);
 }
 
 export async function catalogWrite(
@@ -223,10 +273,13 @@ export async function catalogWrite(
   const route = routeOfKind(parsed.route, ["write"]);
   const path = buildPath(route, parsed.path_params);
   const body = JSON.stringify(parsed.body ?? {});
-  if (body.length > CATALOG_LIMITS.bodyBytes) {
+  if (utf8Bytes(body) > CATALOG_LIMITS.bodyBytes) {
     throw new CatalogInputError("The request body is too large.");
   }
   const response = await client.request(path, { method: route.method, body });
+  if (STATUS_ONLY_SECTIONS.has(route.section)) {
+    return { route: route.id, done: true, status: statusOf(response) };
+  }
   const { data } = scrubPersonalData(response);
-  return boundResult({ route: route.id, done: true, data });
+  return boundResult({ route: route.id, done: true }, data);
 }

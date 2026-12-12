@@ -48,4 +48,19 @@ describe("scrubPersonalData", () => {
     assert.deepEqual(scrubPersonalData(3).data, 3);
     assert.deepEqual(scrubPersonalData("hi a@b.co").data, "hi [email]");
   });
+
+  it("masks every address in text and leaves look-alikes alone", () => {
+    assert.equal(
+      scrubPersonalData("a.b+c@x.co.th, d@e.io and @team or x@y or z@host.c1").data,
+      "[email], [email] and @team or x@y or z@host.c1",
+    );
+  });
+
+  it("stays fast on long text with no address", () => {
+    const long = "a".repeat(200_000);
+    const started = performance.now();
+    assert.equal(scrubPersonalData(long).data, long);
+    assert.equal(scrubPersonalData(`${"a@".repeat(50_000)}b`).data, `${"a@".repeat(50_000)}b`);
+    assert.ok(performance.now() - started < 1_000);
+  });
 });
