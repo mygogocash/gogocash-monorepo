@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { isLoopoThemeOn, loopoThemeAttrs } from "./loopoTheme";
+import { contrastRatio, luminance } from "./testing/themeColours";
 
 /**
  * The Loopo look is one design-mix piece, `loopo`, and it only ever dresses
@@ -38,6 +39,21 @@ describe("Loopo look > the gate", () => {
  */
 describe("Loopo look > the token swap in globals.css", () => {
   const css = readFileSync(resolve(__dirname, "../app/globals.css"), "utf8");
+  const GRAY_STEPS = [
+    "25",
+    "50",
+    "100",
+    "200",
+    "300",
+    "400",
+    "500",
+    "600",
+    "700",
+    "800",
+    "900",
+    "950",
+    "dark",
+  ];
   const LOOPO_START = "/* loopo-theme:start */";
   const LOOPO_END = "/* loopo-theme:end */";
   const section = css.slice(css.indexOf(LOOPO_START), css.indexOf(LOOPO_END));
@@ -66,9 +82,12 @@ describe("Loopo look > the token swap in globals.css", () => {
     expect(css.split(LOOPO_END)).toHaveLength(2);
   });
 
-  it("given each mode > then both define the same --loopo-* values", () => {
-    expect([...dark.keys()].sort()).toEqual([...light.keys()].sort());
-    expect(light.size).toBeGreaterThan(20);
+  it("given each mode > then both define the same --loopo-* values, the fixed grey ramp aside", () => {
+    const themed = [...light.keys()].filter(
+      (name) => !name.startsWith("--loopo-gray-"),
+    );
+    expect([...dark.keys()].sort()).toEqual(themed.sort());
+    expect(themed.length).toBeGreaterThan(20);
   });
 
   it("given the swap > then it only points ggc tokens at --loopo-* values", () => {
@@ -85,6 +104,48 @@ describe("Loopo look > the token swap in globals.css", () => {
     const swapped = [...swap.keys()];
     expect(swapped.filter((name) => /accent|focus/.test(name))).toEqual([]);
   });
+
+  it("given classic pages > then every classic grey step reads the Loopo ramp, and nothing else moves", () => {
+    const classic = propsOf('[data-ggc-theme="loopo"] [data-classic-skin]');
+    expect([...classic.keys()].sort()).toEqual(
+      GRAY_STEPS.map((step) => `--color-gray-${step}`).sort(),
+    );
+    for (const step of GRAY_STEPS) {
+      expect(classic.get(`--color-gray-${step}`)).toBe(
+        `var(--loopo-gray-${step})`,
+      );
+      expect(light.get(`--loopo-gray-${step}`)).toMatch(/^#[0-9a-f]{6}$/);
+    }
+  });
+
+  it("given the Loopo grey ramp > then each step is darker than the one before", () => {
+    const values = GRAY_STEPS.filter((step) => step !== "dark").map((step) =>
+      luminance(light.get(`--loopo-gray-${step}`) ?? ""),
+    );
+    for (let i = 1; i < values.length; i += 1) {
+      expect(values[i]).toBeLessThanOrEqual(values[i - 1]);
+    }
+  });
+
+  it.each([
+    // Light: the grey text classic pages write, on the light grounds.
+    ...["500", "600", "700", "800", "900"].flatMap((text) =>
+      ["#ffffff", "25", "50", "100"].map((ground) => [text, ground]),
+    ),
+    // Dark: the light text classic pages write, on the dark grounds.
+    ...["#ffffff", "100", "200", "300", "400"].flatMap((text) =>
+      ["800", "900", "950", "dark"].map((ground) => [text, ground]),
+    ),
+  ])(
+    "given gray-%s text on gray-%s > then it reads at 4.5:1 or better",
+    (text, ground) => {
+      const colour = (step: string) =>
+        step.startsWith("#") ? step : (light.get(`--loopo-gray-${step}`) ?? "");
+      expect(
+        contrastRatio(colour(text), colour(ground)),
+      ).toBeGreaterThanOrEqual(4.5);
+    },
+  );
 
   it("given every ggc colour the swap names > then globals.css defines it", () => {
     const outside = css.replace(section, "");
