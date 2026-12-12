@@ -21,6 +21,7 @@ import {
 } from 'src/test-support/local-postgres';
 
 import { newObjectIdHex } from '../admin-b2-pg.helpers';
+import { memberMergePointer } from './member-merge-facts';
 import {
   describeMemberMergeWritePortContract,
   type MemberMergeWriteContractHarness,
@@ -567,4 +568,52 @@ describePostgres('PostgresMemberMergeWriteAdapter (PostgreSQL 19)', () => {
       });
     },
   );
+
+  describe('a JSON null in merged_into_user_id_raw (#9101)', () => {
+    // A JSON null reads back as JavaScript null, so the lock's row mapping
+    // cannot tell it from no pointer. The pointer write's SQL filter must
+    // read it the same way, or the lock would call the member clear and the
+    // write would then refuse it as already merged. The contract's rows
+    // cannot hold a JSON null in the raw column, so it is set here directly.
+    it('reads as no pointer: lockMember answers the member as not merged, and pointClosedAtKept points it', async () => {
+      const h = makeHarness('postgres');
+      await h.reset();
+      const kept = new Types.ObjectId('6405b50100000000000000b1');
+      const closed = new Types.ObjectId('6405b50100000000000000b2');
+      const now = new Date('2026-12-05T08:00:00.000Z');
+      await h.store(
+        'users',
+        { _id: kept, username: 'Kept', market: 'TH', session_version: 1 },
+        { _id: closed, username: 'Closed', market: 'TH', session_version: 2 },
+      );
+      await pool.query(
+        `UPDATE "${schema}".users
+         SET merged_into_user_id_raw = 'null'::jsonb
+         WHERE id = ANY($1::text[])`,
+        [[kept.toHexString(), closed.toHexString()]],
+      );
+
+      const answers = await h.transactions().run(async (tx) => {
+        const keptRow = await h.port().lockMember(tx, kept.toHexString());
+        const closedRow = await h.port().lockMember(tx, closed.toHexString());
+        const pointed = await h
+          .port()
+          .pointClosedAtKept(tx, kept.toHexString(), closed.toHexString(), now);
+        return { keptRow, closedRow, pointed };
+      });
+
+      expect(memberMergePointer(answers.keptRow?.merged_into_user_id)).toEqual({
+        merged: false,
+      });
+      expect(
+        memberMergePointer(answers.closedRow?.merged_into_user_id),
+      ).toEqual({ merged: false });
+      expect(answers.pointed).toBe('pointed');
+      const { rows } = await pool.query<{ merged_into_user_id: string | null }>(
+        `SELECT merged_into_user_id FROM "${schema}".users WHERE id = $1`,
+        [closed.toHexString()],
+      );
+      expect(rows).toEqual([{ merged_into_user_id: kept.toHexString() }]);
+    });
+  });
 });
