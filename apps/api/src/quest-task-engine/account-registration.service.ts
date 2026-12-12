@@ -6,6 +6,7 @@ import {
   BadRequestException,
   Injectable,
   Logger,
+  type OnModuleInit,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import {
@@ -243,7 +244,7 @@ function canonicalizeRegistrationUser<T extends Record<string, unknown>>(
 }
 
 @Injectable()
-export class AccountRegistrationService {
+export class AccountRegistrationService implements OnModuleInit {
   constructor(
     @Optional() private readonly legacyConnection: Connection | undefined,
     @Optional() private readonly legacyUserModel: Model<User> | undefined,
@@ -273,6 +274,20 @@ export class AccountRegistrationService {
   ) {}
 
   private readonly logger = new Logger(AccountRegistrationService.name);
+
+  /**
+   * #8973: every sign-up runs in a transaction, from the TransactionPort or,
+   * for a service built by hand, the MongoDB connection. With neither, the
+   * boot fails here. Without this check, a module that left out both still
+   * booted, and every sign-up answered 503 at request time.
+   */
+  onModuleInit(): void {
+    if (!this.txPort && !this.legacyConnection) {
+      throw new Error(
+        'AccountRegistrationService cannot start without transaction support: the module that builds it must provide TransactionPort (TRANSACTION_PORT_PROVIDER).',
+      );
+    }
+  }
 
   /**
    * The Referral bonus switch to save on a new account (#3101), or `null`

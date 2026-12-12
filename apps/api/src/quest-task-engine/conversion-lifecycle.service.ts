@@ -4,6 +4,7 @@ import {
   Inject,
   Injectable,
   Logger,
+  type OnModuleInit,
   Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
@@ -470,7 +471,7 @@ function preserveImmutableAttribution(
 }
 
 @Injectable()
-export class QuestConversionLifecycleService {
+export class QuestConversionLifecycleService implements OnModuleInit {
   /** Analytics emits are fire-and-forget; a rejection must be logged, not thrown. */
   private readonly logger = new Logger(QuestConversionLifecycleService.name);
   constructor(
@@ -489,6 +490,22 @@ export class QuestConversionLifecycleService {
     @Inject(TransactionPort)
     private readonly txPort?: TransactionPort,
   ) {}
+
+  /**
+   * #8973: once the task-v2 journal is required, every lifecycle write runs
+   * in a transaction, from the TransactionPort or, for a service built by
+   * hand, the MongoDB connection. With neither, the boot fails here, whatever
+   * the journal state: the check is on the wiring. Without it, a module that
+   * left out both still booted, and each of those writes answered 503 at
+   * request time.
+   */
+  onModuleInit(): void {
+    if (!this.txPort && !this.legacyConnection) {
+      throw new Error(
+        'QuestConversionLifecycleService cannot start without transaction support: the module that builds it must provide TransactionPort (TRANSACTION_PORT_PROVIDER).',
+      );
+    }
+  }
 
   payloadHash(conversion: Record<string, unknown>): string {
     return conversionLifecyclePayloadHash(conversion);
