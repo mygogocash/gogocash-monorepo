@@ -14,8 +14,9 @@
  * - The password is read from the login keychain inside this process
  *   (service gogocash-preview-test-member, account = the member email) and goes
  *   only into the sign-in form. Never argv, logs, files, URLs or screenshots.
- * - Requests to production hosts are aborted in the browser.
- * - Read-only: it signs in, looks, and signs out. It posts nothing else.
+ * - Requests to production hosts are aborted in the browser, and so is every
+ *   write to the preview API except the sign-in ones (ALLOWED_API_WRITES).
+ * - Read-only: it signs in, looks, and signs out.
  *
  * Needs Playwright from the repo's node_modules and a Chromium/Chrome.
  * Behind a TLS-inspecting proxy, run with NODE_USE_ENV_PROXY=1.
@@ -35,7 +36,7 @@ import {
   assertPagePath,
   assertPreviewBase,
   assertPreviewFacts,
-  decideRequestHost,
+  decideRequest,
   safeLine,
 } from "./preview-member-lib.mjs";
 
@@ -108,9 +109,10 @@ async function main() {
   try {
     const ctx = await browser.newContext({ viewport: { width, height } });
     await ctx.route("**/*", (route) => {
-      const host = new URL(route.request().url()).hostname;
-      if (decideRequestHost(host) === "block") {
-        say(`blocked a request to ${host}`);
+      const request = route.request();
+      if (decideRequest({ method: request.method(), url: request.url() }) === "block") {
+        const { host, pathname } = new URL(request.url());
+        say(`blocked ${request.method()} ${host}${pathname}`);
         return route.abort();
       }
       return route.continue();
@@ -137,13 +139,19 @@ async function main() {
     // attestation again before it signs in.
     await page.getByText(ACCEPT_ALL, { exact: true }).click({ timeout: 10_000 }).catch(() => {});
     await page.getByText(ACCEPT_AND_SIGN_IN, { exact: true }).click({ timeout: 5_000 }).catch(() => {});
-    await page.waitForURL((u) => !u.pathname.startsWith("/login"), { timeout: 30_000 }).catch(() => {});
     if (status.logIn !== 201 && process.env.PREVIEW_MEMBER_DEBUG === "1") {
       await page.screenshot({ path: resolve(out, "debug-sign-in-failed.png") });
     }
     if (status.logIn !== 201) {
       throw new RefusedError(`sign-in refused (POST /auth/log-in -> ${status.logIn ?? "none"}); not retrying`);
     }
+    // The API said yes; the app must also have stored the session and left
+    // /login. If it did not, saved screens would be logged-out ones.
+    await page
+      .waitForURL((u) => !u.pathname.startsWith("/login"), { timeout: 30_000 })
+      .catch(() => {
+        throw new RefusedError("the app did not finish signing in; no screenshots taken");
+      });
     say("signed in");
 
     for (const path of pages) {

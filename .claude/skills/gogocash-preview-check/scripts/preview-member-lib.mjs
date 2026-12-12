@@ -76,6 +76,39 @@ export function isProductionHost(host) {
 }
 
 /**
+ * Writes the capture may send to the preview API. Everything else that is not
+ * a read is aborted, so a screen that fires a write on load (for example a
+ * "mark as read" cursor) cannot change the member's data. `/withdraw/check`
+ * is a POST that only reads the balance.
+ */
+export const ALLOWED_API_WRITES = Object.freeze([
+  "/auth/log-in",
+  "/auth/refresh",
+  "/pdpa/consent/account-link",
+  "/withdraw/check",
+]);
+
+const READ_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
+
+/**
+ * Decide one browser request. Production hosts and non-allowlisted writes to
+ * the preview API are blocked; everything else (the preview web, Firebase
+ * sign-in, the page's own telemetry) passes.
+ */
+export function decideRequest({ method, url }) {
+  const { hostname, pathname } = new URL(url);
+  if (isProductionHost(hostname)) return "block";
+  if (
+    hostname.toLowerCase() === new URL(PREVIEW_API_ORIGIN).hostname &&
+    !READ_METHODS.has(String(method).toUpperCase()) &&
+    !ALLOWED_API_WRITES.includes(pathname.replace(/\/+$/, ""))
+  ) {
+    return "block";
+  }
+  return "allow";
+}
+
+/**
  * The browser may talk to the preview web, the preview API, and the
  * third-party hosts the sign-in page itself loads. Production is refused.
  */

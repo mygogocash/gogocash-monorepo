@@ -493,8 +493,12 @@ separate from the admin check above. Item 121; founder approved 12 Dec 2026
 
 ```bash
 node .claude/skills/gogocash-preview-check/scripts/preview-member-capture.mjs \
-  --out ./member-shots [--page / --page /wallet] [--width 430 --height 932]
+  --out ./member-shots --page / --page /wallet
 ```
+
+`--page` repeats (default `/`); `--width` and `--height` set the viewport
+(default 430x932). Only sign-in writes reach the preview API; any other
+write is aborted and printed as `blocked`.
 
 Behind a TLS-inspecting proxy, add `NODE_USE_ENV_PROXY=1`. It prints saved
 file paths and a few status lines, never the password.
