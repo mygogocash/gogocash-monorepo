@@ -17,6 +17,7 @@ import {
   type UserPgPrisma,
   utcCol,
 } from './pg-sql';
+import { pgInviterSetSql } from './inviter-write-pg.helpers';
 import type { InviterRow } from './referral-chain';
 import {
   isReferralMemberStep,
@@ -135,6 +136,7 @@ export class PostgresReferralReconcileAdapter extends ReferralReconcilePort {
             FROM ${this.usersTable}
             WHERE id IN (${join(hexIds)})
               AND (referred_by IS NULL OR referred_by = '')
+              AND referred_by_raw IS NULL
               AND merged_into_user_id IS NULL
               AND merged_into_user_id_raw IS NULL
             ${limitClause}`,
@@ -217,9 +219,10 @@ export class PostgresReferralReconcileAdapter extends ReferralReconcilePort {
   ): Promise<boolean> {
     const updated = await this.prisma.$executeRaw(
       pgSql`UPDATE ${this.usersTable}
-            SET referred_by = ${inviterId}
+            SET ${pgInviterSetSql(inviterId)}
             WHERE id = ${friendId.toHexString()}
-              AND (referred_by IS NULL OR referred_by = '')`,
+              AND (referred_by IS NULL OR referred_by = '')
+              AND referred_by_raw IS NULL`,
     );
     return updated > 0;
   }
@@ -230,16 +233,35 @@ export class PostgresReferralReconcileAdapter extends ReferralReconcilePort {
   ): Promise<boolean> {
     const updated = await this.prisma.$executeRaw(
       pgSql`UPDATE ${this.usersTable}
-            SET referred_by = NULL
+            SET ${pgInviterSetSql(null)}
             WHERE id = ${friendId.toHexString()}
-              AND referred_by = ${inviterId}`,
+              AND referred_by = ${inviterId}
+              AND referred_by_raw IS NULL`,
     );
     return updated > 0;
   }
 
+  /**
+   * The join-points row the nightly repair queues, stored as the MongoDB
+   * adapter's `$setOnInsert: doc` stores it. The payload column holds the
+   * document's own `payload`, because the consumer reads `user_id` and
+   * `referrer_id` from it and nothing else (#9114). A document with no
+   * payload object is refused before anything is written: its row would pay
+   * nobody and spend the event id, so the repair could never queue it again.
+   */
   async upsertQuestOutboxRepaired(
     doc: Record<string, unknown>,
   ): Promise<boolean> {
+    const payload = doc.payload;
+    if (
+      payload === null ||
+      typeof payload !== 'object' ||
+      Array.isArray(payload)
+    ) {
+      throw new Error(
+        'The repaired join-points row has no payload object, so nothing was queued.',
+      );
+    }
     const id = toObjectIdHex(doc._id) ?? new Types.ObjectId().toHexString();
     const sourceType = String(doc.source_type ?? '');
     const sourceEventId = String(doc.source_event_id ?? '');
@@ -259,10 +281,19 @@ export class PostgresReferralReconcileAdapter extends ReferralReconcilePort {
       typeof doc.attempts === 'number' && Number.isInteger(doc.attempts)
         ? doc.attempts
         : 0;
+    const availableAt =
+      doc.available_at instanceof Date &&
+      !Number.isNaN(doc.available_at.getTime())
+        ? doc.available_at.toISOString()
+        : null;
+    // Stamped when written, as MongoDB's schema timestamps stamp the insert;
+    // the drain takes the oldest row first by this time.
+    const writtenAt = new Date().toISOString();
     await this.prisma.$executeRaw(
       pgSql`INSERT INTO ${this.outboxTable}
               (id, source_type, source_event_id, aggregate_id, event_type,
-               transition_version, occurred_at, payload, status, attempts)
+               transition_version, occurred_at, payload, status, attempts,
+               available_at, created_at, updated_at)
             VALUES (
               ${id},
               ${sourceType},
@@ -271,9 +302,12 @@ export class PostgresReferralReconcileAdapter extends ReferralReconcilePort {
               ${eventType},
               ${transitionVersion},
               ${occurredAt.toISOString()}::timestamptz,
-              ${JSON.stringify(doc)}::jsonb,
+              ${JSON.stringify(payload)}::jsonb,
               ${status},
-              ${attempts}
+              ${attempts},
+              ${availableAt}::timestamptz,
+              ${writtenAt}::timestamptz,
+              ${writtenAt}::timestamptz
             )
             ON CONFLICT (source_type, source_event_id) DO NOTHING`,
     );
@@ -291,10 +325,15 @@ export class PostgresReferralReconcileAdapter extends ReferralReconcilePort {
     const referralCode =
       typeof doc.referral_code === 'string' ? doc.referral_code : null;
     const status = String(doc.status ?? 'approved');
+    // Stamped when written, as MongoDB's schema timestamps stamp the insert.
+    // The admin claim list orders by creation time, so a row without one
+    // sorts last and shows no date (#9118).
+    const writtenAt = new Date().toISOString();
 
     await this.prisma.$executeRaw(
       pgSql`INSERT INTO ${this.claimsTable}
-              (id, claimant_id, inviter_id, decided_at, decided_by, evidence, referral_code, status)
+              (id, claimant_id, inviter_id, decided_at, decided_by, evidence,
+               referral_code, status, created_at, updated_at)
             VALUES (
               ${id},
               ${claimantId},
@@ -303,7 +342,9 @@ export class PostgresReferralReconcileAdapter extends ReferralReconcilePort {
               ${decidedBy},
               ${evidence},
               ${referralCode},
-              ${status}
+              ${status},
+              ${writtenAt}::timestamptz,
+              ${writtenAt}::timestamptz
             )`,
     );
   }

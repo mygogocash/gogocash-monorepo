@@ -1146,7 +1146,7 @@ describe("ProductAccessPage boards", () => {
     const compare = await screen.findByRole("region", { name: "GoGoCompare" });
     await user.type(
       within(compare).getByLabelText("Add a member"),
-      "somchai.j@gmail.com",
+      "somchai.j@example.com",
     );
     expect(
       await within(compare).findByText(

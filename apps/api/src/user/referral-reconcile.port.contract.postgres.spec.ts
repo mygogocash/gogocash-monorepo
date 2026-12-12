@@ -3,6 +3,7 @@ import { Types } from 'mongoose';
 import type { Pool } from 'pg';
 
 import { applyAllMigrations } from 'src/data-access/postgres/money-core.testing';
+import { buildReferralAttributionRepairedOutboxDoc } from 'src/quest-task-engine/referral-phone-verified-recovery';
 import {
   postgresTransactionClient,
   type PostgresTransactionClient,
@@ -20,6 +21,12 @@ import {
   executeReferralReconcile,
   ReferralReconcileService,
 } from './referral-reconcile.service';
+import {
+  adminRepairInviterWrites,
+  expectSameInviterMarkers,
+  seedImportedMember,
+} from './testing/inviter-markers.postgres.kit';
+import { decodeUserRow } from './user-account.postgres.adapter';
 
 const skipReason = postgresTestSkipReason();
 const describePostgres = skipReason === null ? describe : describe.skip;
@@ -55,8 +62,7 @@ describePostgres('PostgresReferralReconcileAdapter on PostgreSQL', () => {
   });
 
   afterAll(async () => {
-    await pool?.end().catch(() => undefined);
-    await server?.stop().catch(() => undefined);
+    await server?.stop();
   });
 
   beforeEach(async () => {
@@ -143,6 +149,23 @@ describePostgres('PostgresReferralReconcileAdapter on PostgreSQL', () => {
       );
       return res.rows[0]?.referred_by ?? null;
     },
+    seedStoredInviter: async (userId, referredBy) => {
+      await seedImportedMember(pool, schema, userId, referredBy);
+    },
+    readStoredInviter: async (userId) => {
+      const res = await pool.query<Parameters<typeof decodeUserRow>[0]>(
+        `SELECT * FROM "${schema}".users WHERE id = $1`,
+        [userId.toHexString()],
+      );
+      const row = res.rows[0];
+      if (!row) throw new Error('no such member');
+      const decoded = decodeUserRow(row);
+      if (!('referred_by' in decoded)) return { stored: false };
+      const value: unknown = decoded.referred_by;
+      if (value === null) return { stored: true, value: null };
+      if (typeof value === 'string') return { stored: true, value };
+      throw new Error(`unexpected stored inviter: ${String(value)}`);
+    },
     countOutboxRows: async (sourceType, sourceEventId) => {
       const res = await pool.query<{ count: string }>(
         `SELECT count(*)::text AS count FROM "${schema}".quest_outbox
@@ -151,6 +174,25 @@ describePostgres('PostgresReferralReconcileAdapter on PostgreSQL', () => {
       );
       return Number(res.rows[0]?.count ?? '0');
     },
+    readOutboxRow: async (sourceType, sourceEventId) => {
+      const res = await pool.query<{
+        payload: unknown;
+        available_at: Date | null;
+        created_at: Date | null;
+      }>(
+        `SELECT payload, available_at, created_at FROM "${schema}".quest_outbox
+         WHERE source_type = $1 AND source_event_id = $2`,
+        [sourceType, sourceEventId],
+      );
+      const row = res.rows[0];
+      return row
+        ? {
+            payload: row.payload,
+            availableAt: row.available_at,
+            createdAt: row.created_at,
+          }
+        : null;
+    },
     countClaimsForClaimant: async (claimantId) => {
       const res = await pool.query<{ count: string }>(
         `SELECT count(*)::text AS count FROM "${schema}".referralclaims
@@ -158,6 +200,20 @@ describePostgres('PostgresReferralReconcileAdapter on PostgreSQL', () => {
         [claimantId.toHexString()],
       );
       return Number(res.rows[0]?.count ?? '0');
+    },
+    readClaimTimestamps: async (claimantId) => {
+      const res = await pool.query<{
+        created_at: Date | null;
+        updated_at: Date | null;
+      }>(
+        `SELECT created_at, updated_at FROM "${schema}".referralclaims
+         WHERE claimant_id = $1`,
+        [claimantId.toHexString()],
+      );
+      const row = res.rows[0];
+      return row
+        ? { createdAt: row.created_at, updatedAt: row.updated_at }
+        : null;
     },
     readFunnelStepCount: async (day, step) => {
       const res = await pool.query<{ count: string | null }>(
@@ -189,6 +245,117 @@ describePostgres('PostgresReferralReconcileAdapter on PostgreSQL', () => {
     await expect(
       brokenAdapter.readInviterLink(new Types.ObjectId().toHexString()),
     ).rejects.toThrow();
+  });
+
+  /*
+   * #9114: a repair row with no payload object would pay nothing and spend
+   * its event id, so the repair could never queue it again. It is refused,
+   * and nothing is written; the nightly run counts it as not queued.
+   */
+  it('refuses a repair row with no payload object and writes nothing', async () => {
+    const withoutPayload: Record<string, unknown> = {
+      ...buildReferralAttributionRepairedOutboxDoc({
+        userId: new Types.ObjectId(),
+        referrerId: new Types.ObjectId(),
+        occurredAt: new Date('2026-10-03T00:00:00.000Z'),
+      }),
+    };
+    delete withoutPayload.payload;
+
+    await expect(
+      adapter.upsertQuestOutboxRepaired(withoutPayload),
+    ).rejects.toThrow('payload');
+    await expect(
+      adapter.upsertQuestOutboxRepaired({ ...withoutPayload, payload: [] }),
+    ).rejects.toThrow('payload');
+
+    const res = await pool.query<{ count: string }>(
+      `SELECT count(*)::text AS count FROM "${schema}".quest_outbox`,
+    );
+    expect(res.rows[0]?.count).toBe('0');
+  });
+
+  /*
+   * #9097: the nightly repair's writes keep the inviter markers of migration
+   * 0055 in step with `referred_by`, as the admin repair's writes do. Each
+   * case seeds two members alike with the move's encoder, writes one through
+   * this port and the other through the admin repair, and reads both
+   * markers back.
+   */
+  describe('inviter markers beside referred_by (#9097)', () => {
+    const seedImported = (
+      id: Types.ObjectId,
+      referredBy?: string | null | Types.ObjectId,
+    ) => seedImportedMember(pool, schema, id, referredBy);
+    const adminRepair = () => adminRepairInviterWrites(pool, schema);
+    const expectSameMarkers = (friend: Types.ObjectId, twin: Types.ObjectId) =>
+      expectSameInviterMarkers(pool, schema, friend, twin);
+
+    it.each<[string, string | null | undefined]>([
+      ['no inviter', undefined],
+      ['a stored null inviter', null],
+      ['an empty inviter', ''],
+    ])(
+      'a write over %s leaves the markers the admin repair leaves',
+      async (_case, stored) => {
+        const friend = new Types.ObjectId();
+        const twin = new Types.ObjectId();
+        const inviter = new Types.ObjectId().toHexString();
+        await seedImported(friend, stored);
+        await seedImported(twin, stored);
+
+        expect(await adapter.setInviterIfUnset(friend, inviter)).toBe(true);
+        expect(
+          await adminRepair().setInviterIfUnset(twin.toHexString(), inviter),
+        ).toBe(true);
+
+        expect(await expectSameMarkers(friend, twin)).toMatchObject({
+          referred_by: inviter,
+          referred_by_kind: null,
+          referred_by_raw: null,
+          stored_null_keys: null,
+        });
+      },
+    );
+
+    it.each<[string, 'imported' | 'written']>([
+      ['an inviter the move kept as a string', 'imported'],
+      ['an inviter written over a stored null', 'written'],
+    ])(
+      'a take-back of %s leaves the markers the admin repair leaves',
+      async (_case, how) => {
+        const friend = new Types.ObjectId();
+        const twin = new Types.ObjectId();
+        const inviter = new Types.ObjectId().toHexString();
+        if (how === 'imported') {
+          await seedImported(friend, inviter);
+          await seedImported(twin, inviter);
+        } else {
+          await seedImported(friend, null);
+          await seedImported(twin, null);
+          expect(await adapter.setInviterIfUnset(friend, inviter)).toBe(true);
+          expect(
+            await adminRepair().setInviterIfUnset(twin.toHexString(), inviter),
+          ).toBe(true);
+        }
+
+        expect(await adapter.clearInviterIfStill(friend, inviter)).toBe(true);
+        expect(
+          await adminRepair().restoreInviterIfStill(
+            twin.toHexString(),
+            inviter,
+            null,
+          ),
+        ).toBe(true);
+
+        expect(await expectSameMarkers(friend, twin)).toMatchObject({
+          referred_by: null,
+          referred_by_kind: null,
+          referred_by_raw: null,
+          stored_null_keys: null,
+        });
+      },
+    );
   });
 
   /*
@@ -237,6 +404,49 @@ describePostgres('PostgresReferralReconcileAdapter on PostgreSQL', () => {
       );
       return res.rows[0]?.referred_by ?? null;
     }
+
+    /*
+     * #9114 and #9118 end to end: the night credits the friend, queues the
+     * join-points row and files the approved claim. The row's own payload
+     * names the friend and the inviter, which is all the consumer reads, and
+     * the claim row carries the time it was written.
+     */
+    it('queues join points the consumer can read and stamps the approved claim', async () => {
+      const { friend, inviter } = await seedUncreditedFriend();
+
+      const { credited } = await executeReferralReconcile(adapter, {
+        apply: true,
+      });
+
+      expect(credited).toMatchObject({ credited: 1, pointsQueued: 1 });
+      const outbox = await pool.query<{
+        payload: unknown;
+        available_at: Date | null;
+      }>(
+        `SELECT payload, available_at FROM "${schema}".quest_outbox
+         WHERE source_type = 'account_registration' AND source_event_id = $1`,
+        [`account:${friend}:attribution_repaired:v1`],
+      );
+      expect(outbox.rows).toHaveLength(1);
+      expect(outbox.rows[0]?.payload).toEqual({
+        user_id: friend,
+        referrer_id: inviter,
+        base_referral_reconciliation_required: true,
+      });
+      expect(outbox.rows[0]?.available_at).toBeInstanceOf(Date);
+
+      const claims = await pool.query<{
+        created_at: Date | null;
+        updated_at: Date | null;
+      }>(
+        `SELECT created_at, updated_at FROM "${schema}".referralclaims
+         WHERE claimant_id = $1`,
+        [friend],
+      );
+      expect(claims.rows).toHaveLength(1);
+      expect(claims.rows[0]?.created_at).toBeInstanceOf(Date);
+      expect(claims.rows[0]?.updated_at).toBeInstanceOf(Date);
+    });
 
     it('refuses a route whose inviter chain reaches the friend through a merged account', async () => {
       const { friend, inviter } = await seedUncreditedFriend();

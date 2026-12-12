@@ -16,8 +16,14 @@
  * never the URL. Use the direct address of the database, not a transaction
  * pooler: the run holds a session advisory lock.
  *
+ * `--verify` is the read-only check (#9080): it connects with
+ * POSTGRES_VERIFY_URL only (a login that may read `schema_migrations` and
+ * nothing more), prints the schema head the files expect beside the one the
+ * database records, and exits 1 on any drift. It never applies.
+ *
  * Run (local):
  *   npm run pg:migrate:dry -w gogocash-api
+ *   npm run pg:migrate:verify -w gogocash-api
  *   npm run pg:migrate -w gogocash-api -- \
  *     --apply \
  *     --confirm-target=<host>/<database>

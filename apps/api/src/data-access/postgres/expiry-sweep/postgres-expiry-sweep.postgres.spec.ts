@@ -64,7 +64,7 @@ describePostgres('PostgresExpirySweepService on PostgreSQL 19 (#6421)', () => {
     await pool.query(`TRUNCATE ${tablesSql} RESTART IDENTITY`);
   });
 
-  it('sweeps only expired rows across all 26 TTL tables and retains durable/unexpired rows', async () => {
+  it('sweeps only expired rows across every TTL table and retains durable/unexpired rows', async () => {
     const noticeCutoff = new Date(NOW.getTime() - 365 * 24 * 60 * 60 * 1000);
     const noticeExpiredEarlier = new Date(noticeCutoff.getTime() - 1000);
     const noticeKeepOneSecond = new Date(noticeCutoff.getTime() + 1000);
@@ -445,6 +445,19 @@ describePostgres('PostgresExpirySweepService on PostgreSQL 19 (#6421)', () => {
       ],
     );
 
+    // 27. rate_limit_hits (0064)
+    await pool.query(
+      `INSERT INTO "${schema}".rate_limit_hits (id, hits, expires_at)
+       VALUES ($1, ARRAY[1]::bigint[], $3::timestamptz),
+              ($2, ARRAY[2]::bigint[], $4::timestamptz)`,
+      [
+        hexId(221),
+        hexId(222),
+        BEFORE_NOW.toISOString(),
+        AFTER_NOW.toISOString(),
+      ],
+    );
+
     const summary = await service.sweepAll(pool, NOW, { schema });
 
     expect(summary.failedRules).toBe(0);
@@ -542,6 +555,9 @@ describePostgres('PostgresExpirySweepService on PostgreSQL 19 (#6421)', () => {
     ).toEqual(['hist-keep']);
     expect(await selectIds(pool, schema, 'user_contact_otps')).toEqual([
       hexId(212),
+    ]);
+    expect(await selectIds(pool, schema, 'rate_limit_hits')).toEqual([
+      hexId(222),
     ]);
   });
 

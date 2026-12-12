@@ -55,6 +55,7 @@ import {
   ADJUSTMENTS,
   BILLING,
   BILLING_LATER_TRIAL,
+  BILLING_TYPE_STEP_ROWS,
   CONVERSIONS,
   CONVERSION_AT_A_SHOP_WITH_NO_NETWORK,
   CONVERSION_ON_ANOTHER_NETWORK,
@@ -250,7 +251,24 @@ const EVENT_TYPES = [
   'points_earned',
   'points_removed',
   'invite_joined',
+  'gogopass_initial',
+  'gogopass_renewal',
+  'gogopass_product_change',
+  'gogopass_cancel',
+  'gogopass_uncancel',
+  'gogopass_billing_issue',
+  'gogopass_expiration',
+  'gogopass_refund',
+  'gogopass_refund_reversed',
+  'gogopass_transfer',
 ] as const;
+
+/**
+ * The step of each type alone: 300 to 313, then 390 onwards, since 320
+ * onwards were taken when the GoGoPass billing types came (#8992, #9126).
+ */
+const typeStepNumber = (index: number): number =>
+  index < 14 ? 300 + index : 390 + index - 14;
 
 const TYPE_SLUGS: Record<(typeof EVENT_TYPES)[number], string> = {
   withdrawal_requested:
@@ -277,9 +295,20 @@ const TYPE_SLUGS: Record<(typeof EVENT_TYPES)[number], string> = {
   points_removed: 'timeline-points-removed-alone',
   invite_joined:
     'timeline-friends-who-joined-alone-are-the-thailand-friends-this-member-invited',
+  gogopass_initial: 'timeline-gogopass-first-purchases-alone',
+  gogopass_renewal: 'timeline-gogopass-renewals-alone',
+  gogopass_product_change: 'timeline-gogopass-plan-changes-alone',
+  gogopass_cancel: 'timeline-gogopass-cancellations-alone',
+  gogopass_uncancel: 'timeline-gogopass-reactivations-alone',
+  gogopass_billing_issue: 'timeline-gogopass-billing-issues-alone',
+  gogopass_expiration: 'timeline-gogopass-expirations-alone',
+  gogopass_refund: 'timeline-gogopass-refunds-alone',
+  gogopass_refund_reversed: 'timeline-gogopass-reversed-refunds-alone',
+  gogopass_transfer: 'timeline-gogopass-transfers-alone',
 };
 
-const FIFTEEN_TYPES = `?${Array.from({ length: 15 }, () => 'type=reward').join('&')}`;
+/** One type more than the timeline has: the list is capped at that number. */
+const TOO_MANY_TYPES = `?${Array.from({ length: EVENT_TYPES.length + 1 }, () => 'type=reward').join('&')}`;
 
 describeLocalMongo(
   'admin member activity routes, recorded responses (#6402 Part 4b)',
@@ -718,9 +747,17 @@ describeLocalMongo(
         },
       ),
       // -- the timeline: one event type at a time ---------------------------------
-      ...EVENT_TYPES.map((type, index): Step =>
-        step(300 + index, `${TYPE_SLUGS[type]}`, activity(`?type=${type}`)),
-      ),
+      ...EVENT_TYPES.map((type, index): Step => {
+        const extra = BILLING_TYPE_STEP_ROWS[type];
+        return step(
+          typeStepNumber(index),
+          TYPE_SLUGS[type],
+          activity(`?type=${type}`),
+          extra
+            ? { setup: withExtra(GoGoPassBillingEvent, () => [extra]) }
+            : {},
+        );
+      }),
       // -- the timeline: how the type list is read -------------------------------
       step(
         320,
@@ -754,8 +791,8 @@ describeLocalMongo(
       ),
       step(
         326,
-        'timeline-with-fifteen-types-is-refused',
-        activity(FIFTEEN_TYPES),
+        'timeline-with-one-type-more-than-there-are-event-types-is-refused',
+        activity(TOO_MANY_TYPES),
       ),
       step(
         328,
@@ -775,7 +812,7 @@ describeLocalMongo(
       step(334, 'timeline-page-past-the-end-is-empty', activity('?page=4')),
       step(
         335,
-        'timeline-limit-100-lists-all-fifty-one',
+        'timeline-limit-100-lists-all-fifty-nine',
         activity('?limit=100'),
       ),
       step(336, 'timeline-limit-101-is-refused', activity('?limit=101')),

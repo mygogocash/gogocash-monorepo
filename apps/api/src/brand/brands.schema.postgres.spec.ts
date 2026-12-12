@@ -489,6 +489,8 @@ describeLive('brands and brand_routes on PostgreSQL (#6412 Part 4a)', () => {
       'brand_routes_pkey',
       'brand_slug_1',
       'brands_pkey',
+      // 0061: the live brand lookup.
+      'idx_brands_active',
       'idx_brands_brand_name_key',
       'shop_slug_1',
     ]);
@@ -507,6 +509,7 @@ describeLive('brands and brand_routes on PostgreSQL (#6412 Part 4a)', () => {
           'shop_slug_1',
           'brand_route_country_integration_unique',
           'brand_route_resolver_priority',
+          'idx_brands_active',
         ],
       ],
     );
@@ -527,6 +530,9 @@ describeLive('brands and brand_routes on PostgreSQL (#6412 Part 4a)', () => {
     );
     expect(byName.get('brand_route_resolver_priority')).toContain(
       'USING btree (brand_id, country, enabled, priority, created_at)',
+    );
+    expect(byName.get('idx_brands_active')).toContain(
+      'USING btree (id) WHERE (disabled IS NOT TRUE)',
     );
   });
 

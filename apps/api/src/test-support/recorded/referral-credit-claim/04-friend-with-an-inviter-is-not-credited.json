@@ -1,0 +1,26 @@
+{
+  "call": {
+    "port": "UserServiceAuxPort",
+    "method": "creditReferralClaimNow",
+    "friendInviter": "69098a000000000000000003",
+    "input": {
+      "friendId": "69098a000000000000000001",
+      "inviterId": "69098a000000000000000002",
+      "now": "2026-12-10T04:59:00.000Z",
+      "evidence": "friend_named",
+      "masked": "",
+      "namedBy": ""
+    }
+  },
+  "output": {
+    "credited": false,
+    "reason": "already_referred"
+  },
+  "effects": {
+    "trail": {
+      "referredBy": "69098a000000000000000003",
+      "claims": [],
+      "joinPoints": []
+    }
+  }
+}
