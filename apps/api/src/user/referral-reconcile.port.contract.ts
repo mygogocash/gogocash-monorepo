@@ -31,6 +31,25 @@ export interface ReferralReconcileContractHarness {
     conversionStatus: string,
   ) => Promise<void>;
   readUserReferredBy: (userId: Types.ObjectId) => Promise<string | null>;
+  /**
+   * #9097: seeds a member whose inviter was stored as a value that is not a
+   * string: an explicit `null`, or an ObjectId. MongoDB holds the value
+   * itself. PostgreSQL holds it in the inviter markers beside `referred_by`
+   * (`referred_by_kind`, `referred_by_raw`, `stored_null_keys`), written by
+   * the move's own encoder.
+   */
+  seedStoredInviter: (
+    userId: Types.ObjectId,
+    referredBy: null | Types.ObjectId,
+  ) => Promise<void>;
+  /**
+   * The member's inviter as the store's member read decodes it, markers
+   * included: `{ stored: false }` when the member has none, otherwise the
+   * stored value, with an ObjectId given as its hex string.
+   */
+  readStoredInviter: (
+    userId: Types.ObjectId,
+  ) => Promise<{ stored: false } | { stored: true; value: string | null }>;
   countOutboxRows: (
     sourceType: string,
     sourceEventId: string,
@@ -262,6 +281,64 @@ export function describeReferralReconcilePortContract(
         await harness.port().clearInviterIfStill(friend, inviter.toHexString()),
       ).toBe(true);
       expect(await harness.readUserReferredBy(friend)).toBeNull();
+    });
+
+    /*
+     * #9097: a member the move kept with a stored null inviter. The write
+     * leaves every member read decoding the inviter it wrote, and the
+     * take-back leaves no inviter at all, as MongoDB's `$set` and `$unset`
+     * do. A marker left behind would still read as a stored null.
+     */
+    it('setInviterIfUnset over a stored null inviter reads back as that inviter, and its take-back as none (#9097)', async () => {
+      const friend = new Types.ObjectId();
+      const inviter = new Types.ObjectId();
+      await harness.seedStoredInviter(friend, null);
+      expect(await harness.readStoredInviter(friend)).toEqual({
+        stored: true,
+        value: null,
+      });
+
+      expect(
+        await harness.port().setInviterIfUnset(friend, inviter.toHexString()),
+      ).toBe(true);
+      expect(await harness.readStoredInviter(friend)).toEqual({
+        stored: true,
+        value: inviter.toHexString(),
+      });
+
+      expect(
+        await harness.port().clearInviterIfStill(friend, inviter.toHexString()),
+      ).toBe(true);
+      expect(await harness.readStoredInviter(friend)).toEqual({
+        stored: false,
+      });
+    });
+
+    /*
+     * #9097: an inviter stored as an ObjectId is an inviter. MongoDB's "no
+     * inviter yet" filter does not match it, so the member is already
+     * referred: the nightly repair neither picks the member up nor writes
+     * over that inviter, and its take-back leaves it alone.
+     */
+    it('counts an inviter stored as an ObjectId as already referred (#9097)', async () => {
+      const friend = new Types.ObjectId();
+      const inviter = new Types.ObjectId();
+      const other = new Types.ObjectId();
+      await harness.seedStoredInviter(friend, inviter);
+
+      expect(await harness.port().findUsersWithoutInviter([friend], 5)).toEqual(
+        [],
+      );
+      expect(
+        await harness.port().setInviterIfUnset(friend, other.toHexString()),
+      ).toBe(false);
+      expect(
+        await harness.port().clearInviterIfStill(friend, inviter.toHexString()),
+      ).toBe(false);
+      expect(await harness.readStoredInviter(friend)).toEqual({
+        stored: true,
+        value: inviter.toHexString(),
+      });
     });
 
     /*

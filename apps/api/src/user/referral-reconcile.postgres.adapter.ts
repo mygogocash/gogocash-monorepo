@@ -17,6 +17,7 @@ import {
   type UserPgPrisma,
   utcCol,
 } from './pg-sql';
+import { pgInviterSetSql } from './inviter-write-pg.helpers';
 import type { InviterRow } from './referral-chain';
 import {
   isReferralMemberStep,
@@ -135,6 +136,7 @@ export class PostgresReferralReconcileAdapter extends ReferralReconcilePort {
             FROM ${this.usersTable}
             WHERE id IN (${join(hexIds)})
               AND (referred_by IS NULL OR referred_by = '')
+              AND referred_by_raw IS NULL
               AND merged_into_user_id IS NULL
               AND merged_into_user_id_raw IS NULL
             ${limitClause}`,
@@ -217,9 +219,10 @@ export class PostgresReferralReconcileAdapter extends ReferralReconcilePort {
   ): Promise<boolean> {
     const updated = await this.prisma.$executeRaw(
       pgSql`UPDATE ${this.usersTable}
-            SET referred_by = ${inviterId}
+            SET ${pgInviterSetSql(inviterId)}
             WHERE id = ${friendId.toHexString()}
-              AND (referred_by IS NULL OR referred_by = '')`,
+              AND (referred_by IS NULL OR referred_by = '')
+              AND referred_by_raw IS NULL`,
     );
     return updated > 0;
   }
@@ -230,9 +233,10 @@ export class PostgresReferralReconcileAdapter extends ReferralReconcilePort {
   ): Promise<boolean> {
     const updated = await this.prisma.$executeRaw(
       pgSql`UPDATE ${this.usersTable}
-            SET referred_by = NULL
+            SET ${pgInviterSetSql(null)}
             WHERE id = ${friendId.toHexString()}
-              AND referred_by = ${inviterId}`,
+              AND referred_by = ${inviterId}
+              AND referred_by_raw IS NULL`,
     );
     return updated > 0;
   }

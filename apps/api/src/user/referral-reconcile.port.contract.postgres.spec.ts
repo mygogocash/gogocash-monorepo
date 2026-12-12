@@ -21,6 +21,12 @@ import {
   executeReferralReconcile,
   ReferralReconcileService,
 } from './referral-reconcile.service';
+import {
+  adminRepairInviterWrites,
+  expectSameInviterMarkers,
+  seedImportedMember,
+} from './testing/inviter-markers.postgres.kit';
+import { decodeUserRow } from './user-account.postgres.adapter';
 
 const skipReason = postgresTestSkipReason();
 const describePostgres = skipReason === null ? describe : describe.skip;
@@ -143,6 +149,23 @@ describePostgres('PostgresReferralReconcileAdapter on PostgreSQL', () => {
       );
       return res.rows[0]?.referred_by ?? null;
     },
+    seedStoredInviter: async (userId, referredBy) => {
+      await seedImportedMember(pool, schema, userId, referredBy);
+    },
+    readStoredInviter: async (userId) => {
+      const res = await pool.query<Parameters<typeof decodeUserRow>[0]>(
+        `SELECT * FROM "${schema}".users WHERE id = $1`,
+        [userId.toHexString()],
+      );
+      const row = res.rows[0];
+      if (!row) throw new Error('no such member');
+      const decoded = decodeUserRow(row);
+      if (!('referred_by' in decoded)) return { stored: false };
+      const value: unknown = decoded.referred_by;
+      if (value === null) return { stored: true, value: null };
+      if (typeof value === 'string') return { stored: true, value };
+      throw new Error(`unexpected stored inviter: ${String(value)}`);
+    },
     countOutboxRows: async (sourceType, sourceEventId) => {
       const res = await pool.query<{ count: string }>(
         `SELECT count(*)::text AS count FROM "${schema}".quest_outbox
@@ -250,6 +273,89 @@ describePostgres('PostgresReferralReconcileAdapter on PostgreSQL', () => {
       `SELECT count(*)::text AS count FROM "${schema}".quest_outbox`,
     );
     expect(res.rows[0]?.count).toBe('0');
+  });
+
+  /*
+   * #9097: the nightly repair's writes keep the inviter markers of migration
+   * 0055 in step with `referred_by`, as the admin repair's writes do. Each
+   * case seeds two members alike with the move's encoder, writes one through
+   * this port and the other through the admin repair, and reads both
+   * markers back.
+   */
+  describe('inviter markers beside referred_by (#9097)', () => {
+    const seedImported = (
+      id: Types.ObjectId,
+      referredBy?: string | null | Types.ObjectId,
+    ) => seedImportedMember(pool, schema, id, referredBy);
+    const adminRepair = () => adminRepairInviterWrites(pool, schema);
+    const expectSameMarkers = (friend: Types.ObjectId, twin: Types.ObjectId) =>
+      expectSameInviterMarkers(pool, schema, friend, twin);
+
+    it.each<[string, string | null | undefined]>([
+      ['no inviter', undefined],
+      ['a stored null inviter', null],
+      ['an empty inviter', ''],
+    ])(
+      'a write over %s leaves the markers the admin repair leaves',
+      async (_case, stored) => {
+        const friend = new Types.ObjectId();
+        const twin = new Types.ObjectId();
+        const inviter = new Types.ObjectId().toHexString();
+        await seedImported(friend, stored);
+        await seedImported(twin, stored);
+
+        expect(await adapter.setInviterIfUnset(friend, inviter)).toBe(true);
+        expect(
+          await adminRepair().setInviterIfUnset(twin.toHexString(), inviter),
+        ).toBe(true);
+
+        expect(await expectSameMarkers(friend, twin)).toMatchObject({
+          referred_by: inviter,
+          referred_by_kind: null,
+          referred_by_raw: null,
+          stored_null_keys: null,
+        });
+      },
+    );
+
+    it.each<[string, 'imported' | 'written']>([
+      ['an inviter the move kept as a string', 'imported'],
+      ['an inviter written over a stored null', 'written'],
+    ])(
+      'a take-back of %s leaves the markers the admin repair leaves',
+      async (_case, how) => {
+        const friend = new Types.ObjectId();
+        const twin = new Types.ObjectId();
+        const inviter = new Types.ObjectId().toHexString();
+        if (how === 'imported') {
+          await seedImported(friend, inviter);
+          await seedImported(twin, inviter);
+        } else {
+          await seedImported(friend, null);
+          await seedImported(twin, null);
+          expect(await adapter.setInviterIfUnset(friend, inviter)).toBe(true);
+          expect(
+            await adminRepair().setInviterIfUnset(twin.toHexString(), inviter),
+          ).toBe(true);
+        }
+
+        expect(await adapter.clearInviterIfStill(friend, inviter)).toBe(true);
+        expect(
+          await adminRepair().restoreInviterIfStill(
+            twin.toHexString(),
+            inviter,
+            null,
+          ),
+        ).toBe(true);
+
+        expect(await expectSameMarkers(friend, twin)).toMatchObject({
+          referred_by: null,
+          referred_by_kind: null,
+          referred_by_raw: null,
+          stored_null_keys: null,
+        });
+      },
+    );
   });
 
   /*
