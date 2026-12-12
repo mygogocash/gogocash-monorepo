@@ -109,8 +109,8 @@ describe("profileIdentity > resolveProfileEmail", () => {
   });
 
   it("given backend mode with session.email > then shows the real email, never the fixture", () => {
-    expect(resolveProfileEmail({ email: "jan.phatsar@gmail.com" })).toBe("jan.phatsar@gmail.com");
-    expect(resolveProfileEmail({ email: "jan.phatsar@gmail.com" })).not.toBe(FIXTURE_PROFILE_EMAIL);
+    expect(resolveProfileEmail({ email: "app.member@example.com" })).toBe("app.member@example.com");
+    expect(resolveProfileEmail({ email: "app.member@example.com" })).not.toBe(FIXTURE_PROFILE_EMAIL);
   });
 
   it("given backend mode without session.email > then returns empty (placeholder), not the fixture", () => {

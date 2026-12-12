@@ -43,31 +43,33 @@ describe("searchGlobalAdminCatalog", () => {
       data: [
         {
           _id: "652a3ed1d92d82000b8b5035",
-          email: "prajuabmon@gmail.com",
+          email: "mcb.member@example.com",
           firstName: "C",
           lastName: "P",
         },
       ],
     });
 
-    const result = await searchGlobalAdminCatalog("prajuabmon@gmail.com", {
+    const result = await searchGlobalAdminCatalog("mcb.member@example.com", {
       getUsers: vi.fn().mockResolvedValue({ data: [] }),
       getOffers: vi.fn().mockResolvedValue({ data: [] }),
       getWithdraws: vi.fn().mockResolvedValue({ data: [] }),
       listMyCashbackUsers,
       universalSearch: vi
         .fn()
-        .mockResolvedValue(emptyUniversalSearchResult("prajuabmon@gmail.com")),
+        .mockResolvedValue(
+          emptyUniversalSearchResult("mcb.member@example.com"),
+        ),
     });
 
     expect(listMyCashbackUsers).toHaveBeenCalledWith({
       page: 1,
       limit: 5,
-      search: "prajuabmon@gmail.com",
+      search: "mcb.member@example.com",
     });
     expect(result.users).toEqual([]);
     expect(result.mycashbackUsers).toHaveLength(1);
-    expect(result.mycashbackUsers[0]?.email).toBe("prajuabmon@gmail.com");
+    expect(result.mycashbackUsers[0]?.email).toBe("mcb.member@example.com");
   });
 
   it("given MyCashback list fails > then still returns GoGoCash users and brands", async () => {

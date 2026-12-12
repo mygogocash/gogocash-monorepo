@@ -39,7 +39,7 @@ const window = {
 };
 
 const PII = {
-  email: 'somchai.jaidee@gmail.com',
+  email: 'somchai.jaidee@example.com',
   phone: '081-234-5678',
   nationalId: '1-1037-00123-45-6',
   bank: 'SCB 123-4-56789-0',
@@ -184,7 +184,7 @@ describe('buildSupportDigestThreadRow (#4919 G1)', () => {
       'id_line',
       'somchai',
       'jaidee',
-      'gmail',
+      'example',
       '234-5678',
       '2345678',
       '56789',
@@ -800,7 +800,7 @@ describe('claims (#4919 G2)', () => {
       'THB',
       'somchai',
       'jaidee',
-      'gmail',
+      'example',
       '234-5678',
       '0812345678',
       'storage.googleapis',

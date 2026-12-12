@@ -1486,7 +1486,7 @@ export const mockWithdrawDetail = {
     emails: [
       "alice@example.com",
       "alice.smith@work.example.com",
-      "a.smith.personal@gmail.com",
+      "a.smith.personal@example.com",
     ],
     mobiles: ["+66812345678", "+66898765432"],
     fullName: "Alice Smith",
