@@ -251,7 +251,8 @@ const JOIN_POINTS_EVIDENCE: ReadonlySet<string> = new Set([
   'friend_named',
 ]);
 
-function evidenceEarnsJoinPoints(evidence: unknown): boolean {
+/** The one check both stores make before queueing join points (#9098). */
+export function evidenceEarnsJoinPoints(evidence: unknown): boolean {
   return typeof evidence === 'string' && JOIN_POINTS_EVIDENCE.has(evidence);
 }
 
