@@ -251,10 +251,15 @@ const short = (sha) => sha.slice(0, 10);
 /** Runs a command; returns the exit code: 0, or 1 for a refusal or any error. */
 export function main(argv, { cwd = process.cwd(), log = console.log, error = console.error } = {}) {
   const git = (args, options) => runGit(cwd, args, options);
-  let options = {};
-  let command;
+  // Read before parseArguments can refuse, pairing flags the way it does, so
+  // a check whose arguments are refused still leaves verdict=error.
+  const command = argv[0];
+  let githubOutput;
+  for (let at = 1; at < argv.length; at += 2) {
+    if (argv[at] === "--github-output") githubOutput = argv[at + 1];
+  }
   try {
-    ({ command, options } = parseArguments(argv));
+    const { options } = parseArguments(argv);
     requireCommit(git, options.base, "--base");
     requireCommit(git, options.release, "--release");
     const changed = migrationChanges(git, options.base, options.release);
@@ -289,9 +294,9 @@ export function main(argv, { cwd = process.cwd(), log = console.log, error = con
   } catch (failure) {
     const message = failure instanceof Error ? failure.message : String(failure);
     // A check that could not decide still leaves a verdict, and it never passes.
-    if (command === "check" && options["github-output"]) {
+    if (command === "check" && githubOutput) {
       try {
-        appendFileSync(options["github-output"], "verdict=error\n");
+        appendFileSync(githubOutput, "verdict=error\n");
       } catch {
         // The exit code below still refuses.
       }

@@ -303,6 +303,15 @@ test("check fails closed with verdict=error on a SHA that is not a commit here, 
   assert.equal(short.outputs, "verdict=error\n");
   assert.match(short.out, /--base must be a full 40-hex commit SHA/);
 
+  // An argument the check refuses still leaves the verdict; scope writes none.
+  const refused = runGate(root, ["check", "--unknown", "value", "--base", base, "--release", base]);
+  assert.equal(refused.status, 1, refused.out);
+  assert.equal(refused.outputs, "verdict=error\n");
+  assert.match(refused.out, /unknown or incomplete argument --unknown/);
+  const scopeRefused = runGate(root, ["scope", "--unknown", "value", "--base", base, "--release", base]);
+  assert.equal(scopeRefused.status, 1, scopeRefused.out);
+  assert.equal(scopeRefused.outputs, "");
+
   const usage = runGate(root, ["promote", "--base", base, "--release", base]);
   assert.equal(usage.status, 1, usage.out);
   assert.equal(usage.outputs, "", "an unknown command writes no verdict");
