@@ -56,8 +56,7 @@ describePostgres('PostgresReferralReconcileAdapter on PostgreSQL', () => {
   });
 
   afterAll(async () => {
-    await pool?.end().catch(() => undefined);
-    await server?.stop().catch(() => undefined);
+    await server?.stop();
   });
 
   beforeEach(async () => {

@@ -76,8 +76,7 @@ describePostgres('repaired join points on PostgreSQL (#9114)', () => {
   });
 
   afterAll(async () => {
-    await pool?.end().catch(() => undefined);
-    await server?.stop().catch(() => undefined);
+    await server?.stop();
   });
 
   it('pays the inviter for the row the repair queues, as the drain hands it over', async () => {
