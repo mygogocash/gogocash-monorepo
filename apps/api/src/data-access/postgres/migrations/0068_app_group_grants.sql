@@ -136,11 +136,13 @@ BEGIN
           role_name);
       END IF;
     END LOOP;
+    -- INSERT and UPDATE can be granted on one column, which
+    -- has_table_privilege does not see; DELETE and TRUNCATE cannot.
     SELECT string_agg(r.rolname, ', ' ORDER BY r.rolname) INTO left_over
       FROM pg_roles r
      WHERE r.rolname = ANY (app_roles)
-       AND (has_table_privilege(r.oid, 'schema_migrations', 'INSERT')
-            OR has_table_privilege(r.oid, 'schema_migrations', 'UPDATE')
+       AND (has_any_column_privilege(r.oid, 'schema_migrations', 'INSERT')
+            OR has_any_column_privilege(r.oid, 'schema_migrations', 'UPDATE')
             OR has_table_privilege(r.oid, 'schema_migrations', 'DELETE')
             OR has_table_privilege(r.oid, 'schema_migrations', 'TRUNCATE'));
     IF left_over IS NOT NULL THEN

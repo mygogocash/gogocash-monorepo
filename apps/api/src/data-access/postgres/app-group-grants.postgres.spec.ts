@@ -600,6 +600,49 @@ describeLocal('0068_app_group_grants.sql on PostgreSQL', () => {
       expect(await grantsOn(schema, 'schema_migrations')).toEqual(record);
     });
 
+    it.each([
+      ['INSERT', 'name', 'gogocash_worker'],
+      ['UPDATE', 'sha256', 'gogocash_api_b'],
+    ] as const)(
+      'stops when an app role can still %s one column of schema_migrations through a grant that a role other than the owner made, and changes nothing',
+      async (privilege, column, login) => {
+        const schema = await productionSchema(
+          `othercol${privilege.toLowerCase()}`,
+        );
+        await expect(
+          runAs(
+            'gogocash_migrator',
+            schema,
+            `GRANT ${privilege} ON schema_migrations TO spec_grantor WITH GRANT OPTION`,
+          ),
+        ).resolves.toBe('ok');
+        await expect(
+          runAs(
+            'spec_grantor',
+            schema,
+            `GRANT ${privilege} (${column}) ON schema_migrations TO ${login}`,
+          ),
+        ).resolves.toBe('ok');
+        const record = await grantsOn(schema, 'schema_migrations');
+        expect(await columnGrantsOn(schema, 'schema_migrations')).toBe(1);
+
+        const failure = await runMigrations(poolAs('neondb_owner'), schema, {
+          apply: true,
+        }).catch((error: unknown) => error);
+
+        expect(failure).toMatchObject({ reason: 'failed' });
+        const message = (failure as MigrationRunnerError).message;
+        expect(message).toContain(FILE);
+        expect(message).toContain('P0001');
+        expect(await recorded(schema)).toBe(false);
+        expect(await ownerOf(schema, 'admin_access_requests')).toBe(
+          'neondb_owner',
+        );
+        expect(await grantsOn(schema, 'schema_migrations')).toEqual(record);
+        expect(await columnGrantsOn(schema, 'schema_migrations')).toBe(1);
+      },
+    );
+
     it("on the preview branch's layout (the migrator owns no table), keeps the owner and fixes only the grants", async () => {
       const schema = await previewSchema('preview');
       const before = await everythingElse(schema);
@@ -649,8 +692,8 @@ describeLocal('0068_app_group_grants.sql on PostgreSQL', () => {
         `SELECT r.rolname
            FROM pg_roles r
           WHERE r.rolname = ANY ($1::text[])
-            AND (has_table_privilege(r.oid, $2, 'INSERT')
-              OR has_table_privilege(r.oid, $2, 'UPDATE')
+            AND (has_any_column_privilege(r.oid, $2, 'INSERT')
+              OR has_any_column_privilege(r.oid, $2, 'UPDATE')
               OR has_table_privilege(r.oid, $2, 'DELETE')
               OR has_table_privilege(r.oid, $2, 'TRUNCATE'))`,
         [APP_ROLES, `"${schema}".schema_migrations`],
