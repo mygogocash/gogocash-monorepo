@@ -90,6 +90,10 @@ test('the join passes three consistent shards whose merged coverage meets the th
     const runnerRoot = '/runner/apps/api/src';
     const list = join(dir, 'list.json');
     writeFileSync(list, JSON.stringify(['a.spec.ts', 'b.spec.ts', 'c.spec.ts'].map((file) => join(rootDir, file))));
+    const plan = join(dir, 'plan.json');
+    const fullPlan = JSON.stringify({ scope: 'full', reason: 'a push run takes every spec', total: 3, specs: [] });
+    const affectedPlan = (specs) => JSON.stringify({ scope: 'affected', reason: `${specs.length} of 3392 specs are affected`, total: 3392, specs });
+    writeFileSync(plan, fullPlan);
     const counts = {
       numTotalTestSuites: 1,
       numPassedTestSuites: 1,
@@ -127,7 +131,7 @@ test('the join passes three consistent shards whose merged coverage meets the th
     };
     const run = () => {
       const lines = [];
-      const code = main(['join', '--shards', '3', '--dir', dir, '--list', list], {
+      const code = main(['join', '--shards', '3', '--dir', dir, '--list', list, '--plan', plan], {
         repoRoot,
         log: (line) => lines.push(line),
         error: (line) => lines.push(line),
@@ -146,6 +150,21 @@ test('the join passes three consistent shards whose merged coverage meets the th
     result = run();
     assert.equal(result.code, 1);
     assert.match(result.out, /::error::the merged coverage misses apps\/api's coverageThreshold: Jest: Coverage for statements/);
+
+    // The same shards under an affected plan of their three specs pass: the
+    // thresholds hold for the whole suite, so the push to main checks them.
+    writeFileSync(plan, affectedPlan(['src/a.spec.ts', 'src/b.spec.ts', 'src/c.spec.ts']));
+    result = run();
+    assert.equal(result.code, 0, result.out);
+    assert.match(result.out, /every shard passed and every affected spec file ran exactly once/);
+    assert.doesNotMatch(result.out, /meets the thresholds/);
+    // An affected plan must be exactly jest's list.
+    writeFileSync(plan, affectedPlan(['src/a.spec.ts', 'src/b.spec.ts', 'src/d.spec.ts']));
+    result = run();
+    assert.equal(result.code, 1, result.out);
+    assert.match(result.out, /::error::the plan picks d\.spec\.ts, but jest does not list it/);
+    assert.match(result.out, /::error::jest lists c\.spec\.ts, but the plan does not pick it/);
+    writeFileSync(plan, fullPlan);
 
     // Shard 3 hits 60 to 99 again, but its map has no count for statement
     // 99. Summed with `+=`, that count was NaN, which istanbul took as one
@@ -180,6 +199,8 @@ test('the shard command in ci.yml runs under jest and writes the report and cove
   assert.notEqual(small, command);
   const temp = mkdtempSync(join(tmpdir(), 'api-shard-run-'));
   try {
+    // The plan step's file for a push: every spec, so the step adds nothing.
+    writeFileSync(join(temp, 'api-unit-plan.json'), JSON.stringify({ scope: 'full', reason: 'a push run takes every spec', total: 3392, specs: [] }));
     const run = spawnSync('bash', ['-e', '-c', small], {
       cwd: repoRoot,
       env: { ...process.env, RUNNER_TEMP: temp },

@@ -231,6 +231,21 @@ const apiShardFlags = (index) => [
 ];
 /** The words of a shell script, with its line continuations joined. */
 const shellWords = (script) => script.replace(/\\\n/g, ' ').trim().split(/\s+/);
+/**
+ * A shard step's script, pinned whole: it writes the plan's jest arguments
+ * (scripts/ci/api-unit-affected.mjs) to a file, reads them into SCOPE, then
+ * runs test:ci with the shard flags and SCOPE last.
+ */
+const API_PLAN = '"$RUNNER_TEMP/api-unit-plan.json"';
+const API_SCOPE_LINES = [
+  'set -euo pipefail',
+  `node scripts/ci/api-unit-affected.mjs jest-args --plan ${API_PLAN} > "$RUNNER_TEMP/api-unit-args"`,
+  'mapfile -t SCOPE < "$RUNNER_TEMP/api-unit-args"',
+];
+/** The words of a shard step's jest command, from `npm` on. */
+const apiShardJestWords = (script) => shellWords(script.slice(script.indexOf('npm run test:ci')));
+/** The plan step every shard and the join run, on the same checkout. */
+const API_PLAN_RUN = `node scripts/ci/api-unit-affected.mjs plan --event "$EVENT" --out ${API_PLAN}`;
 
 const CI = '.depot/workflows/ci.yml';
 const SETUP = '.depot/actions/setup-node-monorepo/action.yml';
@@ -1748,7 +1763,7 @@ test('coverage thresholds keep their floors and apply unless a shard runs', () =
 
 test('the api test shards run test:ci with 4 workers, and the local test script keeps 2', () => {
   for (let index = 1; index <= API_SHARDS; index += 1) {
-    const words = shellWords(workflowStepScript(read(CI), `Run shard ${index} of ${API_SHARDS}`));
+    const words = apiShardJestWords(workflowStepScript(read(CI), `Run shard ${index} of ${API_SHARDS}`));
     assert.deepEqual(words.slice(0, 6), ['npm', 'run', 'test:ci', '-w', 'gogocash-api', '--'], `shard ${index} must run the CI script`);
   }
   const scripts = JSON.parse(read('apps/api/package.json')).scripts;
@@ -1843,22 +1858,31 @@ test('api · tests: the join needs every shard and fails unless each one succeed
   assert.match(download, new RegExp(`^ {10}pattern: ${SHARD_ARTIFACT}\\*$`, 'm'));
   assert.match(download, /^ {10}path: \$\{\{ runner\.temp \}\}\/api-test-shards$/m);
   assert.doesNotMatch(download, /merge-multiple/, 'each shard keeps its own folder, the one the join reads');
+  const plan = stepBlock(join, 'Pick the api spec files');
+  assert.equal(runLines(plan)[0], API_PLAN_RUN, 'the join plans as the shards do');
+  assert.match(plan, /^ {8}id: plan$/m);
+  assert.match(plan, /^ {10}EVENT: \$\{\{ github\.event_name \}\}$/m);
+  assert.match(join, /^ {4}outputs:\n {6}scope: \$\{\{ steps\.plan\.outputs\.scope \}\}$/m, 'CI gate reads the scope the join planned');
   assert.equal(
-    runLines(stepBlock(join, 'List every api spec file'))[0],
-    'npm run test:ci -w gogocash-api -- --listTests --json --outputFile="$RUNNER_TEMP/api-spec-files.json"',
+    workflowStepScript(ci, 'List every api spec file'),
+    [
+      ...API_SCOPE_LINES,
+      'npm run test:ci -w gogocash-api -- --listTests --json --outputFile="$RUNNER_TEMP/api-spec-files.json" "${SCOPE[@]}"',
+    ].join('\n'),
     "the join takes jest's own list, from the shards' command without --shard",
   );
   assert.equal(
     runLines(stepBlock(join, 'Join the shards and enforce the coverage thresholds'))[0],
-    `node scripts/ci/api-test-shards.mjs join --shards ${API_SHARDS} --dir "$RUNNER_TEMP/api-test-shards" --list "$RUNNER_TEMP/api-spec-files.json"`,
+    `node scripts/ci/api-test-shards.mjs join --shards ${API_SHARDS} --dir "$RUNNER_TEMP/api-test-shards" --list "$RUNNER_TEMP/api-spec-files.json" --plan ${API_PLAN}`,
   );
   const order = [
     'Require every shard to have passed',
     "Download every shard's coverage and file lists",
+    'Pick the api spec files',
     'List every api spec file',
     'Join the shards and enforce the coverage thresholds',
   ].map((name) => steps.findIndex((step) => step.includes(`- name: ${name}`)));
-  assert.deepEqual([...order].sort((a, b) => a - b), order, 'results, download, list, then join');
+  assert.deepEqual([...order].sort((a, b) => a - b), order, 'results, download, plan, list, then join');
   assert.equal(order.at(-1), steps.length - 1, 'the join is the last step');
 });
 
@@ -1948,15 +1972,21 @@ test('api · tests: each shard job is the old api-test job plus the shard flags,
     assert.doesNotMatch(block, /continue-on-error|\|\| true|set \+e/, `${job} must fail when its tests fail`);
     assert.doesNotMatch(block, /^ {8}if:/m, `no step of ${job} may be skipped`);
     const steps = jobSteps(block);
-    assert.equal(steps.length, 4, `${job}: checkout, setup, the tests, the upload`);
+    assert.equal(steps.length, 5, `${job}: checkout, setup, the plan, the tests, the upload`);
     assert.match(steps[0], /^ {6}- uses: actions\/checkout@[0-9a-f]{40} /);
+    assert.match(steps[0], /^ {10}fetch-depth: 2$/m, `${job}: the plan reads the merge commit's first parent`);
     assert.match(steps[1], /^ {6}- uses: \.\/\.depot\/actions\/setup-node-monorepo\s*$/);
+    assert.match(steps[2], /^ {6}- name: Pick the api spec files$/m);
+    assert.equal(runLines(steps[2])[0], API_PLAN_RUN, `${job} plans from the event and the change`);
+    assert.match(steps[2], /^ {10}EVENT: \$\{\{ github\.event_name \}\}$/m);
+    const script = workflowStepScript(ci, `Run shard ${index} of ${API_SHARDS}`);
+    assert.deepEqual(script.split('\n').slice(0, API_SCOPE_LINES.length), API_SCOPE_LINES, `${job} reads the plan's jest arguments, failing if it cannot`);
     assert.deepEqual(
-      shellWords(workflowStepScript(ci, `Run shard ${index} of ${API_SHARDS}`)),
-      ['npm', 'run', 'test:ci', '-w', 'gogocash-api', '--', ...apiShardFlags(index)],
-      `${job} must run test:ci with the shard flags and nothing else`,
+      apiShardJestWords(script),
+      ['npm', 'run', 'test:ci', '-w', 'gogocash-api', '--', ...apiShardFlags(index), '"${SCOPE[@]}"'],
+      `${job} must run test:ci with the shard flags and the plan's scope, and nothing else`,
     );
-    const upload = steps[3];
+    const upload = steps[4];
     assert.match(upload, /^ {8}uses: actions\/upload-artifact@[0-9a-f]{40} /m);
     assert.match(upload, new RegExp(`^ {10}name: ${SHARD_ARTIFACT}${index}$`, 'm'), 'the name the join downloads and reads');
     for (const file of ['coverage-final.json', SHARD_REPORT]) {
@@ -2126,9 +2156,11 @@ test('api · tests: the join fails on a missing shard, a failed shard, a stray s
     };
     const list = join(dir, 'list.json');
     writeFileSync(list, JSON.stringify(files.flat().map((file) => join(apiRoot, file))));
+    const fullPlan = join(dir, 'plan.json');
+    writeFileSync(fullPlan, JSON.stringify({ scope: 'full', reason: 'a push run takes every spec', total: 3, specs: [] }));
     const run = () => {
       const lines = [];
-      const code = apiTestShardsMain(['join', '--shards', '3', '--dir', dir, '--list', list], {
+      const code = apiTestShardsMain(['join', '--shards', '3', '--dir', dir, '--list', list, '--plan', fullPlan], {
         log: (line) => lines.push(line),
         error: (line) => lines.push(line),
       });
@@ -2172,6 +2204,8 @@ test('api · tests: the join fails when no shard loaded a source file or the mer
     const specs = ['a.spec.ts', 'b.spec.ts', 'c.spec.ts'];
     const list = join(dir, 'list.json');
     writeFileSync(list, JSON.stringify(specs.map((file) => join(apiRoot, file))));
+    const fullPlan = join(dir, 'plan.json');
+    writeFileSync(fullPlan, JSON.stringify({ scope: 'full', reason: 'a push run takes every spec', total: 3, specs: [] }));
     const results = {
       numTotalTestSuites: 1,
       numPassedTestSuites: 1,
@@ -2197,7 +2231,7 @@ test('api · tests: the join fails when no shard loaded a source file or the mer
       });
     const run = () => {
       const lines = [];
-      const code = apiTestShardsMain(['join', '--shards', '3', '--dir', dir, '--list', list], {
+      const code = apiTestShardsMain(['join', '--shards', '3', '--dir', dir, '--list', list, '--plan', fullPlan], {
         log: (line) => lines.push(line),
         error: (line) => lines.push(line),
       });
@@ -8198,14 +8232,20 @@ test('CI gate names the merge commit a pull request run tested, and the pull req
   assert.deepEqual(steps.map(stepTitle), [
     'Require every gate job to have passed (or been skipped)',
     'Record the tested merge commit (pull request runs)',
+    'Say that the push to main reruns every api spec (affected api tests)',
     'Name the reused pull request run (identical-tree push to main)',
   ]);
-  // Only the first step reads a job result; both new steps run only after it passed.
+  // Only the first step reads a job result; the later steps run only after it passed.
   assert.deepEqual(gateResultReferences(steps.slice(1).join('\n')), []);
-  assert.equal(stepCondition(steps[1]), "github.event_name == 'pull_request'");
+  // A run whose api tests took only the affected specs writes no tested line,
+  // so the push to main that merges it runs every job, the full api suite and
+  // its coverage thresholds included (scripts/ci/api-unit-affected.mjs).
+  assert.equal(stepCondition(steps[1]), "github.event_name == 'pull_request' && needs.api-test.outputs.scope != 'affected'");
   assert.deepEqual(ciStepEnv(steps[1]), { TESTED: '${{ github.sha }}' });
-  assert.equal(stepCondition(steps[2]), "needs.changes.outputs.reuse == 'true'");
-  assert.deepEqual(ciStepEnv(steps[2]), {
+  assert.equal(stepCondition(steps[2]), "github.event_name == 'pull_request' && needs.api-test.outputs.scope == 'affected'");
+  assert.doesNotMatch(steps[2], /Tested commit/, 'the affected note never writes the line a main push reuses');
+  assert.equal(stepCondition(steps[3]), "needs.changes.outputs.reuse == 'true'");
+  assert.deepEqual(ciStepEnv(steps[3]), {
     PR: '${{ needs.changes.outputs.reuse-pr }}',
     CHECK_RUN: '${{ needs.changes.outputs.reuse-check-run }}',
     MERGE_COMMIT: '${{ needs.changes.outputs.reuse-merge-commit }}',

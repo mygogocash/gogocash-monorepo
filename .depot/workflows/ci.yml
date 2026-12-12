@@ -345,19 +345,33 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # The merge commit and its first parent: the plan reads the change.
+          fetch-depth: 2
           persist-credentials: false
       - uses: ./.depot/actions/setup-node-monorepo
+      # Every spec on a push to main; on a pull request, the specs it can
+      # affect (scripts/ci/api-unit-affected.mjs, which says when it takes
+      # them all). The join runs the same plan on the same checkout.
+      - name: Pick the api spec files
+        env:
+          EVENT: ${{ github.event_name }}
+        run: node scripts/ci/api-unit-affected.mjs plan --event "$EVENT" --out "$RUNNER_TEMP/api-unit-plan.json"
       # test:ci, never plain test: it carries the same coverage flags and #853 OOM
       # guards as test:cov, with 4 workers on this 4-vCPU runner (test keeps 2).
       # Then the shard flags: this shard's slice, no thresholds here, and the
       # coverage plus the reporter's file lists written to one folder. Jest
       # resolves a reporter path from its rootDir (apps/api/src), so the
-      # reporter goes in as an absolute path from the checkout.
+      # reporter goes in as an absolute path from the checkout. Last, the
+      # plan's scope: nothing for every spec, or --runTestsByPath and the
+      # affected specs, which jest then slices like the full list.
       - name: Run shard 1 of 3
         run: |
+          set -euo pipefail
+          node scripts/ci/api-unit-affected.mjs jest-args --plan "$RUNNER_TEMP/api-unit-plan.json" > "$RUNNER_TEMP/api-unit-args"
+          mapfile -t SCOPE < "$RUNNER_TEMP/api-unit-args"
           npm run test:ci -w gogocash-api -- --shard=1/3 --coverageThreshold='{}' \
             --coverageReporters=json --coverageDirectory="$RUNNER_TEMP/api-test-shard" \
-            --reporters=default --reporters="$PWD/scripts/ci/api-test-shard-reporter.mjs"
+            --reporters=default --reporters="$PWD/scripts/ci/api-test-shard-reporter.mjs" "${SCOPE[@]}"
       - name: Upload the shard's coverage and file lists
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
@@ -379,19 +393,33 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # The merge commit and its first parent: the plan reads the change.
+          fetch-depth: 2
           persist-credentials: false
       - uses: ./.depot/actions/setup-node-monorepo
+      # Every spec on a push to main; on a pull request, the specs it can
+      # affect (scripts/ci/api-unit-affected.mjs, which says when it takes
+      # them all). The join runs the same plan on the same checkout.
+      - name: Pick the api spec files
+        env:
+          EVENT: ${{ github.event_name }}
+        run: node scripts/ci/api-unit-affected.mjs plan --event "$EVENT" --out "$RUNNER_TEMP/api-unit-plan.json"
       # test:ci, never plain test: it carries the same coverage flags and #853 OOM
       # guards as test:cov, with 4 workers on this 4-vCPU runner (test keeps 2).
       # Then the shard flags: this shard's slice, no thresholds here, and the
       # coverage plus the reporter's file lists written to one folder. Jest
       # resolves a reporter path from its rootDir (apps/api/src), so the
-      # reporter goes in as an absolute path from the checkout.
+      # reporter goes in as an absolute path from the checkout. Last, the
+      # plan's scope: nothing for every spec, or --runTestsByPath and the
+      # affected specs, which jest then slices like the full list.
       - name: Run shard 2 of 3
         run: |
+          set -euo pipefail
+          node scripts/ci/api-unit-affected.mjs jest-args --plan "$RUNNER_TEMP/api-unit-plan.json" > "$RUNNER_TEMP/api-unit-args"
+          mapfile -t SCOPE < "$RUNNER_TEMP/api-unit-args"
           npm run test:ci -w gogocash-api -- --shard=2/3 --coverageThreshold='{}' \
             --coverageReporters=json --coverageDirectory="$RUNNER_TEMP/api-test-shard" \
-            --reporters=default --reporters="$PWD/scripts/ci/api-test-shard-reporter.mjs"
+            --reporters=default --reporters="$PWD/scripts/ci/api-test-shard-reporter.mjs" "${SCOPE[@]}"
       - name: Upload the shard's coverage and file lists
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
@@ -413,19 +441,33 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # The merge commit and its first parent: the plan reads the change.
+          fetch-depth: 2
           persist-credentials: false
       - uses: ./.depot/actions/setup-node-monorepo
+      # Every spec on a push to main; on a pull request, the specs it can
+      # affect (scripts/ci/api-unit-affected.mjs, which says when it takes
+      # them all). The join runs the same plan on the same checkout.
+      - name: Pick the api spec files
+        env:
+          EVENT: ${{ github.event_name }}
+        run: node scripts/ci/api-unit-affected.mjs plan --event "$EVENT" --out "$RUNNER_TEMP/api-unit-plan.json"
       # test:ci, never plain test: it carries the same coverage flags and #853 OOM
       # guards as test:cov, with 4 workers on this 4-vCPU runner (test keeps 2).
       # Then the shard flags: this shard's slice, no thresholds here, and the
       # coverage plus the reporter's file lists written to one folder. Jest
       # resolves a reporter path from its rootDir (apps/api/src), so the
-      # reporter goes in as an absolute path from the checkout.
+      # reporter goes in as an absolute path from the checkout. Last, the
+      # plan's scope: nothing for every spec, or --runTestsByPath and the
+      # affected specs, which jest then slices like the full list.
       - name: Run shard 3 of 3
         run: |
+          set -euo pipefail
+          node scripts/ci/api-unit-affected.mjs jest-args --plan "$RUNNER_TEMP/api-unit-plan.json" > "$RUNNER_TEMP/api-unit-args"
+          mapfile -t SCOPE < "$RUNNER_TEMP/api-unit-args"
           npm run test:ci -w gogocash-api -- --shard=3/3 --coverageThreshold='{}' \
             --coverageReporters=json --coverageDirectory="$RUNNER_TEMP/api-test-shard" \
-            --reporters=default --reporters="$PWD/scripts/ci/api-test-shard-reporter.mjs"
+            --reporters=default --reporters="$PWD/scripts/ci/api-test-shard-reporter.mjs" "${SCOPE[@]}"
       - name: Upload the shard's coverage and file lists
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
@@ -448,6 +490,10 @@ jobs:
     if: always() && needs.changes.outputs.reuse != 'true' && (needs.changes.outputs.api == 'true' || needs.changes.outputs.packages == 'true' || needs.changes.outputs.root == 'true')
     runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 15
+    # The plan's scope, for CI gate: an affected run does not let a main push
+    # reuse this pull request's result.
+    outputs:
+      scope: ${{ steps.plan.outputs.scope }}
     steps:
       - name: Require every shard to have passed
         run: |
@@ -466,6 +512,8 @@ jobs:
           done
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # The merge commit and its first parent, as the shards plan from.
+          fetch-depth: 2
           persist-credentials: false
       # The join runs after every shard, so its install is on the api path.
       # It only lists jest's spec files and merges coverage with jest's own
@@ -478,11 +526,22 @@ jobs:
         with:
           pattern: api-test-shard-*
           path: ${{ runner.temp }}/api-test-shards
+      - name: Pick the api spec files
+        id: plan
+        env:
+          EVENT: ${{ github.event_name }}
+        run: node scripts/ci/api-unit-affected.mjs plan --event "$EVENT" --out "$RUNNER_TEMP/api-unit-plan.json"
       # Jest's own list of the spec files: the shards' command, without --shard.
       - name: List every api spec file
-        run: npm run test:ci -w gogocash-api -- --listTests --json --outputFile="$RUNNER_TEMP/api-spec-files.json"
+        run: |
+          set -euo pipefail
+          node scripts/ci/api-unit-affected.mjs jest-args --plan "$RUNNER_TEMP/api-unit-plan.json" > "$RUNNER_TEMP/api-unit-args"
+          mapfile -t SCOPE < "$RUNNER_TEMP/api-unit-args"
+          npm run test:ci -w gogocash-api -- --listTests --json --outputFile="$RUNNER_TEMP/api-spec-files.json" "${SCOPE[@]}"
+      # The thresholds hold for the whole suite, so the join checks them on a
+      # full plan only; an affected plan's list must be the plan's specs.
       - name: Join the shards and enforce the coverage thresholds
-        run: node scripts/ci/api-test-shards.mjs join --shards 3 --dir "$RUNNER_TEMP/api-test-shards" --list "$RUNNER_TEMP/api-spec-files.json"
+        run: node scripts/ci/api-test-shards.mjs join --shards 3 --dir "$RUNNER_TEMP/api-test-shards" --list "$RUNNER_TEMP/api-spec-files.json" --plan "$RUNNER_TEMP/api-unit-plan.json"
 
   # Three shard processes share this runner. Each keeps fileParallelism off and
   # writes its own coverage directory (vitest.coverage.config.ts), so the shared
@@ -1089,8 +1148,10 @@ jobs:
       # identical-tree push to main reads this line to reuse the result
       # (scripts/ci/main-push-reuse.mjs); a run without it is never reused.
       # It runs only after the step above passed.
+      # Only a run whose api tests took every spec (or did not run) lets the
+      # push to main that merges it reuse this result.
       - name: Record the tested merge commit (pull request runs)
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' && needs.api-test.outputs.scope != 'affected'
         env:
           TESTED: ${{ github.sha }}
         run: |
@@ -1100,6 +1161,9 @@ jobs:
           else
             echo "::warning::github.sha is not a commit id, so no main push can reuse this run."
           fi
+      - name: Say that the push to main reruns every api spec (affected api tests)
+        if: github.event_name == 'pull_request' && needs.api-test.outputs.scope == 'affected'
+        run: echo "The api tests ran the specs this change can affect, so the push to main that merges it runs every api spec, with the coverage thresholds." >> "$GITHUB_STEP_SUMMARY"
       # An identical-tree push to main: every other job skipped because
       # Detect changed areas matched this commit to its pull request's last CI
       # run, which passed CI gate on a merge commit with this commit's tree and
