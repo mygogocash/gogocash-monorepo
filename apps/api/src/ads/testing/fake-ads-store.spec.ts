@@ -1,5 +1,7 @@
 import { Types } from 'mongoose';
 
+import type { MemberLockedCreditRecord } from 'src/point/point-store.port';
+
 import { MongoRewardedAdPermitAdapter } from '../rewarded-ad-permit.mongo.adapter';
 import { createFakeAdsStore } from './fake-ads-store';
 
@@ -235,4 +237,98 @@ describe('fake ads store: hydrated vs lean permit reads (#6557 review L3)', () =
     expect(heldOne.toObject().status).toBe('issued');
     expect(heldFromFind.toObject().status).toBe('issued');
   });
+});
+
+describe('fake ads store: the locked points write replays a key paid while it waited (#9095 follow-up review)', () => {
+  const KEY = 'rewarded_ad:permit-a';
+
+  /**
+   * The first write's record: it holds the member lock at its refusal read
+   * until `open`, and `onPaid` runs at its paid mark, after every check of
+   * the first write and before its row, so the change lands while it still
+   * holds the lock, as a change on the real member row waits for that lock.
+   */
+  function heldRecord(onPaid: () => void) {
+    let entered: () => void = () => undefined;
+    let open: () => void = () => undefined;
+    const holds = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
+    const gate = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    const record: MemberLockedCreditRecord = {
+      refusedBefore: async () => {
+        entered();
+        await gate;
+        return false;
+      },
+      storeClosedRefusal: async () => undefined,
+      markPaid: async () => {
+        onPaid();
+      },
+    };
+    return { record, holds, open };
+  }
+
+  const untouchedRecord = (): MemberLockedCreditRecord => ({
+    refusedBefore: jest.fn(async () => false),
+    storeClosedRefusal: jest.fn(async () => undefined),
+    markPaid: jest.fn(async () => undefined),
+  });
+
+  const turn = () => new Promise<void>((resolve) => setImmediate(resolve));
+
+  it.each([
+    ['merged', false],
+    ['missing', false],
+    ['closed', false],
+    ['open', false],
+    ['merged', true],
+    ['missing', true],
+    ['closed', true],
+    ['open', true],
+  ] as const)(
+    'a member %s while the write waited (record: %s) answers replayed before any refusal, with no second lock bump, as both real stores do',
+    async (state, withRecord) => {
+      const store = createFakeAdsStore(() => NOW);
+      const member = MEMBER.toHexString();
+      const first = heldRecord(() => {
+        if (state !== 'open') store.members[state].add(member);
+      });
+      const paying = store.pointService.addPointsUnderMemberLock(
+        member,
+        10,
+        0,
+        'rewarded_ad',
+        KEY,
+        { closed: true, record: first.record },
+      );
+      await first.holds;
+      const second = withRecord ? untouchedRecord() : undefined;
+      const waiting = store.pointService.addPointsUnderMemberLock(
+        member,
+        10,
+        0,
+        'rewarded_ad',
+        KEY,
+        { closed: true, record: second },
+      );
+      // The waiting write has read the key (not paid yet) and waits for the
+      // lock the first write holds.
+      await turn();
+      await turn();
+      first.open();
+
+      await expect(paying).resolves.toBe('inserted');
+      await expect(waiting).resolves.toBe('replayed');
+      expect(store.points.find({ idempotency_key: KEY })).toHaveLength(1);
+      expect(store.members.lockSeq.get(member)).toBe(1);
+      if (second) {
+        expect(second.refusedBefore).not.toHaveBeenCalled();
+        expect(second.storeClosedRefusal).not.toHaveBeenCalled();
+        expect(second.markPaid).not.toHaveBeenCalled();
+      }
+    },
+  );
 });

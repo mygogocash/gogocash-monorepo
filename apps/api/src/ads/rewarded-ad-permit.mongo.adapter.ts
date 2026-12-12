@@ -231,8 +231,8 @@ export class MongoRewardedAdPermitAdapter extends RewardedAdPermitPort {
   async markSettled(
     permitId: string,
     at: Date,
-    reason?: PermitSettledReason,
-    tx?: TransactionToken | null,
+    reason: PermitSettledReason | null,
+    tx: TransactionToken | null,
   ): Promise<void> {
     await this.permitModel
       .updateOne(

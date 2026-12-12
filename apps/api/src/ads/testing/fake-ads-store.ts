@@ -666,12 +666,14 @@ function pointService(collection: FakeCollection, members: FakeAdsMembers) {
      * The real order: the key is trimmed and must be 1 to 512 characters
      * (400), the points must be a whole number of at least 0 (400), a row
      * already under it replays first (and must hold this effect, or 409),
-     * then, under the member lock, a merged or missing member writes nothing;
-     * with a record, a row under the key replays again and a refusal the
-     * record already holds answers `refused` (nothing written); then a closed
-     * member, when the caller refuses one, is refused on the locked row (its
-     * lock rolled back, or, with a record, committed with the refusal the
-     * record stores), then the record's paid mark and the row are written.
+     * then, under the member lock, a row under the key replays again (a
+     * rival paid it while this write waited, so it answers before any
+     * refusal, merged included, with no lock bump); then a merged or missing
+     * member writes nothing; with a record, a refusal the record already
+     * holds answers `refused` (nothing written); then a closed member, when
+     * the caller refuses one, is refused on the locked row (its lock rolled
+     * back, or, with a record, committed with the refusal the record
+     * stores), then the record's paid mark and the row are written.
      * The fake has no transaction (the record gets a null token), so it
      * writes the mark before the row and the lock: a record that fails
      * leaves nothing written, as the real rollback does.
@@ -713,17 +715,19 @@ function pointService(collection: FakeCollection, members: FakeAdsMembers) {
           return 'replayed';
         }
         return underMemberLock(userId, async () => {
+          // As both real stores: Postgres reads the key again under the lock
+          // (or after a refusal it rolled back), and on MongoDB the rival's
+          // lock bump conflicts, so this attempt starts again from its first
+          // read (#9095 follow-up review).
+          const [paid] = collection.find({ idempotency_key: key });
+          if (paid) {
+            assertSamePointLedgerEffect(paid, effect);
+            return 'replayed';
+          }
           if (members.merged.has(userId)) return 'merged';
           if (members.missing.has(userId)) return 'missing';
           const { record } = refusals;
-          if (record) {
-            const [paid] = collection.find({ idempotency_key: key });
-            if (paid) {
-              assertSamePointLedgerEffect(paid, effect);
-              return 'replayed';
-            }
-            if (await record.refusedBefore(null)) return 'refused';
-          }
+          if (record && (await record.refusedBefore(null))) return 'refused';
           if (refusals.closed && members.closed.has(userId)) {
             if (!record) return 'closed';
             await record.storeClosedRefusal(null);

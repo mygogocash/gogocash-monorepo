@@ -1504,7 +1504,7 @@ describe('rewarded-ad points settlement (C1)', () => {
         ]);
         // One mark, written inside the write (the fake store's transaction
         // token is null); the attempt started none after it.
-        expect(markSettled.mock.calls).toEqual([['p1', NOW, undefined, null]]);
+        expect(markSettled.mock.calls).toEqual([['p1', NOW, null, null]]);
         expect(permitRow(h.store, 'p1')?.points_settled_at).toEqual(NOW);
         expect(warn).toHaveBeenCalledWith(
           'rewarded_ads_settlement_failed name=SettlePermitTimedOutError',
@@ -2384,7 +2384,7 @@ describe('rewarded-ad points settlement (C1)', () => {
         expect(adRows(h.store)).toEqual([
           expect.objectContaining({ idempotency_key: 'ssv:tx-1' }),
         ]);
-        expect(markSettled.mock.calls).toEqual([['p1', NOW, undefined, null]]);
+        expect(markSettled.mock.calls).toEqual([['p1', NOW, null, null]]);
         expect(permitRow(h.store, 'p1')?.points_settled_at).toEqual(NOW);
         expect(warn).toHaveBeenCalledWith(
           'rewarded_ads_settlement_failed name=SettleAttemptStoppedError',

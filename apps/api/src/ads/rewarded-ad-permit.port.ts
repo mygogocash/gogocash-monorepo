@@ -248,7 +248,8 @@ export abstract class RewardedAdPermitPort {
 
   /**
    * Records that this consumed permit's points write finished, at `at`, with
-   * `reason` when it ended without its points or needs a person to look.
+   * `reason` when it ended without its points or needs a person to look
+   * (else `null`).
    * Only a consumed permit with no such record changes: the first record,
    * reason included, stays. The permit's `updatedAt` stays the consume time,
    * the member's last grant time the status reports. A settled permit drops
@@ -256,16 +257,18 @@ export abstract class RewardedAdPermitPort {
    * the record back, and operators read the reason in the store. Only this
    * method and `findUnsettled` need the store to hold it: a Postgres
    * database before migration 0067 serves every other method, those two
-   * reads included. With `tx`, the record is written in the caller's
+   * reads included. With a token, the record is written in the caller's
    * transaction and commits or rolls back with it (#9095 follow-up: the
    * rewarded-ad points write stores its paid mark, or a closed member's
-   * refusal, with its own write).
+   * refusal, with its own write); with `null` it is written on its own. The
+   * token is required, so a caller inside a transaction cannot leave it out
+   * by mistake and write outside it (#6557).
    */
   abstract markSettled(
     permitId: string,
     at: Date,
-    reason?: PermitSettledReason,
-    tx?: TransactionToken | null,
+    reason: PermitSettledReason | null,
+    tx: TransactionToken | null,
   ): Promise<void>;
 
   /**

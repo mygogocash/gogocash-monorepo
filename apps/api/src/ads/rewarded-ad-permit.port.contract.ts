@@ -612,7 +612,7 @@ export function describeRewardedAdPermitPortContract(
       await expect(port.findSettledReason('unsettled')).resolves.toBeNull();
       await expect(port.findSettledReason('none')).resolves.toBeNull();
       // markSettled's reason reads back.
-      await port.markSettled('unsettled', NOW, 'member_merged');
+      await port.markSettled('unsettled', NOW, 'member_merged', null);
       await expect(port.findSettledReason('unsettled')).resolves.toBe(
         'member_merged',
       );
@@ -659,7 +659,7 @@ export function describeRewardedAdPermitPortContract(
         }),
       );
       const port = h.port();
-      await port.markSettled('used', NOW);
+      await port.markSettled('used', NOW, null, null);
       const [stored] = await h.stored();
       expect(stored?.points_settled_at).toEqual(NOW);
       const settled = await port.findByPermitId('used');
@@ -684,10 +684,10 @@ export function describeRewardedAdPermitPortContract(
         }),
       );
       const port = h.port();
-      await port.markSettled('used', NOW);
+      await port.markSettled('used', NOW, null, null);
       const first = await h.stored();
       expect(first[0]?.points_settled_at).toEqual(NOW);
-      await port.markSettled('used', LATER(MINUTE));
+      await port.markSettled('used', LATER(MINUTE), null, null);
       expect(await h.stored()).toEqual(first);
     });
 
@@ -705,8 +705,8 @@ export function describeRewardedAdPermitPortContract(
         }),
       );
       const port = h.port();
-      await port.markSettled('refused', NOW, 'member_merged');
-      await port.markSettled('paid', NOW);
+      await port.markSettled('refused', NOW, 'member_merged', null);
+      await port.markSettled('paid', NOW, null, null);
       const first = await h.stored();
       expect(first.map((stored) => stored.points_settled_reason)).toEqual([
         'member_merged',
@@ -717,8 +717,8 @@ export function describeRewardedAdPermitPortContract(
         NOW,
       ]);
       // A later mark, with or without a reason, changes neither.
-      await port.markSettled('refused', LATER(MINUTE), 'key_conflict');
-      await port.markSettled('paid', LATER(MINUTE), 'double_incomplete');
+      await port.markSettled('refused', LATER(MINUTE), 'key_conflict', null);
+      await port.markSettled('paid', LATER(MINUTE), 'double_incomplete', null);
       expect(await h.stored()).toEqual(first);
     });
 
@@ -729,9 +729,9 @@ export function describeRewardedAdPermitPortContract(
       );
       const port = h.port();
       const before = await h.stored();
-      await port.markSettled('live', NOW);
-      await port.markSettled('old', NOW);
-      await port.markSettled('none', NOW);
+      await port.markSettled('live', NOW, null, null);
+      await port.markSettled('old', NOW, null, null);
+      await port.markSettled('none', NOW, null, null);
       expect(await h.stored()).toEqual(before);
     });
 
@@ -920,7 +920,7 @@ export function describeRewardedAdPermitPortContract(
         }),
       );
       const port = h.port();
-      await port.markSettled('a', NOW);
+      await port.markSettled('a', NOW, null, null);
       const left = await port.findUnsettled(FROM_OLDEST, NOW, 10);
       expect(idsOf(left)).toEqual(['b']);
     });
@@ -948,7 +948,9 @@ export function describeRewardedAdPermitPortContract(
       await expect(port.isGrantConsumed(GRANT)).rejects.toThrow();
       await expect(port.findSettledReason('permit-a')).rejects.toThrow();
       await expect(port.findSettleMark('permit-a', null)).rejects.toThrow();
-      await expect(port.markSettled('permit-a', NOW)).rejects.toThrow();
+      await expect(
+        port.markSettled('permit-a', NOW, null, null),
+      ).rejects.toThrow();
       await expect(port.findUnsettled(FROM_OLDEST, NOW, 10)).rejects.toThrow();
     });
   });
@@ -1009,7 +1011,7 @@ export function describeRewardedAdPermitTransactionContract(
       const port = h.port();
       await h.inTransaction(async (tx) => {
         await port.markSettled('refused', NOW, 'member_closed', tx);
-        await port.markSettled('paid', NOW, undefined, tx);
+        await port.markSettled('paid', NOW, null, tx);
         await expect(port.findSettleMark('refused', tx)).resolves.toEqual({
           reason: 'member_closed',
           markable: true,
@@ -1042,7 +1044,7 @@ export function describeRewardedAdPermitTransactionContract(
       });
       expect(await h.stored()).toEqual([row({ permit_id: 'dropped' })]);
       // Still the first mark's to take.
-      await port.markSettled('dropped', LATER(MINUTE));
+      await port.markSettled('dropped', LATER(MINUTE), null, null);
       await expect(port.findSettleMark('dropped', null)).resolves.toEqual({
         reason: null,
         markable: true,

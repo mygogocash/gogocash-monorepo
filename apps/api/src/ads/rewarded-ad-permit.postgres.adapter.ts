@@ -137,9 +137,7 @@ export class PostgresRewardedAdPermitAdapter extends RewardedAdPermitPort {
   }
 
   /** The caller's transaction when it passes one, else the pool. */
-  private executorFor(
-    tx: TransactionToken | null | undefined,
-  ): PgQueryExecutor {
+  private executorFor(tx: TransactionToken | null): PgQueryExecutor {
     return tx ? pgDirectExecutorOf(tx) : this.db;
   }
 
@@ -353,14 +351,14 @@ export class PostgresRewardedAdPermitAdapter extends RewardedAdPermitPort {
   async markSettled(
     permitId: string,
     at: Date,
-    reason?: PermitSettledReason,
-    tx?: TransactionToken | null,
+    reason: PermitSettledReason | null,
+    tx: TransactionToken | null,
   ): Promise<void> {
     // updated_at stays the consume time, the member's last grant time.
     await this.executorFor(tx).execute(
       pgSql`UPDATE ${this.table}
             SET points_settled_at = ${at.toISOString()}::timestamptz,
-                points_settled_reason = ${reason ?? null}::text
+                points_settled_reason = ${reason}::text
             WHERE permit_id = ${permitId}
               AND status = 'consumed'
               AND points_settled_at IS NULL`,

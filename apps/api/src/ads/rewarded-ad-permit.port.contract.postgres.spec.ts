@@ -296,11 +296,11 @@ describePostgres('PostgresRewardedAdPermitAdapter on PostgreSQL 19', () => {
 
       // 42703: undefined_column (driver errors carry the code, not the text).
       const undefinedColumn = { code: '42703' };
-      await expect(port.markSettled('daily', now)).rejects.toMatchObject(
-        undefinedColumn,
-      );
       await expect(
-        port.markSettled('daily', now, 'member_merged'),
+        port.markSettled('daily', now, null, null),
+      ).rejects.toMatchObject(undefinedColumn);
+      await expect(
+        port.markSettled('daily', now, 'member_merged', null),
       ).rejects.toMatchObject(undefinedColumn);
       await expect(
         port.findUnsettled({ updatedAt: new Date(0), permitId: '' }, now, 10),

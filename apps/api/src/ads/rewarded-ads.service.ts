@@ -331,7 +331,7 @@ class PermitCreditRecord implements MemberLockedCreditRecord {
       this.markable ??
       (await this.permits.findSettleMark(this.permitId, tx)).markable;
     if (markable) {
-      await this.permits.markSettled(this.permitId, this.at, undefined, tx);
+      await this.permits.markSettled(this.permitId, this.at, null, tx);
     }
   }
 
@@ -1087,7 +1087,7 @@ export class RewardedAdsService {
       reason = 'key_conflict';
     }
     assertAttemptGoesOn(attempt);
-    await this.permits.markSettled(permit.permit_id, now, reason ?? undefined);
+    await this.permits.markSettled(permit.permit_id, now, reason, null);
     if (reason === null) return 'settled';
     this.logger.error(`rewarded_ads_settlement_final reason=${reason}`);
     return 'final';
@@ -1115,7 +1115,7 @@ export class RewardedAdsService {
     reason?: PermitSettledReason,
   ): Promise<void> {
     try {
-      await this.permits.markSettled(permitId, at, reason);
+      await this.permits.markSettled(permitId, at, reason ?? null, null);
     } catch (error) {
       this.logger.warn(
         `rewarded_ads_settle_mark_failed ${describeError(error)}`,
