@@ -4,10 +4,11 @@
  *
  * These specs need no backend. They load the web app on account fixtures with a
  * seeded design-QA session and resize the window themselves. Two settings of
- * the web server matter, and the preflight below checks each on its own and
- * fails with a message naming the one that is wrong (the design check can
- * take the whole cold-start budget, because the first load of a dev server is
- * slow):
+ * the web server matter. desktop-line-setup.spec.ts checks each on its own, once
+ * per run and before any width check, and fails with a message naming the one
+ * that is wrong (the design check can take the whole cold-start budget, because
+ * the first load of a dev server is slow). The desktop-line project depends on
+ * that setup, so when it fails the width checks do not run:
  *
  *   - EXPO_PUBLIC_DESIGN_MIX empty: the shipped design, every piece on. The
  *     layout swaps these specs watch (a phone guide below 1024, a desktop page
@@ -25,10 +26,11 @@
  * server's own origin, so nothing reaches a real API.)
  *
  * MOBILE_PLAYWRIGHT_ACCOUNT_DATA_SOURCE=fixtures is also what registers the
- * desktop-line project (see playwright.config.ts): without it no run picks these
+ * desktop-line projects (see playwright.config.ts): without it no run picks these
  * specs up, so the other documented runs are unchanged. Against a server you
  * started yourself (MOBILE_PLAYWRIGHT_NO_SERVER=1) the setting only registers the
- * project, and the preflight still checks what that server is on.
+ * projects, and the setup still checks what that server is on. --no-deps skips
+ * the setup, and with it the check.
  *
  * The web server is the Expo dev server, which the config starts: the dual-pane
  * check in desktop-line-bands.spec.ts uses the dev-only /dev/dual-pane-preview
@@ -70,17 +72,15 @@ const FIXTURE_SESSION = {
 };
 
 /** The first load of a cold dev server bundles the app, so it gets long. */
-const COLD_START_TIMEOUT_MS = 240_000;
+export const COLD_START_TIMEOUT_MS = 240_000;
 
 /**
- * The first test of a worker checks the web server's settings and the result is
- * kept, a failure too: with the wrong server every later test of the worker
- * fails at once with the same message, instead of each waiting out its own
- * cold-start timeout.
+ * Check the web server's settings. It runs once per run, as the one test of
+ * desktop-line-setup.spec.ts: Playwright replaces a worker after every failed
+ * test, so the same check inside the width checks would wait out its timeout
+ * again for each of them.
  */
-let serverCheck: Promise<void> | undefined;
-
-async function checkServerSettings(page: Page): Promise<void> {
+export async function checkServerSettings(page: Page): Promise<void> {
   // The design mix: the FAQs page shows its phone guide below 1024 only on the
   // shipped design. It says nothing about where the data comes from.
   await openAt(page, "/faqs", SIZES.w1023);
@@ -103,10 +103,7 @@ async function checkServerSettings(page: Page): Promise<void> {
 
 // Playwright names the second argument of a fixture `use`. It is called
 // `provide` here, because a lint rule for React hooks reads `use(...)` as one.
-export const test = base.extend<{
-  appLocale: AppLocale;
-  shippedDesignOnFixtures: void;
-}>({
+export const test = base.extend<{ appLocale: AppLocale }>({
   appLocale: ["en", { option: true }],
   page: async ({ appLocale, baseURL, page }, provide) => {
     await page.addInitScript(
@@ -134,17 +131,6 @@ export const test = base.extend<{
     );
     await provide(page);
   },
-  shippedDesignOnFixtures: [
-    async ({ page }, provide) => {
-      serverCheck ??= checkServerSettings(page);
-      await serverCheck;
-      await provide();
-    },
-    // Its own timeout, longer than the two checks together: the first load of a
-    // cold dev server bundles the app, and a fixture that is cut off mid-check
-    // would leave a misleading failure for the rest of the worker.
-    { auto: true, timeout: COLD_START_TIMEOUT_MS + 60_000 },
-  ],
 });
 
 /** Open a route at a size. The size is set before the first paint. */

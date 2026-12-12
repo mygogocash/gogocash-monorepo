@@ -18,8 +18,10 @@ const visualScreensSpec = /visual-screens\.spec\.ts/;
 // fixtures says the web server is on fixtures. A run that does not say so (the
 // default, the preview job, scripts/e2e-run-tests.sh, a bare `playwright test`)
 // never picks the specs up. The server also needs EXPO_PUBLIC_DESIGN_MIX=
-// (empty), the shipped design; the specs' preflight checks both.
+// (empty), the shipped design. The desktop-line-setup project checks both once,
+// before any width check, and when it fails the width checks do not run.
 const desktopLineSpecs = /desktop-line-.*\.spec\.ts/;
+const desktopLineSetupSpec = /desktop-line-setup\.spec\.ts/;
 const accountDataSource =
   process.env.MOBILE_PLAYWRIGHT_ACCOUNT_DATA_SOURCE ?? "backend";
 const onFixtures = accountDataSource === "fixtures";
@@ -31,16 +33,30 @@ const onFixtures = accountDataSource === "fixtures";
 // nothing about it, and the backend projects run as before.
 const needsBackend =
   onFixtures && !process.env.MOBILE_PLAYWRIGHT_NO_SERVER ? [/.*/] : [];
+// The specs resize the window themselves; this is only the first size.
+const desktopLineUse = {
+  ...devices["Desktop Chrome"],
+  viewport: { width: 1024, height: 900 },
+};
 const desktopLineProjects = onFixtures
   ? [
       {
-        // The specs resize the window themselves; this is only the first size.
+        // One check of the web server's settings (desktop-line-setup.spec.ts).
+        // It is a project of its own because Playwright replaces a worker after
+        // every failed test: a check inside the width checks would wait out its
+        // timeout again for each of them. A wrong server does not fix itself, so
+        // it is not retried either.
+        name: "desktop-line-setup",
+        testMatch: [desktopLineSetupSpec],
+        retries: 0,
+        use: desktopLineUse,
+      },
+      {
         name: "desktop-line",
         testMatch: [desktopLineSpecs],
-        use: {
-          ...devices["Desktop Chrome"],
-          viewport: { width: 1024, height: 900 },
-        },
+        testIgnore: [desktopLineSetupSpec],
+        dependencies: ["desktop-line-setup"],
+        use: desktopLineUse,
       },
     ]
   : [];
