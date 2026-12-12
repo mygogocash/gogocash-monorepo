@@ -54,6 +54,14 @@ describe('unsetNestedPath', () => {
     expect(row).toEqual({ raw: 1 });
   });
 
+  it.each(['missing.__proto__', 'raw.status.constructor'])(
+    'given an unsafe leaf under a missing or scalar parent (%s) > then still throws',
+    (path) => {
+      const row: Record<string, unknown> = { raw: { status: 'x' } };
+      expect(() => unsetNestedPath(row, path)).toThrow(/unsafe update path/);
+    },
+  );
+
   it.each([
     '__proto__.toString',
     'constructor.prototype.toString',
