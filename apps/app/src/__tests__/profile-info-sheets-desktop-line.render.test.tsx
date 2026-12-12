@@ -9,13 +9,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  * from 1024 up. An open change-password, change-email or change-phone pop-up,
  * and what is typed in it, outlasts a fold, an unfold or a rotation across that
  * line, in either direction. A new account still starts with no pop-up, and a
- * pop-up closed and opened again still starts empty.
+ * pop-up closed and opened again still starts empty. A late answer from a
+ * pop-up already closed cannot close the one opened since, and the page swap
+ * still asks the password hook to look for its owner again.
  */
 const nav = vi.hoisted(() => ({ push: vi.fn() }));
 const screenSize = vi.hoisted(() => ({ width: 390 }));
 const harness = vi.hoisted(() => ({
   emailChange: null as unknown,
   password: null as unknown,
+  /** The password hook as the screen calls it: its arguments are recorded. */
+  passwordHook: vi.fn(),
   phoneChange: null as unknown,
   sendSms: vi.fn(),
   session: {} as Record<string, unknown>,
@@ -47,7 +51,7 @@ vi.mock("@mobile/auth/useMobileSessionSnapshot", () => ({
 
 // Test data has no Firebase user and no live account, so the real hooks hide all three pop-ups.
 vi.mock("@mobile/screens/guide/profileInfo/useProfileInfoPassword", () => ({
-  useProfileInfoPassword: () => harness.password,
+  useProfileInfoPassword: (...args: unknown[]) => harness.passwordHook(...args),
 }));
 vi.mock("@mobile/screens/guide/profileInfo/useProfileInfoEmailChange", () => ({
   useProfileInfoEmailChange: () => harness.emailChange,
@@ -73,7 +77,7 @@ import { CustomerProfileDetailScreen } from "@mobile/screens/CustomerProfileDeta
 import type { EmailChangeFlow } from "@mobile/screens/guide/profileInfo/emailChangeFlow";
 import type { ProfileInfoEmailChangeActions } from "@mobile/screens/guide/profileInfo/ProfileInfoEmailChangeSheet";
 import type { ProfileInfoPasswordActions } from "@mobile/screens/guide/profileInfo/ProfileInfoPasswordSheet";
-import type { PhoneChangeFlow } from "@mobile/screens/guide/profileInfo/phoneChangeFlow";
+import type { PhoneChangeFlow, PhoneChangeOutcome } from "@mobile/screens/guide/profileInfo/phoneChangeFlow";
 import type { ProfileInfoPhoneChangeActions } from "@mobile/screens/guide/profileInfo/ProfileInfoPhoneChangeSheet";
 
 const ACCOUNT_A = { _id: "account-a", access_token: "account-a-token" };
@@ -186,6 +190,7 @@ beforeEach(() => {
   harness.sendSms.mockReset();
   harness.session = ACCOUNT_A;
   harness.password = passwordActions();
+  harness.passwordHook.mockReset().mockImplementation(() => harness.password);
   harness.emailChange = emailActions(emailFlow());
   harness.phoneChange = phoneActions(phoneFlow());
 });
@@ -309,5 +314,57 @@ describe("Personal Information · pop-ups across the desktop line (D3)", () => {
     openPassword();
 
     expect(valueOf("profile-info-password-current")).toBe("");
+  });
+
+  // On `main` the one-width row already failed: the page's own flag closed whichever phone pop-up was open.
+  // The crossing row failed only once the host outlived the crossing.
+  it.each([
+    ["then the wide page and back", true],
+    ["and no crossing", false],
+  ])("phone > given a refresh still on its way when the pop-up was closed, %s > the late answer cannot close the pop-up opened since, or lose its code", async (_when, crossing) => {
+    let answerLate = () => {};
+    // The first opening's code request answers only after that pop-up is closed: the device's number was out of date (#3665).
+    const lateFlow: PhoneChangeFlow = {
+      ...phoneFlow(),
+      sendCurrentCode: () =>
+        new Promise<PhoneChangeOutcome>((resolve) => {
+          answerLate = () => resolve({ backTo: null, message: "refreshed", ok: false, refreshed: true });
+        }),
+    };
+    const flows: PhoneChangeFlow[] = [lateFlow];
+    const actions = { ...phoneActions(phoneFlow()), start: vi.fn(() => flows.shift() ?? phoneFlow()) };
+    harness.phoneChange = actions;
+    const page = renderInfo();
+    openPhoneChange();
+    await press("profile-info-phone-change-send-current");
+    await act(async () => {
+      fireEvent.click(within(screen.getByTestId("profile-info-phone-change-sheet")).getByRole("button", { name: "Close" }));
+    });
+    expect(screen.queryByTestId("profile-info-phone-change-sheet")).toBeNull();
+
+    if (crossing) {
+      page.resizeTo(1280);
+      page.resizeTo(390);
+    }
+    openPhoneChange();
+    await press("profile-info-phone-change-send-current");
+    type("profile-info-phone-change-current-code", "654321");
+    await act(async () => {
+      answerLate();
+    });
+
+    expect(actions.onRefreshed).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("profile-info-phone-change-sheet")).toBeTruthy();
+    expect(valueOf("profile-info-phone-change-current-code")).toBe("654321");
+  });
+
+  it("lookup > given the page first drawn 1280 wide > narrowed, the host tells the password hook which page shows, so a look that found nobody is made again", () => {
+    screenSize.width = 1280;
+    const page = renderInfo();
+    expect(harness.passwordHook).toHaveBeenLastCalledWith(expect.anything(), false);
+
+    page.resizeTo(390);
+
+    expect(harness.passwordHook).toHaveBeenLastCalledWith(expect.anything(), true);
   });
 });

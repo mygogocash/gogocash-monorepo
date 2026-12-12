@@ -157,6 +157,7 @@ export function CustomerProfileDetailScreen({ mode }: { mode: ProfileDetailMode 
             and what is typed in it. A new account starts afresh: nothing typed for one
             account carries over. */}
         <ProfileInfoSheetHost
+          drawn={drawn}
           key={resolveMobileSessionAccountScope(session) ?? "signed-out"}
           session={session ?? {}}
         >

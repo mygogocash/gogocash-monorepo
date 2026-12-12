@@ -131,9 +131,24 @@ type ProfileInfoSheetControl = {
  * account by its caller, so nothing typed for one account carries over to the
  * next.
  */
-export function ProfileInfoSheetHost({ children, session }: { children(sheets: ProfileInfoSheetControl): ReactNode; session: MobileSession }) {
+export function ProfileInfoSheetHost({
+  children,
+  drawn,
+  session,
+}: {
+  children(sheets: ProfileInfoSheetControl): ReactNode;
+  /**
+   * Whether design H's page, the one with the Change rows, shows. A crossing
+   * used to start the password hook afresh, which looked for the password's
+   * owner again; this host keeps the hook, so it hands the hook this value to
+   * look again after a look that found nobody. That first look can come before
+   * Firebase has restored its user.
+   */
+  drawn: boolean;
+  session: MobileSession;
+}) {
   const router = useRouter();
-  const password = useProfileInfoPassword(session);
+  const password = useProfileInfoPassword(session, drawn);
   const emailChange = useProfileInfoEmailChange(session);
   const phoneChange = useProfileInfoPhoneChange(session);
   const sheets = useProfileInfoSheetState();
