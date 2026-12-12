@@ -45,6 +45,9 @@ vi.mock("@/components/user/ViewMyCashback", () => ({ default: () => null }));
 import UsersTable from "./UsersTable";
 
 const MEMBER_ID = "64b0c0ffee0000000000a129";
+// A fixed instant, so the row renders the same on every run and in every
+// time zone. No assertion here reads a date.
+const JOINED_AT = new Date("2026-01-15T03:00:00.000Z");
 
 const USER = {
   _id: MEMBER_ID,
@@ -55,8 +58,8 @@ const USER = {
   id_twitter: "",
   username: "member_one",
   id_firebase: "",
-  createdAt: new Date(),
-  updatedAt: new Date(),
+  createdAt: JOINED_AT,
+  updatedAt: JOINED_AT,
   birthdate: null,
   country: null,
   gender: null,
