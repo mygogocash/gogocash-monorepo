@@ -1480,6 +1480,9 @@ describe('rewarded-ad points settlement (C1)', () => {
       }
 
       it('starts no step after a write that answered late: its paid mark came with the points, so the next run finds nothing to do (#9095 follow-up)', async () => {
+        const error = jest
+          .spyOn(Logger.prototype, 'error')
+          .mockImplementation(() => undefined);
         const warn = jest
           .spyOn(Logger.prototype, 'warn')
           .mockImplementation(() => undefined);
@@ -1509,6 +1512,8 @@ describe('rewarded-ad points settlement (C1)', () => {
         expect(warn).toHaveBeenCalledWith(
           'rewarded_ads_settlement_failed name=SettlePermitTimedOutError',
         );
+        // Paid, late or not: nothing is final to log.
+        expect(error).not.toHaveBeenCalled();
 
         // The next run reads no unsettled permit: no second row.
         await expect(h.service.settleUnsettledPermits(NOW)).resolves.toEqual(
@@ -1625,6 +1630,98 @@ describe('rewarded-ad points settlement (C1)', () => {
           expect.objectContaining({ point: 3, idempotency_key: 'ssv:tx-1' }),
         ]);
       });
+
+      it("logs as final a closed member's refusal its write stored after the permit's bound passed, keeps the permit counted failed, and starts nothing after the write (#9164 review)", async () => {
+        const error = jest
+          .spyOn(Logger.prototype, 'error')
+          .mockImplementation(() => undefined);
+        const warn = jest
+          .spyOn(Logger.prototype, 'warn')
+          .mockImplementation(() => undefined);
+        const h = makeHarness();
+        seedConsumedDaily(h.store, {
+          id: 'p1',
+          tx: 'tx-1',
+          at: ago(40),
+          points: 3,
+        });
+        h.store.members.closed.add(USER);
+        const landed = answerLate(h, 'ssv:tx-1', 60);
+        const markSettled = jest.spyOn(h.permits, 'markSettled');
+
+        await expect(
+          h.service.settleUnsettledPermits(NOW, { permitMaxMs: 20 }),
+        ).resolves.toEqual({ ...NONE, scanned: 1, failed: 1 });
+        expect(error).not.toHaveBeenCalled();
+        await landed();
+        // Let the attempt's own steps after the write run, if it had any.
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        expect(adRows(h.store)).toEqual([]);
+        // The refusal, stored by the write itself; no mark after it.
+        expect(markSettled.mock.calls).toEqual([
+          ['p1', NOW, 'member_closed', null],
+        ]);
+        expect(permitRow(h.store, 'p1')).toMatchObject({
+          points_settled_at: NOW,
+          points_settled_reason: 'member_closed',
+        });
+        expect(warn).toHaveBeenCalledWith(
+          'rewarded_ads_settlement_failed name=SettlePermitTimedOutError',
+        );
+        // Final once it committed, though the run counted it failed: logged
+        // for a person to look at, as a refusal decided in time is.
+        expect(error.mock.calls).toEqual([
+          ['rewarded_ads_settlement_final reason=member_closed late=true'],
+        ]);
+
+        // No later run reads the permit again.
+        await expect(h.service.settleUnsettledPermits(NOW)).resolves.toEqual(
+          NONE,
+        );
+        expect(error).toHaveBeenCalledTimes(1);
+      });
+
+      it("logs nothing as final for a merged member's write that answered after the permit's bound passed: it stored nothing, so the next run marks the permit final and logs it once (#9164 review)", async () => {
+        const error = jest
+          .spyOn(Logger.prototype, 'error')
+          .mockImplementation(() => undefined);
+        jest
+          .spyOn(Logger.prototype, 'warn')
+          .mockImplementation(() => undefined);
+        const h = makeHarness();
+        seedConsumedDaily(h.store, {
+          id: 'p1',
+          tx: 'tx-1',
+          at: ago(40),
+          points: 3,
+        });
+        h.store.members.merged.add(USER);
+        const landed = answerLate(h, 'ssv:tx-1', 60);
+
+        await expect(
+          h.service.settleUnsettledPermits(NOW, { permitMaxMs: 20 }),
+        ).resolves.toEqual({ ...NONE, scanned: 1, failed: 1 });
+        await landed();
+        // Let the attempt's own steps after the write run, if it had any.
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        expect(adRows(h.store)).toEqual([]);
+        expect(permitRow(h.store, 'p1')?.points_settled_at).toBeUndefined();
+        expect(error).not.toHaveBeenCalled();
+
+        // The next run decides it in time: final, logged once.
+        await expect(h.service.settleUnsettledPermits(NOW)).resolves.toEqual({
+          ...NONE,
+          scanned: 1,
+          final: 1,
+        });
+        expect(permitRow(h.store, 'p1')).toMatchObject({
+          points_settled_at: NOW,
+          points_settled_reason: 'member_merged',
+        });
+        expect(error.mock.calls).toEqual([
+          ['rewarded_ads_settlement_final reason=member_merged'],
+        ]);
+      });
     });
 
     describe('a permit its own write settled (#9164 review)', () => {
@@ -1715,9 +1812,10 @@ describe('rewarded-ad points settlement (C1)', () => {
           points_settled_reason: 'member_closed',
         });
         expect(outside).toEqual([]);
-        expect(error).toHaveBeenCalledWith(
-          'rewarded_ads_settlement_final reason=member_closed',
-        );
+        // Logged once, and not as late: the write answered in time.
+        expect(error.mock.calls).toEqual([
+          ['rewarded_ads_settlement_final reason=member_closed'],
+        ]);
         expect(warn).not.toHaveBeenCalled();
       });
 
@@ -1757,7 +1855,7 @@ describe('rewarded-ad points settlement (C1)', () => {
         expect(permitRow(h.store, 'p1')?.points_settled_at).toEqual(NOW);
       });
 
-      it('counts only the mark of the attempt that committed: a store that runs the attempt again marks nothing for the first one (MongoDB on a write conflict, Postgres on a deadlock)', async () => {
+      it('counts only the mark of the attempt that committed: an attempt run again that replays a key paid meanwhile leaves the first attempt its mark, which rolled back, and the sweep writes its own (MongoDB, on a commit that fails as transient)', async () => {
         const h = makeHarness();
         seedConsumedDaily(h.store, {
           id: 'p1',
@@ -1774,10 +1872,11 @@ describe('rewarded-ad points settlement (C1)', () => {
             marks.mockImplementationOnce(async () => undefined);
             await record.refusedBefore(null);
             await record.markPaid(null);
-            // The attempt run again finds the key paid meanwhile: a replay,
-            // which writes no mark.
+            // A writer of an older release pays the key, with no mark,
+            // before the attempt runs again. That attempt answers the replay
+            // before it reads or writes the record, as both stores do
+            // (#9164 review).
             seedAdPoints(h.store, 'tx-1', 3);
-            await record.refusedBefore(null);
             return 'replayed';
           },
         );
@@ -1789,6 +1888,11 @@ describe('rewarded-ad points settlement (C1)', () => {
         });
         expect(adRows(h.store)).toHaveLength(1);
         expect(permitRow(h.store, 'p1')?.points_settled_at).toEqual(NOW);
+        // The first attempt's mark, rolled back, then the sweep's own.
+        expect(marks.mock.calls).toEqual([
+          ['p1', NOW, null, null],
+          ['p1', NOW, null, null],
+        ]);
       });
     });
 

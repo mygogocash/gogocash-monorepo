@@ -429,6 +429,57 @@ describeLocalMongo(
       expect(await lockSeqOf(member)).toBe(4);
     });
 
+    it("marks a permit whose write ran its attempt again and replayed a key paid in between: the first attempt's paid mark rolled back with it (#9164 review)", async () => {
+      const error = jest
+        .spyOn(Logger.prototype, 'error')
+        .mockImplementation(() => undefined);
+      const member = new Types.ObjectId();
+      await users.collection.insertOne({ _id: member, withdraw_lock_seq: 5 });
+      const { permitId, at } = await consumedPermit(member, 'tx-retried');
+      const mark = permits.markSettled.bind(permits);
+      const ended: string[] = [];
+      jest
+        .spyOn(permits, 'markSettled')
+        .mockImplementation(async (id, markedAt, reason, tx) => {
+          await mark(id, markedAt, reason, tx);
+          if (tx === null || ended.length > 0) return;
+          // The server ends the attempt's transaction once its paid mark is
+          // written: its commit then fails as transient (NoSuchTransaction),
+          // and the driver runs the attempt again. The row, the lock bump
+          // and the mark roll back.
+          await connection.db!.admin().command({
+            killSessions: [mongoSessionOf(tx).id],
+          });
+          ended.push(id);
+          // A writer of an older release pays the key before the attempt
+          // runs again, and writes no mark.
+          await pointService.addPointsToUser(
+            String(member),
+            3,
+            0,
+            'ad_reward',
+            'ssv:tx-retried',
+          );
+        });
+
+      const later = new Date(at.getTime() + 30 * MINUTE);
+      await expect(service.settleUnsettledPermits(later)).resolves.toEqual({
+        ...NONE,
+        scanned: 1,
+        settled: 1,
+      });
+      expect(ended).toEqual([permitId]);
+      expect(
+        await points.countDocuments({ idempotency_key: 'ssv:tx-retried' }),
+      ).toBe(1);
+      // The attempt run again replayed the key before the lock; the first
+      // attempt's bump rolled back.
+      expect(await lockSeqOf(member)).toBe(5);
+      // The sweep's own mark, written after the replay.
+      expect(await settledAtOf(permitId)).toEqual(later);
+      expect(error).not.toHaveBeenCalled();
+    });
+
     it('waits out a merge that holds the member row, then writes nothing', async () => {
       const member = new Types.ObjectId();
       const kept = new Types.ObjectId();

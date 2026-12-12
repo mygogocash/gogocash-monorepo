@@ -148,7 +148,11 @@ consumed permit that paid nothing, and Google's retry was answered
   migration 0067 has not reached holds no mark, and the points are paid as
   before. The sweep writes no second mark after a write that stored its
   own, the paid mark or a closed member's refusal, so a store error just
-  after it cannot count a settled permit failed (#9164 review).
+  after it cannot count a settled permit failed (#9164 review). Only the
+  attempt that committed counts: when MongoDB runs a write's whole attempt
+  again (a commit that fails as transient) and the key was paid in between,
+  the attempt that commits only replays it, the first attempt's mark rolled
+  back with it, and the sweep writes the mark itself.
 - Only an ad whose points were written reads as granted (founder's
   server-only rule, 12 Dec 2026, #9095). The status's `lastGrantAt` is the
   last consumed permit with a settle mark and no reason (or
@@ -193,7 +197,11 @@ consumed permit that paid nothing, and Google's retry was answered
   when its first read, of a refusal stored before the lock, answers after
   the 30 seconds: no closed member's refusal is then stored for a permit
   the run has counted failed, and a member who cancels the deletion is
-  paid by the next run (#9164 review).
+  paid by the next run (#9164 review). A write already under way that
+  stores a closed member's refusal after the 30 seconds stays final, and no
+  later run reads the permit again: the run still counts it failed, but
+  logs `rewarded_ads_settlement_final reason=member_closed late=true`, so a
+  person finds it as any final permit (#9164 review).
 - A run that the database never answers is given up after 5 minutes
   (`SETTLEMENT_RUN_BOUND_MS`): it logs
   `rewarded_ads_settlement_run_timed_out bound_ms=300000`, and the next tick

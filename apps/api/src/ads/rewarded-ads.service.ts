@@ -300,8 +300,10 @@ class PermitCreditRecord implements MemberLockedCreditRecord {
    * What the write's attempt stored on the permit in its own transaction:
    * the paid mark (reason null) or a closed member's refusal. Cleared at
    * each attempt's first read under the lock, since a store may run a whole
-   * attempt again (MongoDB on a write conflict, Postgres on a deadlock), and
-   * a mark of an attempt that did not commit counts for nothing.
+   * attempt again (MongoDB on a write conflict or a commit that fails as
+   * transient, Postgres on a deadlock), and a mark of an attempt that did
+   * not commit counts for nothing. Cleared on a replay too, whose attempt
+   * returns before that read (`replayed`).
    */
   private stored: { reason: PermitSettledReason | null } | null = null;
 
@@ -344,6 +346,18 @@ class PermitCreditRecord implements MemberLockedCreditRecord {
       await this.permits.markSettled(this.permitId, this.at, null, tx);
       this.stored = { reason: null };
     }
+  }
+
+  /**
+   * The write answered a key paid before it (a replay). The attempt that
+   * committed returned before it read or wrote this record, so what an
+   * earlier attempt of the same write stored rolled back with that attempt
+   * and counts for nothing: a MongoDB commit that fails as transient runs
+   * the whole attempt again, and the key may be paid in between (#9164
+   * review).
+   */
+  replayed(): void {
+    this.stored = null;
   }
 
   /** True when `error` is the rejection of this record's refusal store. */
@@ -1064,7 +1078,10 @@ export class RewardedAdsService {
    * under way: no write, no reversal check, no mark. A late first read thus
    * stores no refusal for a run that has counted the permit failed (#9164
    * review), and a quest double stays unmarked, so a later run replays its
-   * key and runs its check.
+   * key and runs its check. A closed member's refusal that a write under way
+   * stored after the bound passed is final all the same, and no later run
+   * picks the permit up: the run still counts it failed, but logs it as
+   * final with `late=true`, so it is found for review (#9164 review).
    */
   private async settlePermit(
     permit: StoredRewardedAdPermit,
@@ -1111,6 +1128,11 @@ export class RewardedAdsService {
     } catch (error) {
       if (!isPointKeyConflict(error)) throw error;
       reason = 'key_conflict';
+    }
+    if (attempt?.aborted && reason !== null && record.settled(reason)) {
+      this.logger.error(
+        `rewarded_ads_settlement_final reason=${reason} late=true`,
+      );
     }
     assertAttemptGoesOn(attempt);
     if (!record.settled(reason)) {
@@ -1379,6 +1401,7 @@ export class RewardedAdsService {
       }
       return { stood: record.stood };
     }
+    if (outcome === 'replayed') record.replayed();
     return 'paid';
   }
 
