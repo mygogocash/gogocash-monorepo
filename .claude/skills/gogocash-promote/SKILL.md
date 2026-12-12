@@ -629,9 +629,12 @@ curl -sS https://app.gogocash.co/env-manifest.json | jq -r .commit
       scheduler liveness as SKIPPED. A row under another `id` whose `beat_at`
       advanced between the two reads is a second service running the crons:
       report it, and never count it as evidence for the worker. A row that did
-      not advance is what a stopped service leaves behind, not a finding. With
-      one read only, report the check for a second service as SKIPPED, and name
-      any row under another `id` whose `beat_at` is within two minutes of
+      not advance is what a stopped service leaves behind, not a finding. A row
+      that appears only in the second read has no earlier `beat_at` to compare:
+      take a third read at least a minute after the second and apply the same
+      test, and until then report the check for that row as SKIPPED. With one
+      read only, report the check for a second service as SKIPPED, and name any
+      row under another `id` whose `beat_at` is within two minutes of
       `read_at`.
     - **The heartbeat is not worker health, and not job success.** The writer
       checks that this process owns the crons and writes to Postgres. It never
