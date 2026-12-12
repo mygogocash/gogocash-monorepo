@@ -158,7 +158,7 @@ export function planUnitSpecs({
   if (picked.length >= total * FULL_SHARE) {
     return full(`${picked.length} of ${total} specs are affected, at least ${FULL_SHARE * 100}%`);
   }
-  const argBytes = jestArgs({ scope: 'affected', specs: picked }, repoRoot).join(' ').length;
+  const argBytes = Buffer.byteLength(jestArgs({ scope: 'affected', specs: picked }, repoRoot).join(' '), 'utf8');
   if (argBytes > MAX_JEST_ARG_BYTES) {
     return full(`${picked.length} of ${total} specs are affected, too many paths for one command (${argBytes} bytes)`);
   }

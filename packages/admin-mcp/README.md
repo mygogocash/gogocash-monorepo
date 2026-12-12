@@ -10,7 +10,7 @@ Operator MCP for the GoGoCash admin panel.
 
 Remote: Cloudflare Access JWT is verified on **every** `POST /mcp` (RS256, iss, aud, exp/nbf) before the 60s Railway session cache or `POST /admin/session/mcp/exchange`. Exchange mints a 15-minute `session_channel: mcp` admin access token. `JWT_ADMIN_SECRET` never lives on Cloudflare.
 
-Kill switches on the API: `ADMIN_MCP_SESSION_ENABLED` + `ADMIN_MCP_SESSION_GENERATION`. Writes also need `ADMIN_MCP_WRITES_ENABLED` and `@AdminMcpWrite()` on the handler.
+Kill switches on the API: `ADMIN_MCP_SESSION_ENABLED` + `ADMIN_MCP_SESSION_GENERATION`. Writes also need `ADMIN_MCP_WRITES_ENABLED` and either `@AdminMcpWrite()` on the handler or a `write` row in the route catalog; catalog-only writes are refused unless the API is a platform-attested preview or staging deployment.
 
 ## Local stdio
 
@@ -60,7 +60,7 @@ Settings → Apps & Connectors → Advanced → Developer mode on → Create →
 ### Tools
 
 - Curated reads and writes: `admin_whoami`, `list_offers`, `list_withdrawals`, `get_withdrawal_detail`, … (see `src/tool-schemas.ts`).
-- Route catalog (`src/route-catalog.ts`, 369 routes): `admin_catalog` finds the API route behind any admin page, `admin_read` calls a read route and removes personal data from the result (`src/scrub.ts`), `admin_write` calls a write route (writes switch, `confirm: true`, never against production).
+- Route catalog (`src/route-catalog.ts`, 365 routes): `admin_catalog` finds the API route behind any admin page, `admin_read` calls a read route and removes personal data from the result (`src/scrub.ts`), `admin_write` calls a write route (writes switch, `confirm: true`, never against production).
 - Money, admin-access and member-outreach routes are in the catalog but closed: `admin_write` refuses them and so does the API (`ADMIN_MCP_SENSITIVE_ACTION_CLOSED`).
 - Every tool carries MCP annotations (`readOnlyHint`, `destructiveHint`), so Claude and ChatGPT ask the person before a write.
 

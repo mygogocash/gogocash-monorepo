@@ -43,6 +43,19 @@ test('a pull request whose affected paths would not fit in one shell command tak
   assert.ok(MAX_JEST_ARG_BYTES < 128 * 1024);
 });
 
+test('the path cap counts UTF-8 bytes, so a checkout path in Thai is measured in full', () => {
+  const change = modified('apps/api/src/common/register-api-body-parsers.ts');
+  const affected = plan('pull_request', change);
+  // Thai letters are 3 bytes each: under the cap in UTF-16 units, over it in bytes.
+  const perSpec = Math.ceil(MAX_JEST_ARG_BYTES / affected.specs.length / 2);
+  const thaiRoot = `/${'ก'.repeat(perSpec)}`;
+  const joined = jestArgs(affected, thaiRoot).join(' ');
+  assert.ok(joined.length <= MAX_JEST_ARG_BYTES, `${joined.length} units`);
+  assert.ok(Buffer.byteLength(joined, 'utf8') > MAX_JEST_ARG_BYTES);
+  const result = planUnitSpecs({ event: 'pull_request', changed: change, repoRoot: thaiRoot, specs, graph, hasModuleFile });
+  assert.equal(result.scope, 'full');
+});
+
 test('a pull request whose change cannot be read takes every spec', () => {
   assert.equal(plan('pull_request', null).scope, 'full');
 });

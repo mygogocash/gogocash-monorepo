@@ -191,6 +191,8 @@ describe('AuthAdminGuard with the MCP route catalog', () => {
     ADMIN_MCP_SESSION_FLAG,
     ADMIN_MCP_SESSION_GENERATION_FLAG,
     ADMIN_MCP_WRITES_FLAG,
+    'RAILWAY_ENVIRONMENT_NAME',
+    'CLOUDFLARE_APPLICATION_ID',
   ] as const;
   const saved = new Map<string, string | undefined>();
 
@@ -199,6 +201,8 @@ describe('AuthAdminGuard with the MCP route catalog', () => {
     process.env[ADMIN_MCP_SESSION_FLAG] = 'true';
     process.env[ADMIN_MCP_SESSION_GENERATION_FLAG] = 'test-mcp-generation-1';
     process.env[ADMIN_MCP_WRITES_FLAG] = 'false';
+    process.env.RAILWAY_ENVIRONMENT_NAME = 'preview';
+    delete process.env.CLOUDFLARE_APPLICATION_ID;
   });
 
   afterEach(() => {
@@ -238,6 +242,30 @@ describe('AuthAdminGuard with the MCP route catalog', () => {
         'DELETE',
         FakeCatalogController,
         FakeCatalogController.prototype.remove,
+      ),
+    ).resolves.toBe(true);
+  });
+
+  it('refuses a catalog-only write outside preview and staging', async () => {
+    process.env[ADMIN_MCP_WRITES_FLAG] = 'true';
+    for (const deployment of ['production', undefined]) {
+      if (deployment) process.env.RAILWAY_ENVIRONMENT_NAME = deployment;
+      else delete process.env.RAILWAY_ENVIRONMENT_NAME;
+      const response = await refusal(
+        call(
+          'POST',
+          FakeCatalogController,
+          FakeCatalogController.prototype.create,
+        ),
+      );
+      expect(response.code).toBe(ADMIN_MCP_WRITES_DISABLED_CODE);
+    }
+    process.env.RAILWAY_ENVIRONMENT_NAME = 'staging';
+    await expect(
+      call(
+        'POST',
+        FakeCatalogController,
+        FakeCatalogController.prototype.create,
       ),
     ).resolves.toBe(true);
   });

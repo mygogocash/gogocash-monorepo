@@ -220,10 +220,14 @@ function boundResult(
 
 /**
  * Sections whose write responses carry a member's own words or evidence
- * (missing-order claims: remarks, notes, evidence links). The model gets only
+ * (missing-order claims: remarks, notes, evidence links; support threads:
+ * message bodies). The model gets only
  * that the write was done and the record's status.
  */
-const STATUS_ONLY_SECTIONS: ReadonlySet<string> = new Set(["missing-orders"]);
+const STATUS_ONLY_SECTIONS: ReadonlySet<string> = new Set([
+  "missing-orders",
+  "customer-inbox",
+]);
 
 function statusOf(response: unknown): string | null {
   if (response === null || typeof response !== "object") return null;

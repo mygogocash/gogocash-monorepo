@@ -23,7 +23,8 @@
  * member contact or payout-detail edits, and reads whose content is mostly a
  * member's own words or personal record (support threads, member messages,
  * sign-ins, billing, credit profiles, per-member credit scores, missing-order
- * claims, special-point member lists). Missing-order claims are listed by the
+ * claims, special-point member lists, quest member lists, the MyCashback
+ * member directory). Missing-order claims are listed by the
  * redacted list_missing_orders tool instead. See README.md.
  */
 
@@ -153,7 +154,6 @@ export const ADMIN_ROUTE_CATALOG: readonly AdminRoute[] = [
   r("put_floating_widget_market", "PUT", "/admin/floating-widget/:market", "write", "floating-widget", "replace set"),
   r("get_get_deep_link_list", "GET", "/admin/get-deep-link-list", "read", "get-deep-link-list", "get deep link list"),
   r("get_get_fee_rate", "GET", "/admin/get-fee-rate", "read", "get-fee-rate", "get fee rate"),
-  r("get_get_mycashback_user_id", "GET", "/admin/get-mycashback-user/:id", "read", "get-mycashback-user", "view my cahsback"),
   r("get_gogopass", "GET", "/admin/gogopass", "read", "gogopass", "summary"),
   r("get_gogopass_members", "GET", "/admin/gogopass/members", "read", "gogopass", "members"),
   r("get_gogopass_members_userid", "GET", "/admin/gogopass/members/:userId", "read", "gogopass", "member"),
@@ -169,7 +169,6 @@ export const ADMIN_ROUTE_CATALOG: readonly AdminRoute[] = [
   r("patch_legal_documents_slug_drafts_id", "PATCH", "/admin/legal-documents/:slug/drafts/:id", "write", "legal-documents", "update draft"),
   r("post_legal_documents_slug_drafts_id_publish", "POST", "/admin/legal-documents/:slug/drafts/:id/publish", "outreach", "legal-documents", "publish", "legal_publish"),
   r("post_legal_documents_slug_versions_version_cancel", "POST", "/admin/legal-documents/:slug/versions/:version/cancel", "outreach", "legal-documents", "cancel", "legal_publish"),
-  r("get_list_mycashback_users", "GET", "/admin/list-mycashback-users", "read", "list-mycashback-users", "list my cashback users get"),
   r("get_list_mycashback_users_summary", "GET", "/admin/list-mycashback-users/summary", "read", "list-mycashback-users", "list my cashback users summary"),
   r("get_market_availability", "GET", "/admin/market-availability", "read", "market-availability", "read"),
   r("get_market_availability_summary", "GET", "/admin/market-availability/summary", "read", "market-availability", "summary"),
@@ -413,8 +412,6 @@ export const ADMIN_ROUTE_CATALOG: readonly AdminRoute[] = [
   r("patch_point_admin_referral_programme", "PATCH", "/point/admin-referral-programme", "money", "point", "save referral programme", "referral_programme"),
   r("patch_point_close_quest", "PATCH", "/point/close-quest", "money", "point", "close quest", "quest_admin"),
   r("post_point_create_quest", "POST", "/point/create-quest", "money", "point", "create quest", "quest_admin"),
-  r("get_point_get_quest_all_startdate_enddate", "GET", "/point/get-quest-all/:startDate/:endDate", "read", "point", "get quest end to round"),
-  r("get_point_quest_list_startdate_enddate", "GET", "/point/quest-list/:startDate/:endDate", "read", "point", "get quest rank list"),
   r("get_point_quest_tasks_questid_insights", "GET", "/point/quest-tasks/:questId/insights", "read", "point", "get insights"),
   r("get_point_quest_tasks_questid_referral_earnings", "GET", "/point/quest-tasks/:questId/referral-earnings", "read", "point", "get referral earnings"),
   r("put_policy", "PUT", "/policy", "write", "policy", "upsert"),
