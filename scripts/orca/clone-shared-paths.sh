@@ -15,10 +15,19 @@
 #      install scripts started is stopped, what it made is removed and B runs. A TERM, HUP or INT sent
 #      to this script stops the install at once and removes what it made, also when it arrives while
 #      the watchdog is starting.
-#      A kill -9 of this script cannot be caught and removes nothing, but the watchdog sees that its
-#      parent has gone and stops bun and what it started within a few seconds (TERM first, KILL
-#      two seconds later for anything that ignores it); a rerun finds the node_modules that is
-#      left and leaves it alone.
+#      The install runs the project's prepare script, which sets core.hooksPath to .githooks in the
+#      repository's shared git config (the primary checkout's, for every worktree). Setup leaves that
+#      setting as it found it. A is not used while any other core.hooksPath is in force (in the
+#      repository's file, the global or system config or the worktree's own file: the prepare script
+#      would replace the path somebody chose, and B never touches it), and nothing is written then.
+#      When the repository's own file held none, A puts it back to unset after the install, whether
+#      the install was taken, failed, timed out or was stopped, and only while it still reads
+#      .githooks: a value somebody else set meanwhile is theirs. A checkout that had no git hooks
+#      wired therefore still has none after setup; git config core.hooksPath .githooks turns them on.
+#      A kill -9 of this script cannot be caught, removes nothing and cannot put the setting back,
+#      but the watchdog sees that its parent has gone and stops bun and what it started within a few
+#      seconds (TERM first, KILL two seconds later for anything that ignores it); a rerun finds the
+#      node_modules that is left and leaves it alone.
 #   B. APFS clones of the primary checkout's node_modules, with no install at all (the steps below).
 #
 # ORCA_SETUP_INSTALLER=clone skips A. A downloads packages and runs the install scripts of the
@@ -29,9 +38,10 @@
 #
 # Orca sets two variables for setup hooks:
 #   ORCA_ROOT_PATH      the primary checkout. Only ever read by this script.
-#   ORCA_WORKTREE_PATH  the new worktree. The only place this script writes. A's bun install also
-#                       fills Bun's own download cache, and the project's prepare script sets
-#                       core.hooksPath in the repository's shared git config, as any npm install does.
+#   ORCA_WORKTREE_PATH  the new worktree. The only place this script writes, except for the one setting
+#                       described above, which lives in the repository's shared git config. A's bun
+#                       install also fills Bun's own download cache, and the project's prepare script
+#                       sets core.hooksPath in that config, which setup then puts back as it was.
 #
 # B clones: node_modules, apps/*/node_modules, packages/*/node_modules.
 #
@@ -55,8 +65,10 @@
 #      mode and time, look at the result again, and undo everything if anything looks wrong.
 # A skip or a failure of both ways leaves the worktree exactly as Orca made it and exits 0, so an
 # agent that waits for setup is never blocked by an optimisation. Misuse (variables unset) exits 2.
-# This script itself never writes outside ORCA_WORKTREE_PATH and never changes ORCA_ROOT_PATH; what
-# the install it starts writes is described above.
+# This script itself never writes outside ORCA_WORKTREE_PATH, except that it takes core.hooksPath back
+# out of the repository's shared git config (a file inside the primary checkout's .git when this is a
+# linked worktree) where the install put it, and it changes nothing else in ORCA_ROOT_PATH; what the
+# install it starts writes is described above.
 set -u
 
 # The system tools that decide whether a clone is real, by absolute path. A GNU coreutils earlier on
@@ -96,6 +108,8 @@ DONE=0
 WATCHDOG_PID='' # the running way A watchdog, so a signal to this script can stop it first
 HOLD=0          # 1 while the watchdog is being started and its pid is not known yet
 SIGNALLED=''    # the exit status of a stop signal that arrived during that time
+HOOKS_UNSET=0   # 1 when the repository's own git config held no core.hooksPath before way A
+HOOKS_RESTORE=0 # 1 from just before bun starts until core.hooksPath has been put back to unset
 
 # Way A: end the watchdog (it stops bun and everything bun started) and wait until it has gone. Nothing
 # below removes a directory before this has run, so no install script is left writing into one.
@@ -137,13 +151,47 @@ undo() {
   set +f
   PLACED=''
 }
+
+# Way A: git as the project's prepare script (scripts/setup-git-hooks.mjs) runs it: in the worktree and
+# with every GIT_* variable taken out of the environment (a git hook exports GIT_DIR, which would send
+# git to the repository that runs the hook). Setup then reads the same repository and the same
+# settings that the prepare script is about to change.
+hooks_git() {
+  (
+    IFS=$' \t\n'
+    for name in $(compgen -e); do
+      case $name in GIT_*) unset "$name" ;; esac
+    done
+    exec git -C "$WT" "$@"
+  )
+}
+
+# Way A: put core.hooksPath back to unset, once bun and what it started have been stopped or have ended
+# (the prepare script runs while bun is alive, so doing this earlier could be undone by it). Only
+# while it still reads .githooks: any other value is somebody else's. Safe to call again: it does
+# nothing unless way A armed it, and it disarms itself once it has looked, so an exit path that runs
+# it a second time finds nothing to do. A signal that interrupts the first call lets the second one
+# finish the job.
+restore_hooks_path() {
+  [ "$HOOKS_RESTORE" = 1 ] || return 0
+  local now
+  if now=$(hooks_git config --local --get core.hooksPath 2> /dev/null) && [ "$now" = .githooks ]; then
+    if hooks_git config --local --unset core.hooksPath 2> /dev/null; then
+      say "core.hooksPath put back to unset (the prepare script had set it to .githooks); git config core.hooksPath .githooks turns the repository's git hooks on."
+    else
+      warn 'could not put core.hooksPath back to unset, it is still .githooks; git config --local --unset core.hooksPath does it by hand.'
+    fi
+  fi
+  HOOKS_RESTORE=0
+}
+
 # A stop signal ends the script (and undo runs) at once, except while the watchdog is being started:
 # a stop that lands between starting it and learning its pid would leave nothing for undo to stop, so
 # run_bun keeps it until the pid is known and then acts on it.
 on_stop() { # on_stop <exit status>
   if [ "$HOLD" = 1 ]; then SIGNALLED=$1; else exit "$1"; fi
 }
-trap undo EXIT
+trap 'undo; restore_hooks_path' EXIT
 trap 'on_stop 129' HUP
 trap 'on_stop 130' INT
 trap 'on_stop 143' TERM
@@ -449,6 +497,41 @@ claim_bun_targets() {
   done
 }
 
+# Way A: the project's prepare script, which bun install runs, replaces core.hooksPath with .githooks in
+# the repository's shared git config. Print why that rules Bun out and return 1, or return 0 with
+# HOOKS_UNSET saying whether the repository's own file holds no core.hooksPath (so it is put back to
+# unset afterwards). Any value other than .githooks counts, wherever git finds it (the repository's
+# file, the global or system config, or the worktree's own file): it is somebody's choice, and the
+# clone never writes it. Where git finds no work tree here, or does not run at all, the prepare script
+# writes nothing either. What git cannot report is not guessed at: Bun is not used.
+hooks_path_guard() {
+  local inside effective eff_rc shared shared_rc custom
+  HOOKS_UNSET=0
+  inside=$(hooks_git rev-parse --is-inside-work-tree 2> /dev/null) || return 0
+  [ "$inside" = true ] || return 0
+  effective=$(hooks_git config --get core.hooksPath 2> /dev/null)
+  eff_rc=$?
+  shared=$(hooks_git config --local --get core.hooksPath 2> /dev/null)
+  shared_rc=$?
+  case $eff_rc$shared_rc in
+    00 | 01 | 10 | 11) ;;
+    *)
+      say 'bun install not used: git could not report core.hooksPath for this worktree.'
+      return 1
+      ;;
+  esac
+  if [ "$eff_rc" = 0 ] && [ "$effective" != .githooks ]; then
+    custom=$effective
+  elif [ "$shared_rc" = 0 ] && [ "$shared" != .githooks ]; then
+    custom=$shared
+  else
+    if [ "$shared_rc" = 1 ]; then HOOKS_UNSET=1; fi
+    return 0
+  fi
+  say "bun install not used: core.hooksPath is set to '$custom', which the project's prepare script (run by bun install) would replace with .githooks."
+  return 1
+}
+
 # Way A, once bun has installed: a workspace slot bun did not need is still the empty directory this
 # script claimed. rmdir takes away only an empty directory, so nothing bun wrote is touched.
 release_unused_claims() {
@@ -501,7 +584,11 @@ bun_first() {
       return 1
     fi
   done
+  # Read right before the claims and armed right after them, so the setting is only ever put back by a
+  # run that was about to start bun.
+  hooks_path_guard || return 1
   claim_bun_targets || return 1
+  HOOKS_RESTORE=$HOOKS_UNSET
   say "running bun install (time limit ${BUN_TIMEOUT}s)."
   start=$SECONDS
   run_bun "$bun"
@@ -509,8 +596,11 @@ bun_first() {
   rc=$?
   WATCHDOG_PID=''
   if [ "$rc" = 0 ]; then
-    release_unused_claims
+    # DONE first: a stop that lands while the unused claims are given back must not take the accepted
+    # install away with it. An empty slot left behind by such a stop is harmless.
     DONE=1
+    release_unused_claims
+    restore_hooks_path
     say "installed with bun install in $((SECONDS - start))s (nothing cloned, no npm install)."
     return 0
   fi
@@ -520,6 +610,7 @@ bun_first() {
     *) why="exited with status $rc" ;;
   esac
   undo
+  restore_hooks_path
   warn "bun install $why; removed what it made, so the clone path takes over."
   if [ -n "$LEFT" ]; then warn "could not remove, remove by hand: $(printf '%s' "$LEFT" | tr '\n' ' ')"; fi
   return 1

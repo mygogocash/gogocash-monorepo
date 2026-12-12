@@ -605,6 +605,200 @@ check 'kill -9 of the script: a rerun leaves that node_modules alone' contains '
 check 'kill -9 of the script: a rerun does not call bun' test ! -e "$OUTD/called"
 check 'kill -9 of the script: what bun made is still there after the rerun' test -d "$WT/node_modules/partial"
 
+# Way A and core.hooksPath. bun install runs the project's prepare script, which points the repository's
+# shared git config at .githooks. Setup leaves that setting as it found it: Bun is not used while the
+# repository holds another path (it would be replaced), and a setting that was unset is put back to
+# unset after a good install, a failed one and a stopped one alike. These worktrees are real git
+# repositories and the fake bun plays the prepare script. git runs here without any inherited GIT_*
+# variable, as the script and prepare run it: a hook that runs this suite exports GIT_DIR, which would
+# send git to the repository that runs the hook. HOME is a fresh directory, so no global git config of
+# the person running the suite is read.
+fx_git() { ( for name in $(compgen -e); do case $name in GIT_*) unset "$name" ;; esac; done; HOME=$GITHOME; XDG_CONFIG_HOME=$GITHOME/.config; export HOME XDG_CONFIG_HOME; exec git "$@" ); }
+PREPARE_DEF='prepare() {
+  for name in $(compgen -e); do case $name in GIT_*) unset "$name" ;; esac; done
+  git config core.hooksPath .githooks
+  git config --get core.hooksPath > "$FIXTURE_OUT/during"
+}'
+FAKE_PREPARE="$PREPARE_DEF
+prepare"
+hooks_case() { # hooks_case <name> <fake bun body> [core.hooksPath held before]: bun_case, in a git work tree
+  bun_case "$1" "$2"
+  GITHOME=$WORK/githome-$1
+  mkdir -p "$GITHOME"
+  fx_git init -q "$WT"
+  if [ -n "${3:-}" ]; then fx_git -C "$WT" config --local core.hooksPath "$3"; fi
+}
+run_hooks_setup() { run_bun_setup "HOME=$GITHOME" "XDG_CONFIG_HOME=$GITHOME/.config" "$@"; }
+hooks_held() { fx_git -C "$WT" config --local --get core.hooksPath; } # prints the value; fails when there is none
+hooks_unset() { ! hooks_held > /dev/null; }
+hooks_case hooksunset "$FAKE_PREPARE
+$FAKE_BUN_OK"
+run_hooks_setup
+check 'core.hooksPath unset: bun installs' contains 'installed with bun install'
+check 'core.hooksPath unset: the prepare script did set .githooks while bun ran' same "$(cat "$OUTD/during")" .githooks
+check 'core.hooksPath unset: it is unset again afterwards' hooks_unset
+check 'core.hooksPath unset: says it put the setting back' contains 'core.hooksPath put back to unset'
+check 'core.hooksPath unset: what bun made is kept' test "$(cat "$WT/node_modules/foo/index.js")" = 'from bun'
+hooks_case hooksfail "$FAKE_PREPARE
+$FAKE_BUN_FAIL"
+run_hooks_setup
+check 'core.hooksPath unset, bun fails after the prepare script ran: bun install is reported failed' contains 'bun install exited with status 1'
+check 'core.hooksPath unset, bun fails after the prepare script ran: it did set .githooks' same "$(cat "$OUTD/during")" .githooks
+check 'core.hooksPath unset, bun fails after the prepare script ran: it is unset again afterwards' hooks_unset
+check 'core.hooksPath unset, bun fails after the prepare script ran: the clone takes over' contains 'cloned 2 node_modules directories'
+# The setting is back before the clone starts, not only when the whole script ends: the clone can take a
+# minute. The fake cp records what the repository holds as the clone begins.
+hooks_case hooksbeforeclone "$FAKE_PREPARE
+$FAKE_BUN_FAIL"
+shim "$WORK/sh-cp-hooks" cp 'if [ ! -e "$FIXTURE_OUT/at-clone" ]; then
+  for name in $(compgen -e); do case $name in GIT_*) unset "$name" ;; esac; done
+  git -C "$FIXTURE_WT" config --local --get core.hooksPath > "$FIXTURE_OUT/at-clone" 2>&1 || echo unset > "$FIXTURE_OUT/at-clone"
+fi
+exec /bin/cp "$@"'
+run_hooks_setup "ORCA_CLONE_CP=$WORK/sh-cp-hooks/cp" "FIXTURE_WT=$WT"
+check 'core.hooksPath unset, bun fails: the clone ran' contains 'cloned 2 node_modules directories'
+check 'core.hooksPath unset, bun fails: the setting is already back when the clone starts' same "$(cat "$OUTD/at-clone")" unset
+# Another path is the operator's choice and the prepare script would replace it, so Bun is not started.
+hooks_case hookscustom "$FAKE_PREPARE
+$FAKE_BUN_OK" custom-hooks
+run_hooks_setup
+check 'core.hooksPath set to another path: bun is never called, so the prepare script never runs' test ! -e "$OUTD/called"
+check 'core.hooksPath set to another path: says which path' contains "bun install not used: core.hooksPath is set to 'custom-hooks'"
+check 'core.hooksPath set to another path: the setting is untouched' same "$(hooks_held)" custom-hooks
+check 'core.hooksPath set to another path: the clone takes over' contains 'cloned 2 node_modules directories'
+hooks_case hooksglobal "$FAKE_PREPARE
+$FAKE_BUN_OK"
+printf '[core]\n\thooksPath = /opt/global-hooks\n' > "$GITHOME/.gitconfig"
+run_hooks_setup
+check 'core.hooksPath set in the global git config: bun is never called' test ! -e "$OUTD/called"
+check 'core.hooksPath set in the global git config: says which path' contains "bun install not used: core.hooksPath is set to '/opt/global-hooks'"
+check 'core.hooksPath set in the global git config: nothing is written to the repository' hooks_unset
+check 'core.hooksPath set in the global git config: the clone takes over' contains 'cloned 2 node_modules directories'
+# The worktree's own config file can hide the repository's value: .githooks there, another path in the
+# shared file, which the prepare script would still overwrite.
+hooks_case hooksshadowed "$FAKE_PREPARE
+$FAKE_BUN_OK" custom-hooks
+fx_git -C "$WT" config extensions.worktreeConfig true
+fx_git -C "$WT" config --worktree core.hooksPath .githooks
+run_hooks_setup
+check 'a path in the repository file hidden by .githooks in the worktree file: bun is never called' test ! -e "$OUTD/called"
+check 'a path in the repository file hidden by .githooks in the worktree file: says which path' contains "bun install not used: core.hooksPath is set to 'custom-hooks'"
+check 'a path in the repository file hidden by .githooks in the worktree file: the repository file is untouched' same "$(hooks_held)" custom-hooks
+# .githooks already there, in the repository or only in the global config: Bun runs, and the setting
+# ends as it was.
+hooks_case hookssame "$FAKE_PREPARE
+$FAKE_BUN_OK" .githooks
+run_hooks_setup
+check 'core.hooksPath already .githooks: bun installs' contains 'installed with bun install'
+check 'core.hooksPath already .githooks: the setting stays' same "$(hooks_held)" .githooks
+check 'core.hooksPath already .githooks: nothing is said about putting it back' lacks 'put back'
+hooks_case hooksglobalsame "$FAKE_PREPARE
+$FAKE_BUN_OK"
+printf '[core]\n\thooksPath = .githooks\n' > "$GITHOME/.gitconfig"
+run_hooks_setup
+check 'core.hooksPath .githooks in the global config only: bun installs' contains 'installed with bun install'
+check 'core.hooksPath .githooks in the global config only: the repository'"'"'s own file holds none again' hooks_unset
+check 'core.hooksPath .githooks in the global config only: the global config is untouched' same "$(cat "$GITHOME/.gitconfig")" "$(printf '[core]\n\thooksPath = .githooks')"
+# Only a value that still reads .githooks is taken back: another one is somebody else's.
+hooks_case hookschanged "$FAKE_PREPARE"'
+git config core.hooksPath other-hooks
+'"$FAKE_BUN_OK"
+run_hooks_setup
+check 'core.hooksPath changed again while bun ran: bun installs' contains 'installed with bun install'
+check 'core.hooksPath changed again while bun ran: the value someone else set is not undone' same "$(hooks_held)" other-hooks
+# git as the prepare script runs it: in the worktree, whatever GIT_DIR the environment carries.
+hooks_case hooksenv "$FAKE_PREPARE
+$FAKE_BUN_OK"
+fx_git init -q "$WORK/hooksenv/decoy"
+fx_git -C "$WORK/hooksenv/decoy" config core.hooksPath decoy-hooks
+run_hooks_setup "GIT_DIR=$WORK/hooksenv/decoy/.git"
+check 'GIT_DIR in the environment: git is still read in the worktree, so bun installs' contains 'installed with bun install'
+check 'GIT_DIR in the environment: the worktree setting is unset again' hooks_unset
+check 'GIT_DIR in the environment: the other repository is untouched' same "$(fx_git -C "$WORK/hooksenv/decoy" config --get core.hooksPath)" decoy-hooks
+# What git cannot say is not guessed: Bun is not used. Where git does not work at all the prepare script
+# writes nothing either, so Bun is used.
+hooks_case hooksunreadable "$FAKE_PREPARE
+$FAKE_BUN_OK"
+shim "$WORK/sh-git-unreadable" git 'case $* in *rev-parse*) echo true ;; *) exit 128 ;; esac'
+run_hooks_setup "PATH=$WORK/sh-git-unreadable:$PATH"
+check 'git cannot report core.hooksPath: bun is never called' test ! -e "$OUTD/called"
+check 'git cannot report core.hooksPath: says so' contains 'bun install not used: git could not report core.hooksPath'
+check 'git cannot report core.hooksPath: the clone takes over' contains 'cloned 2 node_modules directories'
+hooks_case hooksnogit "$FAKE_PREPARE
+$FAKE_BUN_OK"
+shim "$WORK/sh-git-none" git 'exit 127'
+run_hooks_setup "PATH=$WORK/sh-git-none:$PATH"
+check 'git does not work here: bun installs, as the prepare script would find no git work tree either' contains 'installed with bun install'
+check 'git does not work here: no setting was changed' hooks_unset
+# The shared file of a linked worktree is the primary checkout's, which is where the setting is read back.
+bun_case hookslinked "$FAKE_PREPARE
+$FAKE_BUN_OK"
+GITHOME=$WORK/githome-hookslinked
+mkdir -p "$GITHOME"
+fx_git init -q "$WORK/hookslinked/primary"
+fx_git -C "$WORK/hookslinked/primary" -c user.name=fixture -c user.email=fixture@example.com commit -q --allow-empty -m fixture
+mv "$WT" "$WT.files"
+fx_git -C "$WORK/hookslinked/primary" worktree add -q "$WT" -b linked
+cp -R "$WT.files/." "$WT/"
+primary_unset() { ! fx_git -C "$WORK/hookslinked/primary" config --get core.hooksPath > /dev/null; }
+run_hooks_setup
+check 'a linked worktree: bun installs' contains 'installed with bun install'
+check 'a linked worktree: the prepare script did set .githooks in the shared file' same "$(cat "$OUTD/during")" .githooks
+check 'a linked worktree: the primary checkout reads no core.hooksPath afterwards' primary_unset
+# A stop signal, at any point: the setting goes back after bun and what it started have been stopped. The
+# first one stops bun before the prepare script would run, the second has a stop handler that sets it
+# while bun is being stopped.
+hooks_case hooksterm "$FAKE_PREPARE"'
+touch "$FIXTURE_OUT/made"
+sleep 40'
+perl -mPOSIX -e "$DEFAULT_SIGNAL" TERM env ORCA_ROOT_PATH="$SRC" ORCA_WORKTREE_PATH="$WT" ORCA_CLONE_BUN="$BUNBIN" FIXTURE_OUT="$OUTD" HOME="$GITHOME" XDG_CONFIG_HOME="$GITHOME/.config" bash "$SCRIPT" > "$WORK/hooksterm.out" 2>&1 &
+pid=$!
+waited=0
+while [ ! -e "$OUTD/made" ] && [ "$waited" -lt 100 ]; do
+  sleep 0.1
+  waited=$((waited + 1))
+done
+kill -TERM "$pid"
+wait "$pid"
+RC=$?
+OUT=$(cat "$WORK/hooksterm.out")
+check 'TERM during bun install, after the prepare script ran: exits 143' rc_is 143
+check 'TERM during bun install, after the prepare script ran: the setting is unset again' hooks_unset
+check 'TERM during bun install, after the prepare script ran: what bun made is removed' tree_has_nothing_new
+hooks_case hookstermwrite "$PREPARE_DEF"'
+stopped() { prepare; exit 0; }
+trap stopped TERM
+touch "$FIXTURE_OUT/made"
+sleep 40 & wait'
+perl -mPOSIX -e "$DEFAULT_SIGNAL" TERM env ORCA_ROOT_PATH="$SRC" ORCA_WORKTREE_PATH="$WT" ORCA_CLONE_BUN="$BUNBIN" FIXTURE_OUT="$OUTD" HOME="$GITHOME" XDG_CONFIG_HOME="$GITHOME/.config" bash "$SCRIPT" > "$WORK/hookstermwrite.out" 2>&1 &
+pid=$!
+waited=0
+while [ ! -e "$OUTD/made" ] && [ "$waited" -lt 100 ]; do
+  sleep 0.1
+  waited=$((waited + 1))
+done
+kill -TERM "$pid"
+wait "$pid"
+RC=$?
+OUT=$(cat "$WORK/hookstermwrite.out")
+check 'TERM during bun install, a stop handler sets the path while bun is stopped: the handler ran' test -e "$OUTD/during"
+check 'TERM during bun install, a stop handler sets the path while bun is stopped: exits 143' rc_is 143
+check 'TERM during bun install, a stop handler sets the path while bun is stopped: it is unset again, after bun is gone' hooks_unset
+# A stop that arrives while the unused workspace claims are given back must not take the accepted install
+# away: the install is marked taken before they are given back. An empty claimed directory left behind
+# would be harmless. The fake rmdir sends the stop to the script once, as the first claim is given back.
+hooks_case hooksrelease "$FAKE_PREPARE
+$FAKE_BUN_OK"
+shim "$WORK/sh-rmdir-term" rmdir 'if [ ! -e "$FIXTURE_OUT/termsent" ]; then touch "$FIXTURE_OUT/termsent"; kill -TERM "$PPID"; sleep 1; fi
+exec /bin/rmdir "$@"'
+perl -mPOSIX -e "$DEFAULT_SIGNAL" TERM env ORCA_ROOT_PATH="$SRC" ORCA_WORKTREE_PATH="$WT" ORCA_CLONE_BUN="$BUNBIN" PATH="$WORK/sh-rmdir-term:$PATH" FIXTURE_OUT="$OUTD" HOME="$GITHOME" XDG_CONFIG_HOME="$GITHOME/.config" bash "$SCRIPT" > "$WORK/hooksrelease.out" 2>&1
+RC=$?
+OUT=$(cat "$WORK/hooksrelease.out")
+check 'TERM while the unused claims are given back: the stop reached the script' test -e "$OUTD/termsent"
+check 'TERM while the unused claims are given back: exits 143' rc_is 143
+check 'TERM while the unused claims are given back: the install that was accepted is kept' test "$(cat "$WT/node_modules/foo/index.js")" = 'from bun' -a -d "$WT/apps/app/node_modules/bar"
+check 'TERM while the unused claims are given back: the setting is unset again' hooks_unset
+
 # 1. Happy path.
 make_pair happy
 before=$(snapshot "$SRC")
