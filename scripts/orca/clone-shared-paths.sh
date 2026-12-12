@@ -15,8 +15,9 @@
 #      stopped, what it made is removed and B runs. A TERM, HUP or INT sent to this script stops the
 #      install at once and removes what it made, also when it arrives while the watchdog is starting.
 #      A kill -9 of this script cannot be caught and removes nothing, but the watchdog sees that its
-#      parent has gone and stops bun and what it started within a second; a rerun finds the
-#      node_modules that is left and leaves it alone.
+#      parent has gone and stops bun and what it started within a few seconds (TERM first, KILL
+#      two seconds later for anything that ignores it); a rerun finds the node_modules that is
+#      left and leaves it alone.
 #   B. APFS clones of the primary checkout's node_modules, with no install at all (the steps below).
 #
 # ORCA_SETUP_INSTALLER=clone skips A. A downloads packages and runs the install scripts of the
