@@ -1,0 +1,5 @@
+# Check an optional TransactionPort at boot, not only at the request
+
+- Lesson: When a money-path service takes its `TransactionPort` as `@Optional()`, so that specs and scripts that build it with `new` keep working, give it an `OnModuleInit` that throws when it has neither the port nor the connection it falls back to. Pin it with a module spec that boots the service without the provider and expects `moduleRef.init()` to reject with that error. The request-time refusal (a 503) is the second guard, not the first.
+- Why: Nest injects `undefined` for a missing optional provider and the API still boots, so a module that drops `TRANSACTION_PORT_PROVIDER` ships, and every write that needs the transaction fails for members at request time. On 8 Dec 2026 `QuestTaskEngineModule` lost that provider, and every postback save, and very likely every sign-up, answered 503 until #8977 restored it.
+- Source: #8973 (#9122: `QuestConversionLifecycleService` and `AccountRegistrationService`, pinned in `quest-task-engine.module.spec.ts`)
