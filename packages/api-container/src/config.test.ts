@@ -456,3 +456,38 @@ test("the order alerts, the no-click pull switch and the rewarded-ad settings re
     assert.equal(key in unset, false, `${key} must stay unset when not set`);
   }
 });
+
+// The kill switch for the Involve re-reads (knowledge/delivery/kill-switches.md).
+// The API reads it on every run, and stops the re-reads only when it is exactly
+// `false`, but neither container received it, so setting it on the Worker could
+// not stop the nightly re-read.
+test("the Involve reconciliation kill switch reaches both container roles, and stays unset when the Worker does not set it", () => {
+  const core = {
+    DATA_STORE: "postgres",
+    POSTGRES_URL: "stub-postgres-url",
+    JWT_SECRET: "stub-jwt-secret",
+    JWT_ADMIN_SECRET: "stub-admin-jwt-secret",
+  };
+  for (const role of ["api", "worker"] as const) {
+    for (const value of ["false", "true"]) {
+      const forwarded = buildContainerEnv({
+        ...core,
+        API_CONTAINER_ROLE: role,
+        INVOLVE_RECONCILIATION_ENABLED: value,
+      });
+      assert.equal(
+        forwarded.INVOLVE_RECONCILIATION_ENABLED,
+        value,
+        `INVOLVE_RECONCILIATION_ENABLED=${value} must reach the ${role} container`,
+      );
+    }
+    // Not set on the Worker: not set in the container, so the re-reads keep
+    // the API's default and run.
+    assert.equal(
+      "INVOLVE_RECONCILIATION_ENABLED" in
+        buildContainerEnv({ ...core, API_CONTAINER_ROLE: role }),
+      false,
+      `INVOLVE_RECONCILIATION_ENABLED must stay unset in the ${role} container when not set`,
+    );
+  }
+});
