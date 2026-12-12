@@ -412,6 +412,39 @@ check 'bun exits 0, installs nothing and leaves a script running: the clone take
 check 'bun exits 0, installs nothing and leaves a script running: the process it started is gone' gone "$(cat "$OUTD/kidpid")"
 sleep 5
 check 'bun exits 0, installs nothing and leaves a script running: nothing it started writes afterwards' test ! -e "$OUTD/late-empty" -a ! -e "$WT/node_modules/late"
+# A script that answers the stop with a write of its own cannot turn a rejected empty install into an
+# accepted one: the watchdog's rejection is final. This one writes inside the grace period before the
+# KILL, so the directory is no longer empty by the time the watchdog exits.
+bun_case bunemptyterm '( trap "mkdir -p node_modules/partial; touch \"\$FIXTURE_OUT/trapped\"; exit 0" TERM; sleep 3 & wait ) > /dev/null 2>&1 &
+echo $! > "$FIXTURE_OUT/kidpid"
+exit 0'
+run_bun_setup
+check 'bun exits 0, installs nothing and a script writes while it is stopped: the stop handler ran' test -e "$OUTD/trapped"
+check 'bun exits 0, installs nothing and a script writes while it is stopped: not taken for an install' contains 'left node_modules empty'
+check 'bun exits 0, installs nothing and a script writes while it is stopped: says nothing about an install' lacks 'installed with bun install'
+check 'bun exits 0, installs nothing and a script writes while it is stopped: the clone takes over' contains 'cloned 2 node_modules directories'
+check 'bun exits 0, installs nothing and a script writes while it is stopped: what the stop handler wrote is removed' test ! -e "$WT/node_modules/partial"
+check 'bun exits 0, installs nothing and a script writes while it is stopped: the process it started is gone' gone "$(cat "$OUTD/kidpid")"
+# The watchdog's verdict is the only one. A script bun left running can change node_modules in the
+# moment between that verdict and a second look at it, and judging again would clean up beside a group
+# that is still alive. Here the watchdog takes the install (a directory in node_modules, a script left
+# running) and the directory is removed right after the watchdog has exited, as that script could. The
+# shim runs the real watchdog as its own child and names itself as the parent the watchdog watches.
+bun_case bunverdict 'mkdir -p node_modules/last
+sleep 30 > /dev/null 2>&1 &
+echo $! > "$FIXTURE_OUT/kidpid"
+exit 0'
+shim "$WORK/sh-verdict-perl" perl 'code=$2; limit=$3; dir=$4; shift 5
+/usr/bin/perl -e "$code" "$limit" "$dir" "$$" "$@"
+rc=$?
+rm -rf "$dir/last"
+exit $rc'
+run_bun_setup "ORCA_CLONE_PERL=$WORK/sh-verdict-perl/perl"
+verdict_kid=$(cat "$OUTD/kidpid")
+settled() { contains 'installed with bun install' || gone "$verdict_kid"; }
+check 'the watchdog verdict stands: nothing is cleaned up beside a script that is still running' settled
+check 'the watchdog verdict stands: the install it took is the one reported' contains 'installed with bun install'
+kill "$verdict_kid" 2> /dev/null
 # An install that is taken leaves what its scripts started alone, as npm does.
 bun_case bunokkid 'mkdir -p node_modules/foo
 echo "from bun" > node_modules/foo/index.js

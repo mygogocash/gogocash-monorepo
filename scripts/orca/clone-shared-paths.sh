@@ -334,21 +334,15 @@ if (problems.length) {
 JS
 }
 
-# True when directory $1 holds anything at all, a dot file included.
-nonempty_dir() {
-  local entry
-  for entry in "$1"/* "$1"/.[!.]* "$1"/..?*; do
-    if [ -e "$entry" ] || [ -L "$entry" ]; then return 0; fi
-  done
-  return 1
-}
-
 # Way A: "bun install" in the worktree, in a process group of its own that ends after BUN_TIMEOUT
 # seconds, when the watchdog itself is told to stop or finds its parent (this script) gone, and that
 # is also stopped when the install is rejected: bun exited with an error, or exited 0 and left the
-# directory $dir empty, which the caller rejects too. Exit status: bun's own; 124 for the time limit;
-# 128+n when stopped by signal n. Stopping only bun would leave the install scripts it started
-# running inside a tree this script is about to remove. perl does the waiting because macOS has no
+# directory $dir empty. The exit status is the only verdict the caller reads: bun's own; 124 for the
+# time limit; 125 for an install that left the directory empty; 128+n when stopped by signal n. The
+# caller never looks at the directory again: a script bun left running can write or remove files in
+# between, and a second verdict that disagreed would clean up beside a group that is still alive.
+# Stopping only bun would leave the install scripts it started running inside a tree this script is
+# about to remove. perl does the waiting because macOS has no
 # timeout command. The stop signals are blocked until the group exists and $pid is set, and bun gets
 # them unblocked again, so a stop at any moment either ends the watchdog before bun exists or stops
 # the whole group. The code has no single quote in it, so it can sit in one.
@@ -398,12 +392,13 @@ while (1) {
 }
 alarm 0;
 my $reject = $status != 0;
+my $empty = 0;
 if (!$reject) {
-  $reject = 1;
+  $reject = $empty = 1;
   if (opendir(my $dh, $dir)) {
     while (defined(my $name = readdir($dh))) {
       next if $name eq "." || $name eq "..";
-      $reject = 0;
+      $reject = $empty = 0;
       last;
     }
     closedir($dh);
@@ -417,6 +412,7 @@ if ($reject && kill(0, -$pid)) {
   }
   kill "KILL", -$pid;
 }
+exit 125 if $empty;
 exit(($status & 127) ? 128 + ($status & 127) : $status >> 8);'
 # Started in the background and waited for with the wait builtin, which a trapped signal interrupts
 # at once; a foreground wait would delay the trap until the install had ended. The subshell execs
@@ -512,7 +508,7 @@ bun_first() {
   wait "$WATCHDOG_PID"
   rc=$?
   WATCHDOG_PID=''
-  if [ "$rc" = 0 ] && nonempty_dir "$WT/node_modules"; then
+  if [ "$rc" = 0 ]; then
     release_unused_claims
     DONE=1
     say "installed with bun install in $((SECONDS - start))s (nothing cloned, no npm install)."
@@ -520,7 +516,7 @@ bun_first() {
   fi
   case $rc in
     124) why="ran past its ${BUN_TIMEOUT}s limit" ;;
-    0) why='finished but left node_modules empty' ;;
+    125) why='finished but left node_modules empty' ;;
     *) why="exited with status $rc" ;;
   esac
   undo
