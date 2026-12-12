@@ -1680,10 +1680,14 @@ describe("Credit score (#4211)", () => {
     expect(within(platinum).getByText("1")).toBeInTheDocument();
     expect(within(platinum).getByText("member")).toBeInTheDocument();
     expect(screen.queryByText("Loading the tier counts")).toBeNull();
-    // No later request drops the filter.
-    expect(h.getCreditScoresSummary).toHaveBeenLastCalledWith({
-      search: "nattaya",
-    });
+    // No request after the first filtered one drops the filter. Every call
+    // now gets the same promise, so the frames would look the same if one
+    // did; only the list of calls shows it.
+    const queries = h.getCreditScoresSummary.mock.calls.map(([query]) => query);
+    const first = queries.findIndex((query) => query?.search === "nattaya");
+    expect(first).not.toBe(-1);
+    const fromFirst = queries.slice(first);
+    expect(fromFirst).toEqual(fromFirst.map(() => ({ search: "nattaya" })));
   });
 
   it("every button and field has an accessible name", async () => {
