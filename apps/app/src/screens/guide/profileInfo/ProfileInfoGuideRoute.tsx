@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 import { useRouter } from "expo-router";
 
@@ -31,12 +31,19 @@ import { readMembershipTier } from "@mobile/lib/membershipTier";
 import { useGuideStyles } from "@mobile/design/guide/useGuide";
 import { goBackOr } from "@mobile/navigation/goBackOr";
 
+import type { ProfileInfoEmailChangeActions } from "./ProfileInfoEmailChangeSheet";
 import { ProfileInfoGuide, type ProfileInfoSignInRow } from "./ProfileInfoGuide";
+import type { ProfileInfoPasswordActions } from "./ProfileInfoPasswordSheet";
+import type { ProfileInfoPhoneChangeActions } from "./ProfileInfoPhoneChangeSheet";
+import { ProfileInfoSheets, useProfileInfoSheetState, type ProfileInfoSheetName } from "./ProfileInfoSheets";
 import { useProfileInfoEmailChange } from "./useProfileInfoEmailChange";
 import { useProfileInfoPassword } from "./useProfileInfoPassword";
 import { useProfileInfoPhoneChange } from "./useProfileInfoPhoneChange";
 import { useProfileInfoSave } from "./useProfileInfoSave";
 import { useAddSignInStepUp } from "./useAddSignInStepUp";
+
+/** Today's Verify Phone page: Add on the phone row, and the change-phone pop-up's way there. */
+const VERIFY_PHONE = "/profile/verify-phone";
 
 /** Today's four ways in, by their own brand names (Apple and X stay dormant, as today). */
 const SIGN_IN: ReadonlyArray<{ brand: ProfileSocialBrand; name: string; provider: SocialLinkProvider }> = [
@@ -104,21 +111,75 @@ function usePostcodeLookup() {
   return { lookup, request };
 }
 
+/** What the pop-up host hands the drawn page: each pop-up's actions (null hides its Change) and a way to open one. */
+type ProfileInfoSheetControl = {
+  emailChange: ProfileInfoEmailChangeActions | null;
+  open(sheet: ProfileInfoSheetName): void;
+  password: ProfileInfoPasswordActions | null;
+  phoneChange: ProfileInfoPhoneChangeActions | null;
+};
+
+/**
+ * Personal Information's change-password, change-email and change-phone
+ * pop-ups, with their actions, above the screen's desktop-line switch (D3, the
+ * founder, 12 Dec 2026: "Above the layout switch, keep typing"). The screen
+ * swaps design H's page for today's at the desktop line; a pop-up drawn inside
+ * design H's page closed on a fold or a rotation across it, and the typed
+ * password, the code and the flow that holds the proof went with it. Here an
+ * open pop-up stays open over either page. Today's page has no Change, so a
+ * pop-up closed there opens again from design H's page only. Keyed on the
+ * account by its caller, so nothing typed for one account carries over to the
+ * next.
+ */
+export function ProfileInfoSheetHost({
+  children,
+  drawn,
+  session,
+}: {
+  children(sheets: ProfileInfoSheetControl): ReactNode;
+  /**
+   * Whether design H's page, the one with the Change rows, shows. A crossing
+   * used to start the password hook afresh, which looked for the password's
+   * owner again; this host keeps the hook, so it hands the hook this value to
+   * look again after a look that found nobody. That first look can come before
+   * Firebase has restored its user.
+   */
+  drawn: boolean;
+  session: MobileSession;
+}) {
+  const router = useRouter();
+  const password = useProfileInfoPassword(session, drawn);
+  const emailChange = useProfileInfoEmailChange(session);
+  const phoneChange = useProfileInfoPhoneChange(session);
+  const sheets = useProfileInfoSheetState();
+
+  return (
+    <>
+      {children({ emailChange, open: sheets.setOpen, password, phoneChange })}
+      <ProfileInfoSheets
+        emailChange={emailChange}
+        onClose={sheets.close}
+        onVerifyPhone={() => router.push(VERIFY_PHONE as never)}
+        open={sheets.open}
+        password={password}
+        phoneChange={phoneChange}
+      />
+    </>
+  );
+}
+
 /**
  * Personal Information, design H, on the real /profile/info page: today's
- * profile, save, photo upload, sign-in links and change password behind the
- * drawn page. Keyed on the account by its caller, so nothing typed for one
- * account carries over to the next.
+ * profile, save, photo upload and sign-in links behind the drawn page, and the
+ * pop-ups' Change from ProfileInfoSheetHost, which draws the pop-ups. Drawn
+ * inside that host, so it starts afresh with the host for a new account.
  */
-export function ProfileInfoGuideRoute({ profileResource, session }: { profileResource: ProfileResourceSnapshot; session: MobileSession }) {
+export function ProfileInfoGuideRoute({ profileResource, session, sheets }: { profileResource: ProfileResourceSnapshot; session: MobileSession; sheets: ProfileInfoSheetControl }) {
   const styles = useGuideStyles(createStyles);
   const router = useRouter();
   const tc = useCopy();
   const toast = useToast();
   const { save, saving, values } = useProfileInfoSave(session, profileResource);
-  const password = useProfileInfoPassword(session);
-  const emailChange = useProfileInfoEmailChange(session);
-  const phoneChange = useProfileInfoPhoneChange(session);
   const signIn = useSignInRows();
   const postcode = usePostcodeLookup();
   const storedPhoto = typeof session.avatar_url === "string" && session.avatar_url.trim() ? session.avatar_url.trim() : null;
@@ -133,13 +194,13 @@ export function ProfileInfoGuideRoute({ profileResource, session }: { profileRes
         <ProfileInfoGuide
           address={{ address: values.address, city: values.city, country: values.country, state: values.state, zip: values.zip }}
           email={resolveProfileEmail(session)}
-          emailChange={emailChange}
+          emailChange={sheets.emailChange}
           initial={(resolveProfileInitials(session) ?? "").charAt(0)}
           myInfo={{ birthdate: values.birthdate, gender: values.gender, username: values.username }}
           name={name}
           notice={<LineMiniAppSignInSetupCard inLineMiniApp={detectLineMiniAppRuntime()} phone={phone} />}
           onAddEmail={() => router.push("/profile/link-email" as never)}
-          onAddPhone={() => router.push("/profile/verify-phone" as never)}
+          onAddPhone={() => router.push(VERIFY_PHONE as never)}
           onBack={() => goBackOr(router, "/profile")}
           onCopyUserId={() => {
             void copyToClipboard(userId).then((copied) => {
@@ -149,14 +210,15 @@ export function ProfileInfoGuideRoute({ profileResource, session }: { profileRes
           }}
           onInvite={() => router.push("/referral" as never)}
           onNeedPostcodeLookup={postcode.request}
+          onOpenSheet={sheets.open}
           onPrivacy={() => router.push("/privacy-notice" as never)}
           onSaveAddress={(draft) => save({ ...values, ...draft })}
           onSaveMyInfo={(draft) => save({ ...values, ...draft })}
           onTerms={() => router.push("/terms-of-service" as never)}
           onToggleSignIn={signIn.toggle}
-          password={password}
+          password={sheets.password}
           phone={phone}
-          phoneChange={phoneChange}
+          phoneChange={sheets.phoneChange}
           photo={{
             busy: photo.uploading,
             // After a Terms refusal the same tap opens the Terms prompt, as today's photo does.

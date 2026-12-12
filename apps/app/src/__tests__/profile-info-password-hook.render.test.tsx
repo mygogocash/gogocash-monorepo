@@ -86,3 +86,40 @@ describe("useProfileInfoPassword (#3664)", () => {
     expect(result.current).toBeNull();
   });
 });
+
+/*
+ * D3 (the founder, 12 Dec 2026): a screen keeps this hook above its desktop-line
+ * switch, so the page swap no longer remounts it. The remount used to look for
+ * the owner again, and the first look can find nobody while Firebase is still
+ * restoring its user. `askAgainOn` keeps that second look, and only after a miss.
+ */
+describe("useProfileInfoPassword · askAgainOn (D3)", () => {
+  it("given the first look found nobody > a new askAgainOn looks again, and the row shows once Firebase has its user", async () => {
+    owner.mockResolvedValueOnce(null).mockResolvedValue({ uid: "pw-new", email: "new@example.com" });
+    const session = sessionWith({ firebaseId: "pw-new" });
+
+    const { rerender, result } = renderHook(({ page }) => useProfileInfoPassword(session, page), { initialProps: { page: "today" } });
+    await waitFor(() => expect(owner).toHaveBeenCalledTimes(1));
+    await act(async () => {});
+    expect(result.current).toBeNull();
+
+    rerender({ page: "drawn" });
+
+    await waitFor(() => expect(result.current).not.toBeNull());
+    expect(owner).toHaveBeenCalledTimes(2);
+  });
+
+  it("given a found owner > a new askAgainOn does not look again, so the row and an open pop-up on it stay", async () => {
+    owner.mockResolvedValue({ uid: "pw-new", email: "new@example.com" });
+    const session = sessionWith({ firebaseId: "pw-new" });
+
+    const { rerender, result } = renderHook(({ page }) => useProfileInfoPassword(session, page), { initialProps: { page: "today" } });
+    await waitFor(() => expect(result.current).not.toBeNull());
+
+    rerender({ page: "drawn" });
+    await act(async () => {});
+
+    expect(owner).toHaveBeenCalledTimes(1);
+    expect(result.current).not.toBeNull();
+  });
+});
