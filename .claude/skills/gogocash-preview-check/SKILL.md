@@ -534,11 +534,27 @@ file paths and a few status lines, never the password.
   `staging` and an isolated gate. The browser aborts every request the page
   makes to a production host (`isProductionHost` in `preview-member-lib.mjs`:
   every host the admin check refuses, the former beta hosts included, plus
-  production Firebase Hosting; case and trailing dots ignored). A redirect is
-  not checked: Playwright routes only the first request and Chrome follows the
-  redirect itself, and unlike the admin check this capture does not limit what
-  Chrome can resolve, so a preview response that redirected to production
-  would reach it. The browser's own Firebase key is bound to staging too: the
+  production Firebase Hosting; case and trailing dots ignored). Playwright
+  routes only the first request of a redirect, and Chrome follows each hop
+  itself, so Chrome is also started with a resolver rule that maps every one
+  of those hosts, and any `*-production.up.railway.app` service, to NOTFOUND,
+  each with and without a trailing dot, and with no proxy (`memberChromeArgs`
+  in `preview-member-lib.mjs`, `productionResolverRules` in
+  `preview-check-lib.mjs`). A hop to production then fails with
+  `net::ERR_NAME_NOT_RESOLVED`. Unlike the admin check, this is a denylist,
+  not an allowlist: the member app loads Firebase and other Google hosts. The
+  login and the password are typed only into a form whose own document is
+  exactly on `https://preview.gogocash.co` (scheme, host and port), checked
+  inside the page in the same step that sets the value (`typeOnPreview`), so
+  a page a redirect took off the preview gets nothing. That step runs in an
+  isolated world the script creates over the DevTools protocol, not in the
+  page's own world: page scripts share the document but none of that world's
+  objects, so they cannot change what the check reads or see the value before
+  it is in the field. Playwright's `fill()` and `evaluate()` run in the page's
+  world and are not used; `fill()` also focuses the field and then inserts the
+  text through the page keyboard, so a navigation in between would send the
+  text to the new page.
+  The browser's own Firebase key is bound to staging too: the
   password goes to Firebase before it reaches the preview API, so every request
   to Firebase Auth is held until its Web API key resolves, through Firebase's
   public project-config answer, to the staging project (number
@@ -555,19 +571,21 @@ file paths and a few status lines, never the password.
   server. Every other write is aborted.
 - **Sign-out.** The web logout currently hangs on "signing out" in a fresh
   browser (`resolveCurrentWebPushDevice` awaits `serviceWorker.ready`, which
-  never resolves with no service worker). The script waits 10 seconds, then
-  wipes its own browser context and checks that `/profile` goes to `/login`.
-  That ends the browser's session only; it does not revoke the server-side one.
-- **The wallet shows an error (12 Dec 2026).** `/wallet` renders "Withdrawals
-  are temporarily unavailable" for every member, this one included:
-  `POST /withdraw/check` and `/withdraw/list-check` answer 400 with that
-  message, the API's answer when the preview database has no fee-rate
-  document. It is preview data, not the script, the allowlist or the member,
-  and it should clear once a fee rate exists in the preview database. The home
-  and profile screens still load; their balance fields show a dash while those
-  reads fail. The run prints `warn: <page> loaded with failed calls, ...` for
-  any page whose preview API calls answered 400 or above, so a saved error
-  screen is never mistaken for the design.
+  never resolves with no service worker; #9211). The script waits 10 seconds,
+  then wipes its own browser context and checks that `/profile` goes to
+  `/login`. That ends the browser's session only; it does not revoke the
+  server-side one.
+- **A wallet error means no fee rate.** Preview had no fee-rate record until
+  12 Dec 2026, and while it had none, `/wallet` showed a load error with
+  "Withdrawals are temporarily unavailable" for every member: `POST
+  /withdraw/check` and `/withdraw/list-check` answer 400 with that message
+  when the database has no fee rate (#9212). The wallet loaded in the 12 Dec
+  2026 run that proved the resolver and origin guards. If the error comes
+  back, it is preview data, not the script, the allowlist or the member; the
+  home and profile screens still load, with a dash in their balance fields.
+  The run prints `warn: <page> loaded with failed calls, ...` for any page
+  whose preview API calls answered 400 or above, so a saved error screen is
+  never mistaken for the design.
 - **What the images prove.** A published directory comes from one completed
   run: the sign-in was accepted, the app left `/login`, no captured page sent
   the member back to `/login`, and sign-out was proven afterwards. It does not
@@ -592,9 +610,22 @@ file paths and a few status lines, never the password.
   `security delete-generic-password -s gogocash-preview-test-member -a pixel-test-member@example.com`.
   (`/account-deletion` on the web is an information page, not the action.)
 - **Tests:** `node --test .claude/skills/gogocash-preview-check/scripts/preview-member-lib.test.mjs .claude/skills/gogocash-preview-check/scripts/preview-member-capture.test.mjs`
-  (no network and no keychain). One case drives a blank page in a local Chrome
-  or Chromium and fails when neither can start, as the capture needs one too: a
-  skipped case would let a reverted loading selector pass. The second file runs the
-  real script on inputs it refuses before the network, the keychain and the
-  browser. The member login case runs behind a dead local proxy, so even a
-  regressed check could not reach the preview.
+  (no network and no keychain). Five cases drive a local Chrome or Chromium
+  and fail when neither can start, as the capture needs one too: a skipped
+  case would let a regression pass. One loads blank pages for the loading
+  selector. One starts Chrome as the capture does and checks that no
+  production host resolves while every other host reaches a local stand-in
+  server. One follows redirects from that server: a hop to production fails to
+  resolve, a hop to another host gets nothing typed, and a control Chrome
+  without the rule does reach the stand-in, so the case proves the rule and
+  not the request guard. One serves the sign-in form on the preview origin and
+  on near misses (a trailing dot, another port, `http`, a look-alike host) and
+  checks that only the preview origin receives the value. One serves pages
+  whose scripts redefine the field's document to claim another origin and
+  replace the field's value setter: a page off the preview that claims to be
+  on it still gets nothing, and on the preview the value is typed without the
+  page's setter seeing it. The second file runs
+  the real script on inputs it refuses before the network, the keychain and
+  the browser, and checks that the script starts Chrome and types only through
+  the guarded helpers. The member login case runs behind a dead local proxy,
+  so even a regressed check could not reach the preview.

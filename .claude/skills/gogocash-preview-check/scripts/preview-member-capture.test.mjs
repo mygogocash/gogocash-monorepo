@@ -144,3 +144,16 @@ test("a run with no inherited debug settings says nothing about them", (t) => {
   writeFileSync(join(full, "old.png"), "x");
   assert.ok(!run(["--out", full]).out.includes("removed inherited debug settings"));
 });
+
+test("the script starts Chrome and types into the sign-in form only through the guarded helpers", () => {
+  // Its browser path needs the preview and the keychain, so it does not run
+  // here. preview-member-lib.test.mjs proves the helpers in a real Chrome:
+  // launchMemberBrowser's resolver refuses production, and typeOnPreview types
+  // nothing off the preview origin. These pins keep the script on them.
+  const source = readFileSync(SCRIPT, "utf8");
+  assert.match(source, /= await launchMemberBrowser\(chromium\);/);
+  assert.doesNotMatch(source, /\.launch\(/, "a browser started without the resolver rules");
+  assert.match(source, /await typeOnPreview\(page, "input\[type=password\]", secret, "password"\);/);
+  assert.match(source, /await typeOnPreview\(page, "input\[type=email\]", email, "member login"\);/);
+  assert.doesNotMatch(source, /\.(fill|type|pressSequentially|insertText)\(/, "text typed without the origin check");
+});

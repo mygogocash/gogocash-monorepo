@@ -1,13 +1,18 @@
 /**
- * Pure rules for the preview MEMBER capture (item 121). No browser, no
- * network, no keychain here, so the guards can be tested on their own.
+ * Rules for the preview MEMBER capture (item 121). No network and no keychain
+ * here, and nothing runs on import, so the guards can be tested on their own;
+ * the browser helpers are handed Playwright by their caller.
  *
  * The capture signs the dedicated test member in on the customer PREVIEW only.
  * Every rule fails closed: anything that is not exactly the preview is a
  * refusal, not a warning.
  */
 
-import { isProductionHost as isAdminProductionHost, normalizeHost } from "./preview-check-lib.mjs";
+import {
+  isProductionHost as isAdminProductionHost,
+  normalizeHost,
+  productionResolverRules,
+} from "./preview-check-lib.mjs";
 
 export const PREVIEW_WEB_HOST = "preview.gogocash.co";
 export const PREVIEW_API_ORIGIN = "https://api-preview.gogocash.co";
@@ -92,12 +97,103 @@ export function assertDistinctShots(pages) {
  * refuses (the production and former beta web, API and admin hosts, and any
  * `*-production.up.railway.app`), plus production Firebase Hosting. Case and
  * trailing dots are ignored. The route guard checks each request the page
- * makes. It does not see a redirect: Playwright routes the first request only
- * and Chrome follows the redirect itself, so a preview response that redirects
- * to production would reach it.
+ * makes, but not a redirect hop: Playwright routes the first request only and
+ * Chrome follows the redirect itself. Chrome's resolver refuses the same hosts
+ * (memberChromeArgs), so a hop to one fails there instead.
  */
 export function isProductionHost(host) {
   return isAdminProductionHost(host, PRODUCTION_FIREBASE_HOSTS);
+}
+
+/**
+ * Chrome launch arguments for the capture. Chrome's resolver fails every host
+ * isProductionHost refuses (`MAP <host> ~NOTFOUND`), so nothing reaches
+ * production even where the route guard cannot see it: a redirect hop, a
+ * beacon or keepalive request, a worker, a WebSocket. Other names resolve as
+ * usual; the screens load fonts, Firebase and analytics from third parties,
+ * which an allowlist would have to name one by one. No proxy, because a proxy
+ * resolves names itself and would bypass the rules. `extraRules` (tests only)
+ * come after the production rules: Chrome uses the first rule that matches a
+ * name, so they cannot make a production host resolve.
+ */
+export function memberChromeArgs(extraRules = []) {
+  for (const rule of extraRules) {
+    // EXCLUDE is checked before every MAP rule, so it could undo a refusal.
+    if (!/^MAP [^\s,]+ [^\s,]+$/.test(rule)) {
+      throw new RefusedError(`refusing resolver rule ${JSON.stringify(rule)}`);
+    }
+  }
+  const rules = [...productionResolverRules(PRODUCTION_FIREBASE_HOSTS), ...extraRules];
+  return [`--host-resolver-rules=${rules.join(", ")}`, "--no-proxy-server"];
+}
+
+/**
+ * Launches the capture's browser: Chrome, else Playwright's Chromium, headless,
+ * with memberChromeArgs(). The tests launch through this too.
+ */
+export async function launchMemberBrowser(chromium, { extraRules = [] } = {}) {
+  const options = { headless: true, args: memberChromeArgs(extraRules) };
+  return chromium.launch({ channel: "chrome", ...options }).catch(() => chromium.launch(options));
+}
+
+/** The isolated world typeOnPreview types from. */
+const TYPING_WORLD = "gogocash-preview-typing";
+
+/**
+ * Runs in the page, in typeOnPreview's isolated world (sent as source, so it
+ * must stay self-contained). Types `value` into the field `selector` only when
+ * the document is exactly on `origin`. Returns null when it typed, else why it
+ * did not. The origin is read first, from `location`, which no page script can
+ * replace or shadow, and nothing a page could define runs before the
+ * comparison, so a call that landed in any other world would still refuse a
+ * document that is not on `origin`. The value goes in through the input's
+ * native setter, then `input` and `change` events, which React (and so React
+ * Native Web) reads as typing.
+ */
+function typeIntoFieldOn({ selector, value, origin }) {
+  const here = location.origin;
+  if (here !== origin) return `the form is on "${here}", not ${origin}`;
+  const el = document.querySelector(selector);
+  if (el === null) return "the field is gone";
+  if (el.disabled || el.readOnly) return "the field cannot be edited";
+  el.focus();
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, value);
+  el.dispatchEvent(new Event("input", { bubbles: true }));
+  el.dispatchEvent(new Event("change", { bubbles: true }));
+  return null;
+}
+
+/**
+ * Types `value` into the sign-in field `selector` only when the page's document
+ * is exactly on https://preview.gogocash.co. The check and the typing are one
+ * call (typeIntoFieldOn), so no navigation can come between them, and the call
+ * runs in an isolated world created over the DevTools protocol: page scripts
+ * share the document but none of that world's objects, so they can neither
+ * change what the check reads nor see the value before it is in the field.
+ * Playwright's fill() and evaluate() run in the page's own world, so neither is
+ * used. Throws RefusedError, having typed nothing, when the origin is any other.
+ */
+export async function typeOnPreview(page, selector, value, what) {
+  await page.locator(selector).waitFor({ state: "visible" });
+  const cdp = await page.context().newCDPSession(page);
+  try {
+    const { frameTree } = await cdp.send("Page.getFrameTree");
+    const { executionContextId } = await cdp.send("Page.createIsolatedWorld", {
+      frameId: frameTree.frame.id,
+      worldName: TYPING_WORLD,
+    });
+    const { result, exceptionDetails } = await cdp.send("Runtime.callFunctionOn", {
+      functionDeclaration: String(typeIntoFieldOn),
+      executionContextId,
+      arguments: [{ value: { selector, value, origin: PREVIEW_WEB_ORIGIN } }],
+      returnByValue: true,
+    });
+    const reason = exceptionDetails ? "the typing step threw" : result.value;
+    if (reason !== null) throw new RefusedError(`the ${what} was not typed: ${reason}`);
+  } finally {
+    // A page that has closed has no session left to detach.
+    await cdp.detach().catch(() => {});
+  }
 }
 
 /**
