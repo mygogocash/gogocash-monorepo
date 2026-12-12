@@ -1059,19 +1059,21 @@ test("manifest > uuid > vulnerable legacy parents use narrow compatible override
   );
 });
 
-// Dependabot #261 (CVE-2026-59972 / GHSA-2756-j7rr-9464): unzipper below
-// 0.12.4 is vulnerable to Zip Slip arbitrary file write via sibling-prefix path
-// validation bypass. Scope the 0.12.4 override cleanly to exceljs@4.4.0.
-test("lockfile > unzipper > every copy is >= 0.12.4 and exceljs override pins 0.12.4 (Dependabot #261, CVE-2026-59972)", () => {
+// Dependabot #261 (CVE-2026-59972 / GHSA-2756-j7rr-9464): unzipper 0.12.4 and
+// below is vulnerable to Zip Slip arbitrary file write via sibling-prefix path
+// validation bypass. The advisory first named 0.12.4 as the fix; its revision of
+// 11 Dec 2026 widened the affected range to <= 0.12.4 and moved the fix to
+// 0.12.5. Scope the 0.12.5 override cleanly to exceljs@4.4.0.
+test("lockfile > unzipper > every copy is >= 0.12.5 and exceljs override pins 0.12.5 (Dependabot #261, CVE-2026-59972)", () => {
   const stale = lockEntriesFor("unzipper").filter(
-    ({ version }) => compareVersions(version, "0.12.4") < 0,
+    ({ version }) => compareVersions(version, "0.12.5") < 0,
   );
   assert.deepEqual(
     stale,
     [],
-    "unzipper below 0.12.4 is vulnerable to CVE-2026-59972 (GHSA-2756-j7rr-9464)",
+    "unzipper 0.12.4 and below is vulnerable to CVE-2026-59972 (GHSA-2756-j7rr-9464)",
   );
-  assert.equal(manifest.overrides?.["exceljs@4.4.0"]?.unzipper, "0.12.4");
+  assert.equal(manifest.overrides?.["exceljs@4.4.0"]?.unzipper, "0.12.5");
 });
 
 // Dependabot #264/#265/#266 (GHSA-4x64-245j-54h4, GHSA-2xp8-p559-r942,
