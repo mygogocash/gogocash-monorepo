@@ -688,6 +688,28 @@ describe('PostgresAlertMonitor on a real pool: the client path (#6431)', () => {
     expect(monitor.getState('pg.connection_errors')).toBe('ok');
   });
 
+  it('keeps pg.compute_restart open while one reused client serves every checkout, and clears it on the next new connection', async () => {
+    const { monitor, pool } = setup({ computeRestartRecoveryCount: 2 });
+    monitor.recordComputeRestart({ reason: '57P01' });
+    expect(monitor.getState('pg.compute_restart')).toBe('firing');
+
+    // After the restart the pool opens one connection, then hands that same idle
+    // client to every checkout: no further `connect` event. Checkouts and
+    // statements on a connection that is already open are not evidence that the
+    // server restarted cleanly, so they do not clear the alert (this is the
+    // documented rule: it needs `computeRestartRecoveryCount` new connections).
+    pool.emit('connect', pool.client);
+    for (let checkout = 0; checkout < 5; checkout += 1) {
+      const client = await pool.connect();
+      await client.query('SELECT 1');
+    }
+    expect(monitor.getState('pg.compute_restart')).toBe('firing');
+
+    // The second new connection completes the count.
+    pool.emit('connect', new FakeClient());
+    expect(monitor.getState('pg.compute_restart')).toBe('ok');
+  });
+
   it('treats a COMMIT that succeeds as a clean transaction, so pg.serialization_retries can clear', async () => {
     const { monitor, pool } = setup({
       serializationRetryThreshold: 1,

@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Test, type TestingModule } from '@nestjs/testing';
 
@@ -236,6 +237,7 @@ describe('Postgres monitor alerts through OpsAlertService (#6431)', () => {
   let harness: Harness;
 
   afterEach(async () => {
+    jest.restoreAllMocks();
     jest.useRealTimers();
     await harness?.moduleRef.close();
   });
@@ -444,8 +446,11 @@ describe('Postgres monitor alerts through OpsAlertService (#6431)', () => {
       jest.useFakeTimers({ doNotFake: ['setImmediate', 'nextTick'] });
     });
 
-    it('does not retry an alert that another process has already sent', async () => {
+    it('does not retry an alert that another process has already sent, and does not warn about it', async () => {
       harness = await buildHarness();
+      // Two processes seeing one alert is normal: the second claim coming back
+      // `duplicate` on a first attempt is not a problem worth a log line.
+      const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
       const workerMonitor = new PostgresAlertMonitor({
         now: () => new Date(harness.clock.nowMs),
       });
@@ -465,6 +470,7 @@ describe('Postgres monitor alerts through OpsAlertService (#6431)', () => {
       expect(harness.ledger.claimCalls).toBe(2);
       expect(harness.sendEmail).toHaveBeenCalledTimes(1);
       expect(jest.getTimerCount()).toBe(0);
+      expect(warn).not.toHaveBeenCalled();
       worker.onModuleDestroy();
     });
 
@@ -480,6 +486,85 @@ describe('Postgres monitor alerts through OpsAlertService (#6431)', () => {
       await until(() => harness.sendEmail.mock.calls.length === 1);
 
       expect(dispatch).toHaveBeenCalledTimes(2);
+    });
+
+    it('drops the retry of a firing alert that recovered while it waited, so no stale alert follows the recovery', async () => {
+      harness = await buildHarness();
+      harness.ledger.failClaims = 1;
+
+      harness.monitor.recordComputeRestart({ reason: '57P01' });
+      await until(() => harness.ledger.claimCalls === 1);
+      expect(harness.sendEmail).not.toHaveBeenCalled();
+
+      // The database is back and the alert clears before the 20 second retry.
+      harness.monitor.recordConnectionSuccess();
+      harness.monitor.recordConnectionSuccess();
+      await until(() => harness.sendEmail.mock.calls.length === 1);
+      expect(
+        (harness.sendEmail.mock.calls[0][0] as { subject: string }).subject,
+      ).toContain('Database recovered');
+
+      await jest.advanceTimersByTimeAsync(3_600_000);
+      expect(harness.sendEmail).toHaveBeenCalledTimes(1);
+      // The firing claim that failed, and the recovery claim. The retry never ran.
+      expect(harness.ledger.claimCalls).toBe(2);
+      expect(jest.getTimerCount()).toBe(0);
+    });
+
+    it('drops the retry of a recovery notice when the alert fires again before it goes out', async () => {
+      harness = await buildHarness();
+      harness.monitor.recordComputeRestart({ reason: '57P01' });
+      await until(() => harness.sendEmail.mock.calls.length === 1);
+
+      // The recovery cannot be claimed: the database is unreachable again.
+      harness.ledger.failClaims = 1;
+      harness.monitor.recordConnectionSuccess();
+      harness.monitor.recordConnectionSuccess();
+      await until(() => harness.ledger.claimCalls === 2);
+
+      // It fires again, in a later 10 minute window so the ledger lets it through.
+      harness.clock.nowMs += TEN_MINUTES_MS;
+      harness.monitor.recordComputeRestart({ reason: '57P01' });
+      await until(() => harness.sendEmail.mock.calls.length === 2);
+
+      await jest.advanceTimersByTimeAsync(3_600_000);
+      const subjects = harness.sendEmail.mock.calls.map(
+        (call) => (call[0] as { subject: string }).subject,
+      );
+      expect(subjects).toHaveLength(2);
+      for (const subject of subjects) {
+        expect(subject).toContain('Database alert');
+      }
+      expect(jest.getTimerCount()).toBe(0);
+    });
+
+    it('says so, and sends nothing more, when a retry finds the claim an earlier try took before it failed', async () => {
+      harness = await buildHarness();
+      const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
+      jest.spyOn(Logger.prototype, 'error').mockImplementation();
+      // The claim is taken, then the mail transport rejects: the ledger keeps the
+      // claim on purpose, so the same occurrence cannot be claimed again.
+      harness.sendEmail.mockRejectedValueOnce(new Error('transport down'));
+
+      harness.monitor.recordComputeRestart({ reason: '57P01' });
+      await until(() => harness.sendEmail.mock.calls.length === 1);
+      expect([...harness.ledger.rows.values()]).toEqual([
+        expect.stringMatching(/^failed:/),
+      ]);
+      expect(warn).not.toHaveBeenCalled();
+
+      await jest.advanceTimersByTimeAsync(20_000);
+      await until(() => harness.ledger.claimCalls === 2);
+      await until(() => warn.mock.calls.length === 1);
+      expect(String(warn.mock.calls[0][0])).toContain(
+        'was already claimed when retried',
+      );
+      expect(String(warn.mock.calls[0][0])).toContain('pg.compute_restart');
+
+      await jest.advanceTimersByTimeAsync(3_600_000);
+      expect(harness.sendEmail).toHaveBeenCalledTimes(1);
+      expect(harness.ledger.claimCalls).toBe(2);
+      expect(jest.getTimerCount()).toBe(0);
     });
   });
 

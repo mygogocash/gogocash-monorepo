@@ -2607,8 +2607,12 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
     meaning:
       'The database server restarted or was stopped by its host. Connections open at that moment were dropped, and a few requests may have failed once.',
     firstCheck:
-      'Check the Neon console for a planned restart, a plan change or an autosuspend. One restart that clears by itself needs no action; repeated restarts go to the infrastructure owner.',
+      'Check the Neon console for a planned restart, a plan change or an autosuspend. One restart that clears by itself needs no action; repeated restarts go to the infrastructure owner. The alert clears itself once the pool has opened two new connections, so on a quiet system it can stay open until the next requests arrive.',
   }),
+  // Storage only, on purpose: nothing feeds the monitor's cost inputs (a Neon API
+  // key for the gogocash project is not allowed, `knowledge/platform/neon.md`),
+  // so this alert cannot fire for cost. Whoever adds a cost feed changes this
+  // headline, meaning and first check with it.
   'pg.storage_or_cost_budget': databaseAlert({
     key: 'pg.storage_or_cost_budget',
     label: 'Database storage nearly full (ops)',

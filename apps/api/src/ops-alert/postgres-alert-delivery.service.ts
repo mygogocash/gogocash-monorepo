@@ -58,12 +58,14 @@ function bucketStartOf(timestamp: string): string {
  * A database outage is the one alert that may not get through the first time:
  * the ledger is in that same database, so while it is down `dispatch` cannot
  * claim a row and returns `failed`. A failed alert is tried again, with the same
- * occurrence, after 20 seconds, 90 seconds and 5 minutes. If the database is
- * still down after that, the alert is given up. The backstop that is meant to
- * cover a total outage is the dead-man switch (`ExternalHeartbeatService`): it
- * pages from outside the database when the scheduler stops checking in. It
- * only works where `OPS_HEARTBEAT_PING_URL` reaches the process, and
- * `docs/runbooks/postgres-alerts.md` says where that stands on Cloudflare.
+ * occurrence, after 20 seconds, 90 seconds and 5 minutes, unless the alert has
+ * changed state since (the retry would then send news that is out of date). If
+ * the database is still down after that, the alert is given up. The backstop
+ * that is meant to cover a total outage is the dead-man switch
+ * (`ExternalHeartbeatService`): it pages from outside the database when the
+ * scheduler stops checking in. It only works where `OPS_HEARTBEAT_PING_URL`
+ * reaches the process, and `docs/runbooks/postgres-alerts.md` says where that
+ * stands on Cloudflare.
  */
 @Injectable()
 export class PostgresAlertDeliveryService
@@ -73,6 +75,15 @@ export class PostgresAlertDeliveryService
   private unsubscribe: (() => void) | null = null;
   private readonly retryTimers = new Set<NodeJS.Timeout>();
   private stopped = false;
+  /**
+   * The newest event this process has been handed for each alert code. A retry
+   * waits on a timer, and the alert can change state while it waits: a
+   * "firing" email that lands after its own "recovered" email says the opposite
+   * of the truth, and nothing later corrects it. So a retry of anything but the
+   * newest event for its code is dropped.
+   */
+  private readonly newestSequence = new Map<PostgresAlertCode, number>();
+  private sequence = 0;
 
   constructor(
     private readonly opsAlerts: OpsAlertService,
@@ -86,7 +97,7 @@ export class PostgresAlertDeliveryService
     if (!this.monitor || this.unsubscribe) return;
     this.stopped = false;
     this.unsubscribe = this.monitor.subscribe((event) => {
-      void this.deliver(event, 0);
+      this.accept(event);
     });
 
     // An alert that fired before this module started (the pool is used during
@@ -94,7 +105,7 @@ export class PostgresAlertDeliveryService
     const latest = new Map<PostgresAlertCode, PostgresAlertEvent>();
     for (const event of this.monitor.getEvents()) latest.set(event.code, event);
     for (const event of latest.values()) {
-      if (event.state === 'firing') void this.deliver(event, 0);
+      if (event.state === 'firing') this.accept(event);
     }
   }
 
@@ -106,11 +117,22 @@ export class PostgresAlertDeliveryService
     this.retryTimers.clear();
   }
 
+  /** Takes one event from the monitor: it becomes the newest for its code. */
+  private accept(event: PostgresAlertEvent): void {
+    this.sequence += 1;
+    this.newestSequence.set(event.code, this.sequence);
+    void this.deliver(event, 0, this.sequence);
+  }
+
   private async deliver(
     event: PostgresAlertEvent,
     retriesDone: number,
+    sequence: number,
   ): Promise<void> {
     if (this.stopped) return;
+    // The alert has changed state since this event was handed over (it
+    // recovered, or fired again): what this event says is out of date.
+    if (this.newestSequence.get(event.code) !== sequence) return;
     let delivered = true;
     try {
       const vars: OpsAlertVars = {
@@ -129,6 +151,22 @@ export class PostgresAlertDeliveryService
       // Only `failed` is worth another try: `sent`, `skipped_duplicate` (another
       // process or an earlier try has it) and `skipped_not_configured` (no ops
       // mailbox) all end here.
+      //
+      // A retry can only help when the ledger could not be reached, which is
+      // what a database outage does: no claim was taken, so the same occurrence
+      // can be claimed later. A failure after the claim (the render, the admin
+      // lookup, the mail transport) is kept by the ledger on purpose
+      // (`ops-alert.service.ts`, invariant 2: at most once per occurrence). The
+      // retry then finds the claim and ends as `skipped_duplicate`, without
+      // sending, and the `failed` row in `ops_alert_deliveries` is the signal
+      // for a manual replay. A retry that ends that way may also mean another
+      // process sent it, so the line below says what to check and does not
+      // claim a loss.
+      if (status === 'skipped_duplicate' && retriesDone > 0) {
+        this.logger.warn(
+          `Database alert ${event.code} (${event.state}) was already claimed when retried. If no email arrived, an earlier try failed after taking the claim: see its failed row in ops_alert_deliveries. It is not replayed automatically.`,
+        );
+      }
       delivered = status !== 'failed';
     } catch {
       delivered = false;
@@ -144,7 +182,7 @@ export class PostgresAlertDeliveryService
     }
     const timer = setTimeout(() => {
       this.retryTimers.delete(timer);
-      void this.deliver(event, retriesDone + 1);
+      void this.deliver(event, retriesDone + 1, sequence);
     }, delayMs);
     // A pending retry must not hold a shutting-down process open.
     timer.unref();
