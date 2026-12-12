@@ -44,12 +44,13 @@ test('the two shards together run every test file exactly once', () => {
     files.push(file);
   }
   // A child of a node --test run inherits NODE_TEST_CONTEXT and reports to the
-  // parent instead of printing TAP, so the child gets an env without it.
+  // parent instead of printing, so the child gets an env without it. Node 23
+  // and later print the spec format by default, so the child asks for TAP.
   const env = { ...process.env };
   delete env.NODE_TEST_CONTEXT;
   const ran = [];
   for (const shard of ['1/2', '2/2']) {
-    const run = spawnSync(process.execPath, ['--test', `--test-shard=${shard}`, ...files], { encoding: 'utf8', env });
+    const run = spawnSync(process.execPath, ['--test', '--test-reporter=tap', `--test-shard=${shard}`, ...files], { encoding: 'utf8', env });
     assert.equal(run.status, 0, run.stderr);
     ran.push(...[...run.stdout.matchAll(/^ok \d+ - (file \d+)$/gm)].map((m) => m[1]));
   }
