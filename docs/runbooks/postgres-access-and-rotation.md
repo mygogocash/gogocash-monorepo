@@ -71,9 +71,11 @@ For `gogocash_migrator`, `gogocash_worker`, and `gogocash_readonly`, change the 
 | **Option B** | Least-privilege roles + `sslmode=verify-full` + `channel_binding=require` + short-lived CI credentials | Relies on TLS pinning, SCRAM-SHA-256 channel binding, and least-privilege roles without source-IP filtering. | **Decided** (the founder, 12 Dec 2026)  |
 | Option A     | Railway static outbound IPs (`/32`) + Neon IP Allowlist                                                | Blocks connections from other addresses even with leaked credentials.                                        | **Rejected** (the founder, 12 Dec 2026) |
 
-Why not Option A: its premise was Railway's static outbound IPs, which no longer exist since the Railway services were deleted on 10 Dec 2026. Neon IP Allow also needs the Scale plan, and GoGoCash is on the Launch plan.
+Why not Option A: its premise was Railway's static outbound IPs, which no longer exist since the Railway services were deleted on 10 Dec 2026. Neon IP Allow also needs the Scale plan, and as of 12 Dec 2026 GoGoCash is on the Launch plan.
 
 If an allow list is ever added, `validateAllowListCidrs(cidrs)` enforces strict IPv4/IPv6 CIDR hygiene and rejects empty lists, malformed masks, and open wildcards (`0.0.0.0/0`, `::/0`, or any `/0`). Never configure `0.0.0.0/0` or `::/0` as a Neon IP Allow rule.
+
+Known gap: `scripts/migration/neon-prod-readiness-check.mjs` still checks `POSTGRES_ALLOWED_CIDRS` and reports it `MISSING` when it is unset, so under Option B that check cannot report `ok` until it is changed.
 
 ## 5. Mandatory TLS & Channel Binding Rule
 
