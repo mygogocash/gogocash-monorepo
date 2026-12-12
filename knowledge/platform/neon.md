@@ -9,10 +9,14 @@ timestamp: 2026-12-12T00:00:00Z
 # Neon Postgres (live)
 
 **Production and preview are live on Neon PostgreSQL 19** (AWS Singapore,
-project `gogocash`). Cutover completed in Dec 2026 with `DATA_STORE=postgres`
-and `POSTGRES_PRODUCTION_ENABLED=1` active on `gogocash-api` and
-`gogocash-worker`. Railway MongoDB `rs0` (`MongoDB` / `mongo-preview`) is kept
-warm for rollback only during the soak window. See
+project `gogocash`; `production` is the default branch and `preview` is a
+child of `production`). Cutover completed in Dec 2026: the API and the worker
+run as Cloudflare Containers (`gogocash-api` and `gogocash-worker`) with
+`DATA_STORE=postgres` and `POSTGRES_PRODUCTION_ENABLED=1`. The four retired
+Railway services (`gogocash-api`, `gogocash-worker`, `gogocash-api-preview`,
+`mongo-preview`) were deleted on 10 Dec 2026. Only `MongoDB` and `mongo-backup`
+remain on Railway, as a read-only archive copy that is eligible for deletion
+after about 17 Dec 2026. See
 [production-cutover-status](../delivery/production-cutover-status.md),
 [environments](../delivery/environments.md), and [backups](./backups.md).
 
@@ -26,8 +30,10 @@ behind the data-access layer:
 ## State of the Neon project (live Dec 2026)
 
 - Project `gogocash`, in AWS Singapore.
-- **PostgreSQL 19** (re-created per `#6864`).
-- Two protected branches: `production` (default/live) and `preview`.
+- **PostgreSQL 19**, created on 8 Dec 2026 at 00:54 UTC (re-created per
+  `#6864`).
+- As of 12 Dec 2026, neither `production` nor `preview` is protected. The
+  founder is deciding branch protection and the history window.
 - Each branch uses dedicated role credentials. The roles are `gogocash_migrator`
   (runs the migrations and owns the objects), `gogocash_api_a` and
   `gogocash_api_b` (the API's rotation pair; `gogocash_api` is a single-slot
@@ -52,7 +58,11 @@ behind the data-access layer:
    runs a dry-run drift gate on `production` pushes and requires explicit
    `main`-only manual `apply` with exact `confirm_target=<host>/<database>`.
 4. **No child branch of `production`** holding member data, except by the
-   founder for a restore.
+   founder for a restore. `preview` is a child of `production` and is allowed
+   because it holds no member data. As of 12 Dec 2026 it holds one test user
+   (created that day, with no email) and no wallet adjustment, points or
+   withdrawal rows. Never reset `preview` from `production`, because that
+   copies member data into it.
 5. **Schema reaches `preview` and `production` through the migration runner**
    (see "The migration runner" below). Never through a branch reset or a
    restore.
