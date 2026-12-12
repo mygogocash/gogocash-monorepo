@@ -350,7 +350,7 @@ describePostgres('postgres-roles PG 19 integration', () => {
       );
     });
 
-    it('flags a relation granted to, or owned by, only one login of the rotation pair', async () => {
+    it('flags a grant made to only one login of the rotation pair', async () => {
       const report = await verifyAfter([
         `CREATE TABLE ${schema}.one_login_probe (id integer PRIMARY KEY)`,
         `GRANT SELECT, INSERT, UPDATE, DELETE ON ${schema}.one_login_probe TO gogocash_api_a`,
@@ -358,23 +358,65 @@ describePostgres('postgres-roles PG 19 integration', () => {
         `GRANT TRUNCATE ON ${schema}.one_login_probe TO gogocash_api_a`,
         `CREATE SEQUENCE ${schema}.one_login_probe_seq`,
         `GRANT USAGE ON SEQUENCE ${schema}.one_login_probe_seq TO gogocash_api_b`,
-        `CREATE TABLE ${schema}.owned_probe (id integer PRIMARY KEY)`,
-        `ALTER TABLE ${schema}.owned_probe OWNER TO gogocash_api_b`,
         // Granted to both logins: redundant but harmless, so not reported.
         `CREATE TABLE ${schema}.both_logins_probe (id integer PRIMARY KEY)`,
         `GRANT SELECT ON ${schema}.both_logins_probe TO gogocash_api_a, gogocash_api_b`,
       ]);
-      expect(report.ok).toBe(false);
       // Both logins can log in here, so the two are compared as well; the
       // comparison does not repeat what these direct grants already explain.
-      expect(
-        report.violations.filter((line) => line.includes('_probe')),
-      ).toEqual([
-        `Table ${schema}.one_login_probe grants DELETE, INSERT, SELECT, UPDATE to gogocash_api_a only: move the grant to gogocash_api_rw`,
-        `Table ${schema}.one_login_probe grants TRUNCATE to gogocash_api_a only: revoke it, no app role may hold it`,
-        `Sequence ${schema}.one_login_probe_seq grants USAGE to gogocash_api_b only: move the grant to gogocash_api_rw`,
-        `Table ${schema}.owned_probe is owned by gogocash_api_b, a rotation login: make gogocash_migrator the owner`,
+      expect(report).toEqual({
+        ok: false,
+        violations: [
+          `Table ${schema}.one_login_probe grants DELETE, INSERT, SELECT, UPDATE to gogocash_api_a only: move the grant to gogocash_api_rw`,
+          `Sequence ${schema}.one_login_probe_seq grants USAGE to gogocash_api_b only: move the grant to gogocash_api_rw`,
+          `Table ${schema}.one_login_probe gives TRUNCATE to gogocash_api_a, which the role model does not allow: revoke it`,
+        ],
+      });
+    });
+
+    it('flags a relation an app role owns, even with no privileges left in its ACL', async () => {
+      const appGrant = (table: string) =>
+        `GRANT SELECT, INSERT, UPDATE, DELETE ON ${schema}.${table} TO gogocash_api_rw`;
+      const report = await verifyAfter([
+        `CREATE TABLE ${schema}.owned_probe (id integer PRIMARY KEY)`,
+        `ALTER TABLE ${schema}.owned_probe OWNER TO gogocash_api_b`,
+        // The owner gives up its own privileges, so no ACL entry names it,
+        // and both logins reach the table the same way, through the group.
+        `CREATE TABLE ${schema}.bare_owned_probe (id integer PRIMARY KEY)`,
+        `ALTER TABLE ${schema}.bare_owned_probe OWNER TO gogocash_api_a`,
+        `REVOKE ALL ON ${schema}.bare_owned_probe FROM gogocash_api_a`,
+        appGrant('bare_owned_probe'),
+        // The same grants on a table the migrator owns are what the model wants.
+        `CREATE TABLE ${schema}.migrator_owned_probe (id integer PRIMARY KEY)`,
+        `ALTER TABLE ${schema}.migrator_owned_probe OWNER TO gogocash_migrator`,
+        appGrant('migrator_owned_probe'),
       ]);
+      expect(report).toEqual({
+        ok: false,
+        violations: [
+          `Table ${schema}.bare_owned_probe is owned by gogocash_api_a, an app role: make gogocash_migrator the owner`,
+          `Table ${schema}.owned_probe is owned by gogocash_api_b, an app role: make gogocash_migrator the owner`,
+        ],
+      });
+    });
+
+    it('flags a privilege the role model does not allow, even when both logins hold it', async () => {
+      const report = await verifyAfter([
+        `CREATE TABLE ${schema}.truncate_probe (id integer PRIMARY KEY)`,
+        `GRANT TRUNCATE ON ${schema}.truncate_probe TO gogocash_api_a, gogocash_api_b`,
+        `CREATE TABLE ${schema}.readonly_probe (id integer PRIMARY KEY)`,
+        `GRANT INSERT ON ${schema}.readonly_probe TO gogocash_readonly`,
+        // A redundant grant of an allowed privilege to both logins stays quiet.
+        `GRANT SELECT ON ${schema}.truncate_probe TO gogocash_api_a, gogocash_api_b`,
+      ]);
+      expect(report).toEqual({
+        ok: false,
+        violations: [
+          `Table ${schema}.readonly_probe gives INSERT to gogocash_readonly, which the role model does not allow: revoke it`,
+          `Table ${schema}.truncate_probe gives TRUNCATE to gogocash_api_a, which the role model does not allow: revoke it`,
+          `Table ${schema}.truncate_probe gives TRUNCATE to gogocash_api_b, which the role model does not allow: revoke it`,
+        ],
+      });
     });
 
     it('compares what the two rotation logins can do while both can log in', async () => {
@@ -383,8 +425,13 @@ describePostgres('postgres-roles PG 19 integration', () => {
         `CREATE SEQUENCE ${schema}.aux_probe_seq`,
         `GRANT USAGE ON SEQUENCE ${schema}.aux_probe_seq TO gogocash_aux_probe`,
         'GRANT gogocash_aux_probe TO gogocash_api_a',
-        `CREATE TABLE ${schema}.column_probe (id integer PRIMARY KEY, note text)`,
+        // Each login can update one column, but not the same one.
+        `CREATE TABLE ${schema}.column_probe (id integer PRIMARY KEY, note text, status text)`,
         `GRANT UPDATE (note) ON ${schema}.column_probe TO gogocash_api_b`,
+        `GRANT UPDATE (status) ON ${schema}.column_probe TO gogocash_api_a`,
+        // The same column grant made to the group reaches both logins.
+        `CREATE TABLE ${schema}.group_column_probe (id integer PRIMARY KEY, note text)`,
+        `GRANT UPDATE (note) ON ${schema}.group_column_probe TO gogocash_api_rw`,
       ];
       const report = await verifyAfter(setup);
       expect(report).toEqual({
@@ -392,7 +439,8 @@ describePostgres('postgres-roles PG 19 integration', () => {
         violations: [
           'Role gogocash_api_a is a member of gogocash_aux_probe: revoke the membership',
           `Sequence ${schema}.aux_probe_seq gives USAGE to gogocash_api_a but not to gogocash_api_b: both rotation logins must hold the same privileges`,
-          `Table ${schema}.column_probe gives UPDATE to gogocash_api_b but not to gogocash_api_a: both rotation logins must hold the same privileges`,
+          `Table ${schema}.column_probe gives UPDATE (status) to gogocash_api_a but not to gogocash_api_b: both rotation logins must hold the same privileges`,
+          `Table ${schema}.column_probe gives UPDATE (note) to gogocash_api_b but not to gogocash_api_a: both rotation logins must hold the same privileges`,
         ],
       });
 
@@ -410,7 +458,7 @@ describePostgres('postgres-roles PG 19 integration', () => {
       });
     });
 
-    it('runs the rotation runbook step 3 query, which finds a table or sequence only one login can use', async () => {
+    it('runs the rotation runbook step 3 query, which finds a table, column or sequence only one login can use', async () => {
       const runbook = readFileSync(
         path.resolve(
           __dirname,
@@ -420,6 +468,7 @@ describePostgres('postgres-roles PG 19 integration', () => {
       );
       const step3 = runbook.slice(runbook.indexOf('3. **Pre-check'));
       const query = /```sql\n([\s\S]*?)```/.exec(step3)?.[1];
+      expect(query).toContain('has_column_privilege');
       expect(query).toContain('has_sequence_privilege');
       // The runbook names the production schema; the test uses its own.
       const sql = (query ?? '').replaceAll("'public'", `'${schema}'`);
@@ -431,36 +480,56 @@ describePostgres('postgres-roles PG 19 integration', () => {
         for (const statement of [
           `CREATE SEQUENCE ${schema}.runbook_probe_seq`,
           `GRANT USAGE ON SEQUENCE ${schema}.runbook_probe_seq TO gogocash_api_a`,
-          `CREATE TABLE ${schema}.runbook_probe (id integer PRIMARY KEY)`,
+          `CREATE TABLE ${schema}.runbook_probe (id integer PRIMARY KEY, note text)`,
           `GRANT SELECT ON ${schema}.runbook_probe TO gogocash_api_b`,
+          // A grant on one column, which a table-level check does not see.
+          `GRANT UPDATE (note) ON ${schema}.runbook_probe TO gogocash_api_a`,
         ]) {
           await client.query(statement);
         }
         const rows = (
           await client.query<{
             relation: string;
+            column_name: string | null;
             privilege: string;
             api_a: boolean;
             api_b: boolean;
           }>(sql)
         ).rows.map((row) => ({ ...row, relation: String(row.relation) }));
+        const relation = `${schema}.runbook_probe`;
         expect(rows).toEqual(
           expect.arrayContaining([
             {
               relation: `${schema}.runbook_probe_seq`,
+              column_name: null,
               privilege: 'USAGE',
               api_a: true,
               api_b: false,
             },
             {
-              relation: `${schema}.runbook_probe`,
+              relation,
+              column_name: 'id',
               privilege: 'SELECT',
               api_a: false,
               api_b: true,
             },
+            {
+              relation,
+              column_name: 'note',
+              privilege: 'SELECT',
+              api_a: false,
+              api_b: true,
+            },
+            {
+              relation,
+              column_name: 'note',
+              privilege: 'UPDATE',
+              api_a: true,
+              api_b: false,
+            },
           ]),
         );
-        expect(rows).toHaveLength(2);
+        expect(rows).toHaveLength(4);
       } finally {
         await client.query('ROLLBACK').catch(() => undefined);
         client.release();
@@ -472,14 +541,28 @@ describePostgres('postgres-roles PG 19 integration', () => {
         // SET ROLE only: the worker gets none of the migrator's privileges
         // until it switches, so the schema checks alone would pass it.
         'GRANT gogocash_migrator TO gogocash_worker WITH INHERIT FALSE',
-        'GRANT pg_write_all_data TO gogocash_readonly',
+        // Reads everything, which the read-only role may do, but it is still
+        // a membership the model does not have.
+        'GRANT pg_read_all_data TO gogocash_readonly',
       ]);
       expect(report).toEqual({
         ok: false,
         violations: [
-          'Role gogocash_readonly is a member of pg_write_all_data: revoke the membership',
+          'Role gogocash_readonly is a member of pg_read_all_data: revoke the membership',
           'Role gogocash_worker is a member of gogocash_migrator: revoke the membership',
-          `Role gogocash_readonly can INSERT, UPDATE, DELETE on ${schema}.schema_migrations: only the migrator may write it`,
+        ],
+      });
+    });
+
+    it('checks every app login for writes on schema_migrations, not only the runtime ones', async () => {
+      // gogocash_api is neither a runtime login nor in the rotation pair.
+      const report = await verifyAfter([
+        `GRANT UPDATE ON ${schema}.schema_migrations TO gogocash_api`,
+      ]);
+      expect(report).toEqual({
+        ok: false,
+        violations: [
+          `Role gogocash_api can UPDATE on ${schema}.schema_migrations: only the migrator may write it`,
         ],
       });
     });

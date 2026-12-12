@@ -57,11 +57,18 @@ const DEFAULT_RUNTIME = ["gogocash_api_a", "gogocash_worker"];
 function answerRoleCatalog(sql, params, drift) {
   const missing = new Set(drift.missingRoles ?? []);
   const present = (roles) => roles.filter((role) => !missing.has(role));
+  if (sql.includes("relowner")) {
+    return { rows: drift.appOwners ?? [] };
+  }
   if (sql.includes("aclexplode")) {
     return { rows: drift.oneLoginGrants ?? [] };
   }
+  // What the role model does not allow, checked for every app role.
+  if (sql.includes("MAINTAIN")) {
+    return { rows: drift.forbidden ?? [] };
+  }
   // The comparison of the two rotation logins, run while both can log in.
-  if (sql.includes("has_sequence_privilege")) {
+  if (sql.includes("has_column_privilege")) {
     return { rows: drift.slotGaps ?? [] };
   }
   if (sql.includes("'MEMBER'")) {
@@ -400,35 +407,48 @@ test("verifies --check-db read-only Postgres 19 version, SSL, the role model, an
   assert.equal(checkMap.get("DB_MIGRATIONS")?.status, "PASS");
 
   // The roles step is verifyRolePrivileges: it reads login flags, schema
-  // access, memberships, the rotation-pair ACLs, the comparison of the two
-  // rotation logins (both can log in here) and the schema_migrations
-  // privileges.
+  // access, memberships, the owners, the rotation-pair ACLs, the comparison
+  // of the two rotation logins (both can log in here), what the model does
+  // not allow and the schema_migrations privileges.
   const roleCalls = healthyPool.calls.filter(({ sql }) =>
     [
       "rolcanlogin",
       "has_schema_privilege",
       "'MEMBER'",
+      "relowner",
       "aclexplode",
-      "has_sequence_privilege",
+      "has_column_privilege",
+      "MAINTAIN",
       "has_table_privilege",
     ].some((marker) => sql.includes(marker)),
   );
-  assert.equal(roleCalls.length, 6);
+  assert.equal(roleCalls.length, 8);
   const flagsCall = roleCalls.find(({ sql }) => sql.includes("rolcanlogin"));
   for (const role of DEFAULT_RUNTIME) {
     assert.equal(flagsCall.params[0].includes(role), true, role);
   }
-  assert.deepEqual(
-    roleCalls.find(({ sql }) => sql.includes("has_sequence_privilege")).params,
-    ["public", ["gogocash_api_a", "gogocash_api_b"]],
-  );
+  const callWith = (marker) =>
+    roleCalls.find(({ sql }) => sql.includes(marker)).params;
+  const pair = ["gogocash_api_a", "gogocash_api_b"];
+  assert.deepEqual(callWith("aclexplode"), ["public", pair]);
+  assert.deepEqual(callWith("has_column_privilege"), ["public", pair]);
+  // Every app role, the logins not named as runtime roles included.
+  const appRoles = [
+    "gogocash_api_rw",
+    "gogocash_readonly",
+    ...DEFAULT_RUNTIME,
+    "gogocash_api",
+    "gogocash_api_b",
+  ];
+  assert.deepEqual(callWith("relowner"), ["public", appRoles]);
+  assert.deepEqual(callWith("MAINTAIN"), [
+    "public",
+    appRoles,
+    "gogocash_readonly",
+  ]);
   assert.deepEqual(
     roleCalls.find(({ params }) => params[1] === "schema_migrations").params,
-    [
-      "public",
-      "schema_migrations",
-      ["gogocash_api_rw", "gogocash_readonly", ...DEFAULT_RUNTIME],
-    ],
+    ["public", "schema_migrations", appRoles],
   );
 
   // After a rotation the API runs on slot B: --runtime-roles names it.
@@ -475,20 +495,19 @@ test("verifies --check-db read-only Postgres 19 version, SSL, the role model, an
           relname: "admin_access_requests",
           relkind: "r",
           grantee: "gogocash_api_a",
-          owned: false,
           privileges: ["DELETE", "INSERT", "SELECT", "UPDATE"],
         },
       ],
       // The same grant seen by the comparison of the two logins: reported
       // once, as the direct grant above.
-      slotGaps: [
-        {
-          relname: "admin_access_requests",
-          relkind: "r",
-          holder: "gogocash_api_a",
-          privileges: ["DELETE", "INSERT", "SELECT", "UPDATE"],
-        },
-      ],
+      slotGaps: ["DELETE", "INSERT", "SELECT", "UPDATE"].map((privilege) => ({
+        relname: "admin_access_requests",
+        relkind: "r",
+        holder: "gogocash_api_a",
+        privilege,
+        columns: privilege === "DELETE" ? null : ["id", "status"],
+        columns_total: privilege === "DELETE" ? null : "2",
+      })),
       migrationWriters: ["gogocash_api_rw", "gogocash_api_a"],
     },
   });
