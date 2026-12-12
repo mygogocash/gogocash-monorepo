@@ -103,9 +103,12 @@ export function isProductionHost(host) {
 /**
  * Non-read requests the capture may send to the preview API. Everything else
  * that is not a read is aborted, so a screen that fires a write on load (a
- * "mark as read" cursor, the locale sync, the consent-to-member link) cannot
- * change the member's data. Nothing visible depends on those, so they stay
- * blocked.
+ * "mark as read" cursor, the locale sync, the separate
+ * `POST /pdpa/consent/account-link` repair request) cannot change the member's
+ * data. Nothing visible depends on those, so they stay blocked. The allowed
+ * `/auth/log-in` below is itself a write: its consent header makes the API
+ * link this browser's consent id to the member, and that link stays after
+ * sign-out. Blocking the separate request does not prevent it.
  *
  * - `/pdpa/consent`: the terms and age sheet a fresh browser must accept
  *   before it signs in. Blocked, the app never reaches `/auth/log-in`.
