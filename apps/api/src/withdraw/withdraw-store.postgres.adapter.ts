@@ -695,7 +695,7 @@ export class PostgresWithdrawStoreAdapter extends WithdrawStorePort {
                   WHERE id = ${hex}
                     AND COALESCE(wallet_frozen, false) = false
                     AND merged_into_user_id IS NULL
-                    AND merged_into_user_id_raw IS NULL
+                    AND COALESCE(jsonb_typeof(merged_into_user_id_raw), 'null') = 'null'
                   RETURNING id`,
           );
           if (!updated) {
@@ -3158,7 +3158,7 @@ export class PostgresWithdrawStoreAdapter extends WithdrawStorePort {
                     )
                 WHERE id = ${uHex}
                   AND merged_into_user_id IS NULL
-                  AND merged_into_user_id_raw IS NULL
+                  AND COALESCE(jsonb_typeof(merged_into_user_id_raw), 'null') = 'null'
                 RETURNING id`,
         );
         if (!lockUpdated) {
@@ -3336,7 +3336,7 @@ export class PostgresWithdrawStoreAdapter extends WithdrawStorePort {
                   )
               WHERE id = ${uHex}
                 AND merged_into_user_id IS NULL
-                AND merged_into_user_id_raw IS NULL
+                AND COALESCE(jsonb_typeof(merged_into_user_id_raw), 'null') = 'null'
               RETURNING id`,
       );
       const existing = await exec.queryOne<WalletAdjustmentSqlRow>(

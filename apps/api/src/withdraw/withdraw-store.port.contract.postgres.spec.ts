@@ -1034,6 +1034,136 @@ function describeWithdrawStoreContract(
         expect(adjustments.rows[0]?.c).toBe(1);
         expect(await lockSeq(memberId)).toBe(seq);
       });
+
+      /*
+       * CodeRabbit on #9169: a JSON null in merged_into_user_id_raw is a
+       * stored null, not a pointer, as refuseIfMemberMerged decodes it and
+       * the point store counts it (HOLDS_MERGE_POINTER). Each member lock
+       * takes that member like any other, never a false "wallet is frozen"
+       * or "not found".
+       */
+      async function insertJsonNullPointerUser(n: number): Promise<string> {
+        const id = await insertUser(n);
+        await getPool().query(
+          `UPDATE "${getSchema()}".users
+           SET merged_into_user_id_raw = 'null'::jsonb
+           WHERE id = $1`,
+          [id],
+        );
+        await expect(store.refuseIfMemberMerged(id)).resolves.toBeUndefined();
+        return id;
+      }
+
+      it('locks a withdraw for a member whose raw pointer is a JSON null', async () => {
+        const memberId = await insertJsonNullPointerUser(64);
+        const work = jest.fn(async () => 'paid');
+
+        await expect(store.runSerializedWithdraw(memberId, work)).resolves.toBe(
+          'paid',
+        );
+        expect(work).toHaveBeenCalledTimes(1);
+        expect(await lockSeq(memberId)).toBe(1);
+      });
+
+      it('writes an admin reward as a conversion for a member whose raw pointer is a JSON null', async () => {
+        const memberId = await insertJsonNullPointerUser(65);
+        const expected = {
+          effectHash: 'eff-hash-json-null-conv',
+          providerConversionId: 'admin-reward:json-null-conv',
+          userId: memberId,
+          rewardType: 'Giveaway bonus',
+          rewardAmount: 25,
+          rewardCurrency: 'THB',
+          actorId: actor.id,
+        };
+
+        const granted = await store.writeConversionRewardAsConversion({
+          idempotencyKey: 'reward-conv-json-null',
+          userId: memberId,
+          data: {
+            conversion_id: 90065,
+            provider_conversion_id: expected.providerConversionId,
+            provider_account: 'admin-reward',
+            offer_id: 0,
+            offer_name: 'reward_conversion_quest',
+            merchant_id: 0,
+            adv_sub1: expected.rewardType,
+            adv_sub2: expected.rewardType,
+            conversion_status: 'approved',
+            datetime_conversion: new Date('2026-08-15T12:00:00.000Z'),
+            aff_sub1: `user_id:${memberId}`,
+            user_id: new Types.ObjectId(memberId),
+            currency: 'THB',
+            payout: 25,
+            sale_amount: 0,
+            source: 'involve',
+            quest_synthetic_reward: true,
+            reward_idempotency_key: 'reward-conv-json-null',
+            reward_idempotency_effect_hash: expected.effectHash,
+            reward_idempotency_actor_id: actor.id,
+          },
+          expected,
+          actor,
+          command: {
+            rewardType: expected.rewardType,
+            rewardAmount: 25,
+            rewardCurrency: 'THB',
+          },
+          idempotencyEffectHash: expected.effectHash,
+          payload: {
+            reward_type: expected.rewardType,
+            reward_amount: 25,
+            reward_currency: 'THB',
+            user: memberId,
+          } as never,
+        });
+        expect(granted.conversion_status).toBe('approved');
+        const conversions = await getPool().query<{ c: number }>(
+          `SELECT COUNT(*)::int AS c FROM "${getSchema()}".conversions
+           WHERE reward_idempotency_key = 'reward-conv-json-null'`,
+        );
+        expect(conversions.rows[0]?.c).toBe(1);
+        expect(await lockSeq(memberId)).toBe(1);
+      });
+
+      it('pays an admin reward record for a member whose raw pointer is a JSON null', async () => {
+        const memberId = await insertJsonNullPointerUser(66);
+
+        const paid = await store.grantRewardRecord({
+          payload: {
+            reward_type: 'Giveaway',
+            reward_amount: 50,
+            reward_currency: 'THB',
+            user: memberId,
+            reward_kind: 'giveaway',
+            reason: 'Monthly draw winner',
+          } as never,
+          userId: memberId,
+          idempotencyKey: 'reward-rec-json-null',
+          actor,
+          expected: {
+            effectHash: 'eff-hash-json-null',
+            providerConversionId: 'admin-reward:json-null',
+            userId: memberId,
+            rewardType: 'Giveaway',
+            rewardAmount: 50,
+            rewardCurrency: 'THB',
+            actorId: actor.id,
+          },
+          command: { rewardAmount: 50, rewardCurrency: 'THB' },
+          fields: { reward_kind: 'giveaway', reason: 'Monthly draw winner' },
+          notForOrder: false,
+          amount: 50,
+        });
+        expect(paid.record).toBe('wallet_adjustment');
+        const adjustments = await getPool().query<{ c: number }>(
+          `SELECT COUNT(*)::int AS c FROM "${getSchema()}".wallet_adjustments
+           WHERE user_id = $1`,
+          [memberId],
+        );
+        expect(adjustments.rows[0]?.c).toBe(1);
+        expect(await lockSeq(memberId)).toBe(1);
+      });
     });
 
     it('rejects bad object id cleanly on direct lookups', async () => {
