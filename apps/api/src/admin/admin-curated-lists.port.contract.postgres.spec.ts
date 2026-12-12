@@ -19,6 +19,7 @@ import {
   type CuratedStore,
 } from './admin-curated-lists.port.contract';
 import { PostgresAdminCuratedListsAdapter } from './admin-curated-lists.postgres.adapter';
+import { hydratedOffer } from './testing/fake-admin-curated-models';
 
 const skipReason = postgresTestSkipReason();
 if (process.env.GOGOCASH_TEST_PG === '1' && skipReason !== null) {
@@ -444,40 +445,15 @@ async function readStoredOffers(pool: Pool, schema: string): Promise<Row[]> {
   });
 }
 
+/**
+ * A stored offer as MongoDB's adapter answers it: the real offer schema's
+ * read (its defaults and casts), with ids as text. The fake and MongoDB
+ * specs take the same answer. A hand-kept list of defaults went stale when
+ * the adapter gained four array defaults (#8676), so none is kept here
+ * (#9126).
+ */
 function offerAsSchemaRead(row: Row): Row {
-  const plain = plainRows([row])[0] as Row;
-  const out: Row = {
-    is_require_approval: 0,
-    tracking_period_mode: 'auto',
-    flow_type: 'three_step',
-    marketplace_store_offer: false,
-    competitor_rates: [],
-    extra_point: 1,
-    upsize_start_date: null,
-    upsize_end_date: null,
-    upsize_start_time: null,
-    upsize_end_time: null,
-    upsize_special_commission: null,
-    upsize_max_cap: null,
-    source: 'involve',
-    partner_availability: 'unknown',
-    partner_last_sync_state: 'never',
-    affiliate_network_id: null,
-    deeplink_store_id: null,
-    status: 'approved',
-    is_global: false,
-    is_platform: false,
-    ...plain,
-  };
-  if (typeof out.commission_store === 'string') {
-    const parsed = Number(out.commission_store);
-    if (Number.isFinite(parsed)) out.commission_store = parsed;
-  }
-  if (typeof out.disabled === 'string') {
-    if (out.disabled === 'true') out.disabled = true;
-    else if (out.disabled === 'false') out.disabled = false;
-  }
-  return out;
+  return plainRows([hydratedOffer(row)])[0] as Row;
 }
 
 describePostgres('PostgresAdminCuratedListsAdapter on PostgreSQL', () => {
