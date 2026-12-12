@@ -2,6 +2,8 @@
 
 Canonical access-control and credential-rotation procedure for GoGoCash's Neon PostgreSQL cluster (`#6433`), implemented by [`scripts/migration/postgres-roles.mjs`](../../scripts/migration/postgres-roles.mjs) and verified on PostgreSQL 19 by [`apps/api/src/data-access/postgres/postgres-roles.postgres.spec.ts`](../../apps/api/src/data-access/postgres/postgres-roles.postgres.spec.ts).
 
+In production the API (`gogocash-api`) and the worker (`gogocash-worker`) are Cloudflare Containers started by Cloudflare Workers (see [production-cutover-status](../../knowledge/delivery/production-cutover-status.md)). Each reads its connection string from `POSTGRES_URL`, a runtime secret that lives only on its own Worker: it is set with `wrangler secret put` and never enters Depot CI ([`.depot/workflows/README.md`](../../.depot/workflows/README.md)). Migration jobs use separate connection strings, held as Depot CI secrets scoped to `postgres-migrate.yml`.
+
 ## 1. Least-Privilege Role Matrix
 
 All application and CI roles are non-superuser (`NOSUPERUSER NOCREATEDB NOCREATEROLE`), `PUBLIC` schema/table/sequence grants are revoked, and default privileges apply to objects created by `gogocash_migrator`:
@@ -18,36 +20,60 @@ All application and CI roles are non-superuser (`NOSUPERUSER NOCREATEDB NOCREATE
 
 Provisioning (`provisionPostgresRoles`) is idempotent, revokes `PUBLIC` defaults, grants explicit DML on existing tables/sequences, and registers `ALTER DEFAULT PRIVILEGES FOR ROLE gogocash_migrator` so future migrations automatically grant DML to `gogocash_api_rw` and `SELECT` to `gogocash_readonly`.
 
+The cutover runbook starts the API on `gogocash_api_a` and the worker on `gogocash_worker` ([neon-production-cutover](./neon-production-cutover.md), step 13). The API's live slot changes at every rotation, so read it from the database (rotation step 1), never from a secret.
+
 ## 2. Rotation Ownership & Cadence
 
-- **Named Primary Rotation Owner:** Backend Platform Lead (Krit / Founder backup)
+- **Named Primary Rotation Owner:** the founder (decided 12 Dec 2026). The orchestration bot prepares each rotation: it sends the reminder and the steps.
 - **Scheduled Cadence:** Every 90 days (quarterly) for `gogocash_api_a` ↔ `gogocash_api_b`, `gogocash_worker`, `gogocash_migrator`, and `gogocash_readonly`.
-- **Emergency Rotation:** Immediate upon any suspected secret exposure, Railway service token compromise, or offboarding event.
+- **Emergency Rotation:** Immediate upon any suspected secret exposure, Cloudflare API token compromise, or offboarding event.
 
-## 3. Zero-Downtime Dual-Role Rotation (`gogocash_api_a` ↔ `gogocash_api_b`)
+## 3. Dual-Role Rotation (`gogocash_api_a` ↔ `gogocash_api_b`)
 
-Because `gogocash_api_a` and `gogocash_api_b` both inherit `gogocash_api_rw` and own **zero** schema objects, credentials can be rotated without dropping active requests or transferring object ownership:
+Because `gogocash_api_a` and `gogocash_api_b` both inherit `gogocash_api_rw` and own **zero** schema objects, either one can be retired without transferring object ownership, and both hold valid credentials while the secret changes.
 
-1. **Identify active vs. standby slot:** Confirm which login role (`gogocash_api_a` or `gogocash_api_b`) is currently configured on Railway services (`gogocash-api`). Suppose `gogocash_api_a` is active and `gogocash_api_b` is the target.
+A changed `POSTGRES_URL` restarts the API container. The container controller fingerprints the environment it forwards to the container, `POSTGRES_URL` included. When the fingerprint no longer matches the running container's, it destroys that container and starts a new one before serving traffic ([`container-controller.ts`](../../packages/api-container/src/container-controller.ts), `ensureReady`). Whether a rotation fails any request has not been measured: the preview proof that `#6433` asks for (both passwords valid, no failed request) is still open. Until it is recorded, do not assume a rotation is free of failed requests.
+
+1. **Identify active vs. standby slot:** Ask the database which login the API's connections use, not a secret: `SELECT usename, count(*) FROM pg_stat_activity WHERE usename IN ('gogocash_api_a', 'gogocash_api_b') GROUP BY usename`. An empty result means the API holds no open connection, so check its health before rotating. Suppose `gogocash_api_a` is active and `gogocash_api_b` is the target.
 2. **Prepare incoming slot (`gogocash_api_b`):** Generate a high-entropy password (`>= 24` bytes CSPRNG) without storing or printing it in shell history or logs, then run `prepareRotationRole(adminPool, { roleName: 'gogocash_api_b', password, schema: 'public' })`.
-3. **Validate connection string:** Run `verifyConnectionTlsAndChannelBinding(url)` before updating Railway secrets (must specify `sslmode=verify-full` and `channel_binding=require`, with no `uselibpqcompat`).
-4. **Rolling deploy (overlap window):** Update Railway `DATABASE_URL` to use `gogocash_api_b` and trigger a rolling deployment. During the rollout, existing containers continue using `gogocash_api_a` while newly booted containers connect as `gogocash_api_b`, producing zero failed requests.
-5. **Drain check:** Confirm zero remaining connections for `gogocash_api_a` in `pg_stat_activity` (`SELECT count(*) FROM pg_stat_activity WHERE usename = 'gogocash_api_a'`).
-6. **Retire outgoing slot (`gogocash_api_a`):** Execute `retireRotationRole(adminPool, { oldRoleName: 'gogocash_api_a', schema: 'public', drop: true })`, which sets `NOLOGIN`, revokes group/schema/table/database privileges, and drops the outgoing role cleanly.
-7. **Post-cutover verification:** Run `verifyRolePrivileges` against the target schema and confirm health checks remain green.
+3. **Pre-check, no table granted to only one login of the pair:** Both logins must reach the same tables. A table that only one of them can use makes the API fail with `42501` as soon as it runs as the other. With both roles in place, run this read-only query as an admin login. It must return zero rows:
 
-For `gogocash_migrator`, `gogocash_worker`, and `gogocash_readonly`, perform rotations during a scheduled maintenance window (or update CI/worker secrets between runs using `setRolePassword`).
+   ```sql
+   SELECT c.oid::regclass AS table_name,
+          p.privilege,
+          has_table_privilege('gogocash_api_a', c.oid, p.privilege) AS api_a,
+          has_table_privilege('gogocash_api_b', c.oid, p.privilege) AS api_b
+   FROM pg_class AS c
+   JOIN pg_namespace AS n ON n.oid = c.relnamespace
+   CROSS JOIN (VALUES ('SELECT'), ('INSERT'), ('UPDATE'), ('DELETE')) AS p(privilege)
+   WHERE n.nspname = 'public'
+     AND c.relkind IN ('r', 'p')
+     AND has_table_privilege('gogocash_api_a', c.oid, p.privilege)
+         IS DISTINCT FROM has_table_privilege('gogocash_api_b', c.oid, p.privilege)
+   ORDER BY 1, 2;
+   ```
 
-## 4. Network Isolation: Railway Fixed Egress vs. Neon IP Allow
+   A row is a table and a privilege that one login holds and the other does not, usually a `GRANT` made to a single login instead of to `gogocash_api_rw`. Move the grant to the group (`GRANT ... TO gogocash_api_rw`, then `REVOKE` it from the login) and run the query again. Do not go on while it returns a row.
+4. **Validate connection string:** Run `verifyConnectionTlsAndChannelBinding(url)` before updating the secret (must specify `sslmode=verify-full` and `channel_binding=require`, with no `uselibpqcompat`).
+5. **Switch the secret:** Set `POSTGRES_URL` on the API's Worker to the `gogocash_api_b` connection string with `wrangler secret put POSTGRES_URL`, giving the value at the hidden prompt or on stdin, never as an argument. The controller restarts the container on its next check, as described above: the new process connects as `gogocash_api_b`, and the connections opened as `gogocash_api_a` close when the old container is destroyed.
+6. **Drain check:** Confirm zero remaining connections for `gogocash_api_a` in `pg_stat_activity` (`SELECT count(*) FROM pg_stat_activity WHERE usename = 'gogocash_api_a'`).
+7. **Retire outgoing slot (`gogocash_api_a`):** Execute `retireRotationRole(adminPool, { oldRoleName: 'gogocash_api_a', schema: 'public', drop: true })`, which sets `NOLOGIN`, revokes group/schema/table/database privileges, and drops the outgoing role cleanly.
+8. **Post-rotation verification:** Run `verifyRolePrivileges` against the target schema and confirm health checks remain green.
 
-`validateAllowListCidrs(cidrs)` enforces strict IPv4/IPv6 CIDR hygiene and rejects empty lists, malformed masks, and open wildcards (`0.0.0.0/0`, `::/0`, or any `/0`).
+For `gogocash_migrator`, `gogocash_worker`, and `gogocash_readonly`, change the password with `setRolePassword` in a scheduled maintenance window, then update every secret that holds that role's connection string: `POSTGRES_URL` on the worker's own Worker for `gogocash_worker` (its container restarts the same way), and, between runs, the Depot CI secrets read by the workflows that use `gogocash_migrator` or `gogocash_readonly`.
 
-| Option                                    | Mechanism                                                                                              | Tradeoffs                                                                                                                                                 | When to Use                                                                         |
-| ----------------------------------------- | ------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
-| **Option A (Target Production)**          | Railway Static Outbound IPs (`/32`) + Neon IP Allowlist                                                | Blocks connections from non-Railway/non-CI IPs even with leaked credentials; requires Railway plan supporting fixed egress IPs and Neon IP Allow feature. | Canonical production once static egress `/32` blocks are provisioned                |
-| **Option B (Pre-Cutover / Dev Fallback)** | Least-privilege roles + `sslmode=verify-full` + `channel_binding=require` + short-lived CI credentials | Relies on TLS pinning, SCRAM-SHA-256 channel binding, and least-privilege roles without source-IP filtering.                                              | Preview/staging branches or temporary environments before static egress CIDRs exist |
+## 4. Network Path: Option B (decided 12 Dec 2026)
 
-Never configure `0.0.0.0/0` or `::/0` as a Neon IP Allow rule.
+**Decision (the founder, 12 Dec 2026): Option B.** Neon is reached over TLS with `sslmode=verify-full` and `channel_binding=require` (section 5), through the least-privilege roles (section 1) and short-lived CI credentials. No Neon IP allow list is used.
+
+| Option       | Mechanism                                                                                              | Tradeoffs                                                                                                    | Status                                  |
+| ------------ | ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------ | --------------------------------------- |
+| **Option B** | Least-privilege roles + `sslmode=verify-full` + `channel_binding=require` + short-lived CI credentials | Relies on TLS pinning, SCRAM-SHA-256 channel binding, and least-privilege roles without source-IP filtering. | **Decided** (the founder, 12 Dec 2026)  |
+| Option A     | Railway static outbound IPs (`/32`) + Neon IP Allowlist                                                | Blocks connections from other addresses even with leaked credentials.                                        | **Rejected** (the founder, 12 Dec 2026) |
+
+Why not Option A: its premise was Railway's static outbound IPs, which no longer exist since the Railway services were deleted on 10 Dec 2026. Neon IP Allow also needs the Scale plan, and GoGoCash is on the Launch plan.
+
+If an allow list is ever added, `validateAllowListCidrs(cidrs)` enforces strict IPv4/IPv6 CIDR hygiene and rejects empty lists, malformed masks, and open wildcards (`0.0.0.0/0`, `::/0`, or any `/0`). Never configure `0.0.0.0/0` or `::/0` as a Neon IP Allow rule.
 
 ## 5. Mandatory TLS & Channel Binding Rule
 
@@ -61,3 +87,4 @@ Every Neon connection string used by `gogocash-api`, workers, migration jobs, an
 - `channel_binding=require` binds SCRAM-SHA-256 authentication to the TLS session to prevent credential relay / MITM attacks.
 - `uselibpqcompat` is forbidden because it downgrades `pg` certificate verification semantics.
 - Scripts and tests must never log or echo database URIs, usernames, or passwords.
+- Enforcement today: rotation step 4 (`verifyConnectionTlsAndChannelBinding`) and `scripts/migration/neon-prod-readiness-check.mjs` apply the strict rule. The API's own boot check (`apps/api/src/config/data-store.config.ts`) is weaker: it accepts `sslmode=require`, `verify-ca` or `verify-full`, and `channel_binding` is optional (`prefer` or `require` when present).

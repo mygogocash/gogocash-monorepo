@@ -3,7 +3,7 @@ type: Policy
 title: Neon Postgres (live)
 description: Production and preview run on Neon PostgreSQL 19 in AWS Singapore. Rules for credentials, migrations, and the Railway Mongo rollback copy.
 tags: [audience:internal, platform, money-path]
-timestamp: 2026-12-10T00:00:00Z
+timestamp: 2026-12-12T00:00:00Z
 ---
 
 # Neon Postgres (live)
@@ -28,8 +28,13 @@ behind the data-access layer:
 - Project `gogocash`, in AWS Singapore.
 - **PostgreSQL 19** (re-created per `#6864`).
 - Two protected branches: `production` (default/live) and `preview`.
-- Each branch uses dedicated role credentials (`neondb_owner` for migrations;
-  runtime app role `gogocash_api_rw` with DML grants).
+- Each branch uses dedicated role credentials. The roles are `gogocash_migrator`
+  (runs the migrations and owns the objects), `gogocash_api_a` and
+  `gogocash_api_b` (the API's rotation pair; `gogocash_api` is a single-slot
+  alias), `gogocash_worker` (the worker) and `gogocash_readonly` (audit and
+  analytics). The four app logins inherit `gogocash_api_rw`, a NOLOGIN
+  group that holds the DML grants and no DDL. See
+  [postgres-access-and-rotation](../../docs/runbooks/postgres-access-and-rotation.md).
 - Automated offsite backups run via `.depot/workflows/postgres-backup.yml`
   (`BACKUP_LABEL: depot-neon`, AES-256-GCM encrypted to private Cloudflare R2)
   and are verified weekly by `.depot/workflows/postgres-restore-drill.yml`.
