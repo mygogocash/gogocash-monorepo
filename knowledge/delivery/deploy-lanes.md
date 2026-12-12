@@ -3,7 +3,7 @@ type: Policy
 title: Deploy lanes
 description: What actually deploys what, and the Depot CI gate that guards it. Automerge refuses founder-locked paths.
 tags: [audience:internal, delivery]
-timestamp: 2026-11-01T00:00:00Z
+timestamp: 2026-12-12T00:00:00Z
 ---
 
 # Deploy lanes
@@ -20,7 +20,7 @@ burn Actions minutes. Canonical workflows live in `.depot/workflows/`. See
 | `ci.yml`                      | PR → `main`, push → `main`       | Path-filtered fast gate mirroring `pre-push`. One `ci-gate` status check; the post-merge run binds it to the release SHA.  |
 | `devsecops.yml`               | PR + deploy-branch push + weekly | Pinned Gitleaks/Semgrep/Trivy scanners; aggregate result binds to the scanned SHA.                                         |
 | `images.yml`                  | push → `preview` / `production`  | Build immutable candidates → scan exact digests → publish GHCR lane tags.                                                  |
-| `pre-deploy-verify.yml`       | push → `preview` / `production`  | Railway acceptance smoke bound to exact deployment identity.                                                               |
+| `pre-deploy-verify.yml`       | push → `preview` / `production`  | Cloudflare API health, readiness (Neon) and legal-document checks, then read-only acceptance smoke.                        |
 | `mongo-restore-drill.yml`     | weekly + exact-key manual        | Verify Railway archive digest and restore proof; Depot never produces dumps.                                               |
 | `mongo-recorded-nightly.yml`  | nightly 02:00 Asia/Bangkok + manual | Every real-MongoDB recorded spec on a loopback replica set. Not a pull request or push, and not part of the PR gate.    |
 | `posthog-control-plane.yml`   | manual                           | Analytics plan/apply/re-plan, main-only, gated on a plan digest not a reviewer (#2718); personal keys never enter Railway. |
@@ -38,28 +38,32 @@ load-bearing:
 
 Both are bypassable with `--no-verify`.
 
-## Railway source containment
+## Source containment and release path
 
-Verified 2026-07-28: production `@gogocash/mobile`, `gogocash-admin`,
-`gogocash-api`, and `mongo-backup` source triggers all watch repository
-`mygogocash/gogocash-monorepo` branch `production`. Run
-`npm run railway:lane-check` before promotion; it fails closed on auth/schema
-errors, wrong project or repository, duplicate/missing services, or a wrong
-branch.
+Production and preview run on Cloudflare Workers and Containers
+([production-cutover-status](./production-cutover-status.md)). No pull request
+can start a deploy workflow, so the Cloudflare credentials stay out of reach of
+PR branches.
 
-**Exact-SHA isolation needs dedicated preview services.** Preview is a fork of
-production and previously shared the same service IDs for api/admin/mobile —
-editing a shared service's preview trigger also moved production (#1087). The
-target map is `gogocash-api-preview` / `gogocash-admin-preview`, each watching
-branch `preview`, plus `gogocash-app-preview` pinned to an exact scanned GHCR
-digest with no GitHub trigger and private GHCR registry credentials. Run
-`npm run railway:lane-check:preview` or `npm run railway:lane-check:all` with
-`RAILWAY_EXPECTED_PREVIEW_APP_IMAGE` set to the authorized exact digest. The
-guard rejects a different digest from the same GHCR package and fails closed
-when the latest image deployment lacks registry credentials (2026-07-29
-CREATE_CONTAINER / "unable to connect to the registry" class). Provisioning
-steps:
-[docs/railway-preview-service-split.md](../../docs/railway-preview-service-split.md).
+- **Workers.** `cloudflare-workers.yml` deploys the admin and customer-web
+  Workers on a path-filtered push to `preview` or `production`, or by manual
+  dispatch. Each lane has its own Worker (`gogocash-admin-preview` and
+  `gogocash-admin`, `gogocash-customer-web-preview` and
+  `gogocash-customer-web`), and the deploy verifies the live Worker before it
+  finishes.
+- **API and worker containers.** `cloudflare-api-container.yml` runs by manual
+  dispatch only, from `main`, `preview` or `production`. Each lane is its own
+  Container (`gogocash-api-preview`, `gogocash-api`, `gogocash-worker`). The
+  scheduler brakes stay pinned on every API deploy, and the deploy ends by
+  reading `/__container/status` until it reports the commit that was built.
+- **After a push to a lane.** `pre-deploy-verify.yml` probes that lane's hosts.
+
+The Railway lanes that used to sit here (source triggers on the `production`
+branch, dedicated preview services, the exact-digest pin) ended when the Railway
+API, worker and preview services were deleted;
+[production-cutover-status](./production-cutover-status.md) lists what remains
+on Railway. Their history is in
+[railway-preview-service-split](../../docs/railway-preview-service-split.md).
 
 **The release path is one label and one button.** Labeling a PR `automerge`
 (.depot/workflows/automerge.yml) squash-merges it once every check is
@@ -90,28 +94,22 @@ fast-forwards production. Nothing in the chain can force-push, and both
 promote jobs refuse a lane that has its own commits. All three authenticate
 with `GH_AUTOMATION_PAT` and fail closed without it.
 
-**The preview digest advances automatically.** Since 2026-08-12 the
-`repin-preview` job in `.depot/workflows/images.yml` pins
-`gogocash-app-preview` to the digest the same run scanned, redeploys, and
-verifies the running deployment serves it (`scripts/railway-repin-preview-app.mjs`,
-fail-closed, using the preview-scoped `RAILWAY_PREVIEW_WRITE_TOKEN`). Production
-is never written by CI. Manual fallback:
-[docs/depot-railway-image-cutover.md](../../docs/depot-railway-image-cutover.md).
-One command reports the whole chain: `npm run promote:status`.
-
-Until the split is live, a green health endpoint or a branch pointer on a shared
-service is containment only — not exact-SHA isolation.
+**Images are published, not pinned.** `images.yml` bakes, scans and publishes
+the GHCR lane tags on a push to `preview` or `production`, and deploys nothing.
+Nothing in it writes Railway: its `repin-preview` job went when the preview
+service was deleted. One command reports the whole chain:
+`npm run promote:status`.
 
 ## What deploys
 
 | Trigger                    | Effect                                                                                                                                                                                                                                                                                                                           |
 | -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Push to `preview`          | Railway preview API/admin GitHub sources + Depot `images.yml` exact app-web image publication. App preview moves only when its scanned digest is deliberately repinned, then `pre-deploy-verify.yml` is manually dispatched with that digest and release SHA per the [image cutover](../../docs/depot-railway-image-cutover.md). |
-| Push to `production`       | Railway canonical production + Depot `images.yml` publish                                                                                                                                                                                                                                                                        |
+| Push to `preview`          | Depot `cloudflare-workers.yml` deploys the preview admin and customer-web Workers (path-filtered), `postgres-migrate.yml` applies pending Neon migrations (migration paths), `images.yml` publishes the GHCR lane tags, and `pre-deploy-verify.yml` checks the lane. The preview API container moves only on a manual `cloudflare-api-container.yml` dispatch with lane `preview`. |
+| Push to `production`       | Depot `cloudflare-workers.yml` deploys the production admin and customer-web Workers (path-filtered), `postgres-migrate.yml` runs a dry-run drift gate only (migration paths), `images.yml` publishes the GHCR lane tags, and `pre-deploy-verify.yml` checks the canonical hosts. The production API and worker containers move only on a manual `cloudflare-api-container.yml` dispatch with lane `production` or `worker`. |
 | EAS Build (cloud)          | Default native iOS / Android binaries. Phase 1 knobs: `EAS_USE_CACHE`, `EAS_GRADLE_CACHE`, store ABI trim, `resourceClass: large` on beta/production ([#1131](https://github.com/mygogocash/gogocash-monorepo/issues/1131)).                                                                                                     |
 | Depot `native-android.yml` | Optional Android compute via `eas build --local` on `depot-ubuntu-24.04-8`. Credentials stay on EAS. Gate 3 must beat cloud EAS before this becomes default.                                                                                                                                                                     |
 
-⚠️ **This promote chain is the only API deploy lane for real users.** Cloud Run
+⚠️ **`cloudflare-api-container.yml` is the only API deploy lane for real users.** Cloud Run
 is parked rollback. See [production-cutover-status](./production-cutover-status.md).
 
 **Verify a production API deploy** with response headers on
@@ -140,7 +138,7 @@ force-overwrite a money-path branch.
 
 Every build, deploy, acceptance result, and incident must use the correlation
 contract in [release-evidence](./release-evidence.md). A Slack message or a
-Railway health endpoint alone is not a release receipt.
+health endpoint alone is not a release receipt.
 
 ## Runbooks
 

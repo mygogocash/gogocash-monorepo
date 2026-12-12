@@ -41,5 +41,5 @@ the `.githooks/` git hooks stay load-bearing; they are no longer the only gate. 
 - [ci-workflows](./ci-workflows.md) — native Depot CI: the PR gate, DevSecOps, image publish, the Postgres backup and restore drills, and what the retired lanes did
 - [check-map](./check-map.md) — every push-gate check and the CI job that runs it; a root-file change leaves app and admin tests to CI
 - [stacked-prs](./stacked-prs.md) — do not stack a new PR on an open PR for the same card; wait until it merges, then branch from main. Other splits stay stacked; CI stays main-base until the founder Depot-cost call
-- [release-evidence](./release-evidence.md) — one correlation contract across GitHub, Depot, Railway, PostHog, Slack, and AI operators
+- [release-evidence](./release-evidence.md) — one correlation contract across GitHub, Depot, Cloudflare, PostHog, Slack, and AI operators
 - [cursor-cloud](./cursor-cloud.md) — Cursor Cloud VM startup/run caveats: Node 24, local Mongo replica set, the three dev servers
