@@ -1,12 +1,25 @@
 #!/usr/bin/env bash
-# Orca worktree setup (orca.yaml, scripts.setup): give a new worktree the primary checkout's
-# node_modules as APFS clones, so it can typecheck and test with no npm install.
+# Orca worktree setup (orca.yaml, scripts.setup): give a new worktree its node_modules, so it can
+# typecheck and test at once. Two ways, tried in this order:
+#
+#   A. bun install, when Bun is found, the worktree carries the Bun policy (bunfig.toml, and a
+#      trustedDependencies list in package.json that allowScripts approves) and nothing is installed
+#      in it yet. It installs what this worktree's own package-lock.json says, and was the faster and
+#      smaller of the two when measured (a warm cache: about 6 s and 0.1 GiB, against about 50 s and
+#      0.5 GiB for B). It is cut off after ORCA_SETUP_BUN_TIMEOUT seconds (default 300). When it
+#      fails or times out, what it made is removed and B runs.
+#   B. APFS clones of the primary checkout's node_modules, with no install at all (the steps below).
+#
+# ORCA_SETUP_INSTALLER=clone skips A. A downloads packages and runs the install scripts of the
+# packages in trustedDependencies, and the project's own postinstall and prepare; B runs no code.
 #
 # Orca sets two variables for setup hooks:
-#   ORCA_ROOT_PATH      the primary checkout. Only ever read.
-#   ORCA_WORKTREE_PATH  the new worktree. The only place this script writes.
+#   ORCA_ROOT_PATH      the primary checkout. Only ever read by this script.
+#   ORCA_WORKTREE_PATH  the new worktree. The only place this script writes. A's bun install also
+#                       fills Bun's own download cache, and the project's prepare script sets
+#                       core.hooksPath in the repository's shared git config, as any npm install does.
 #
-# Cloned: node_modules, apps/*/node_modules, packages/*/node_modules.
+# B clones: node_modules, apps/*/node_modules, packages/*/node_modules.
 #
 # Why clones and not symlinks: a symlinked node_modules resolves its workspace links (@gogocash/*,
 # gogocash-api) back into the primary checkout. A clone keeps those links relative, so they resolve
@@ -15,7 +28,7 @@
 # Why the explicit APFS test: `cp -c` clones when it can and silently makes a full physical copy
 # when it cannot (checked on an ExFAT volume), which would cost gigabytes instead of metadata.
 #
-# In order. Everything before step 5 is a skip that writes nothing:
+# B, in order. Everything before step 5 is a skip that writes nothing:
 #   1. macOS, one volume for both checkouts, APFS, and a finished npm install in the source.
 #   2. package-lock.json is byte-identical in both checkouts (mkwt's rule), and the source's install
 #      matches it. Equal lockfile files cannot show a primary that was pulled but never reinstalled,
@@ -26,9 +39,10 @@
 #   4. No symlink in the source trees would point outside the worktree once copied (by link text).
 #   5. Claim each target with mkdir (atomic, so it can only ever be ours), clone into it, restore its
 #      mode and time, look at the result again, and undo everything if anything looks wrong.
-# A skip or a failure leaves the worktree exactly as Orca made it and exits 0, so an agent that
-# waits for setup is never blocked by an optimisation. Misuse (variables unset) exits 2.
-# It never writes outside ORCA_WORKTREE_PATH and never changes ORCA_ROOT_PATH.
+# A skip or a failure of both ways leaves the worktree exactly as Orca made it and exits 0, so an
+# agent that waits for setup is never blocked by an optimisation. Misuse (variables unset) exits 2.
+# This script itself never writes outside ORCA_WORKTREE_PATH and never changes ORCA_ROOT_PATH; what
+# the install it starts writes is described above.
 set -u
 
 # The system tools that decide whether a clone is real, by absolute path. A GNU coreutils earlier on
@@ -38,6 +52,15 @@ CP=${ORCA_CLONE_CP:-/bin/cp}
 STAT=${ORCA_CLONE_STAT:-/usr/bin/stat}
 DF=${ORCA_CLONE_DF:-/bin/df}
 UNAME=${ORCA_CLONE_UNAME:-/usr/bin/uname}
+PERL=${ORCA_CLONE_PERL:-/usr/bin/perl}
+# ORCA_CLONE_BUN, when set, is the only bun binary considered (a path that is not an executable file
+# means no Bun). Without it, bun is looked up as find_bun says.
+BUN_PATH=${ORCA_CLONE_BUN:-}
+
+# Way A. The time limit is whole seconds; anything else falls back to 300.
+INSTALLER=${ORCA_SETUP_INSTALLER:-bun}
+BUN_TIMEOUT=${ORCA_SETUP_BUN_TIMEOUT:-300}
+case $BUN_TIMEOUT in '' | *[!0-9]* | 0) BUN_TIMEOUT=300 ;; esac
 
 TAG='[orca-setup]'
 say() { printf '%s %s\n' "$TAG" "$*"; }
@@ -52,14 +75,26 @@ WT=''      # the worktree, as a physical path; undo() removes nothing until it i
 PLACED=''  # targets this run created, one per line: exactly what undo() may remove
 LEFT=''    # targets undo() could not remove
 DONE=0
+BUN_STARTED=0  # 1 from the moment way A may be writing until it has succeeded or been undone
+
+# The node_modules directories a Bun install can make: the root's, and a workspace's where a version
+# differs from the root's. Real directories only, as paths inside the worktree.
+bun_made() {
+  local dir
+  for dir in "$WT/node_modules" "$WT"/apps/*/node_modules "$WT"/packages/*/node_modules; do
+    if [ -d "$dir" ] && [ ! -L "$dir" ]; then printf '%s\n' "${dir#"$WT"/}"; fi
+  done
+}
 
 # Remove what this run created. Only a real directory inside the worktree is ever removed, never a
-# link, and only a path this script made with mkdir. No here-string: bash 3.2 backs one with a temp
+# link, and only a path this script made with mkdir, or (way A) one Bun made, which is safe to say
+# because way A starts only when none of them exists. No here-string: bash 3.2 backs one with a temp
 # file, which cannot be created on a full disk, the likeliest reason a clone fails.
 undo() {
   [ "$DONE" = 1 ] && return 0
   [ -n "$WT" ] || return 0
   local rel old_ifs=$IFS
+  if [ "$BUN_STARTED" = 1 ]; then PLACED=$PLACED$(bun_made)$'\n'; fi
   set -f
   IFS=$'\n'
   for rel in $PLACED; do
@@ -79,6 +114,7 @@ undo() {
   IFS=$old_ifs
   set +f
   PLACED=''
+  BUN_STARTED=0
 }
 trap undo EXIT
 trap 'exit 129' HUP
@@ -188,11 +224,182 @@ if (parts.length) {
 JS
 }
 
+# Way A: print the bun binary to use, or fail. Without ORCA_CLONE_BUN, PATH first, then where Bun's
+# own installers put it (Orca can start this script with a shorter PATH than a terminal has).
+find_bun() {
+  local candidate
+  if [ -n "$BUN_PATH" ]; then
+    { [ -f "$BUN_PATH" ] && [ -x "$BUN_PATH" ]; } || return 1
+    printf '%s\n' "$BUN_PATH"
+    return 0
+  fi
+  if candidate=$(command -v bun 2> /dev/null) && [ -n "$candidate" ]; then
+    printf '%s\n' "$candidate"
+    return 0
+  fi
+  for candidate in "${HOME:-/nonexistent}/.bun/bin/bun" /opt/homebrew/bin/bun /usr/local/bin/bun; do
+    if [ -f "$candidate" ] && [ -x "$candidate" ]; then
+      printf '%s\n' "$candidate"
+      return 0
+    fi
+  done
+  return 1
+}
+
+# Way A: say why Bun must not install here, and return 1; print nothing and return 0 when it may;
+# return 2 when the two files cannot be read. Bun runs the install script of every package named in
+# trustedDependencies at whatever version the lockfile holds, because it trusts by name; npm's
+# allowScripts approves exact versions. So the lockfile is held to those versions before Bun runs.
+bun_trust_problem() {
+  node - "$1" <<'JS'
+const fs = require('fs');
+const path = require('path');
+const root = process.argv[2];
+let pkg;
+let lock;
+try {
+  pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
+  lock = JSON.parse(fs.readFileSync(path.join(root, 'package-lock.json'), 'utf8')).packages;
+  if (!lock) throw new Error('package-lock.json has no packages section');
+} catch (error) {
+  console.log(`package.json and package-lock.json could not be read (${error.message})`);
+  process.exit(2);
+}
+if (!Array.isArray(pkg.trustedDependencies)) {
+  console.log('package.json has no trustedDependencies list, so Bun would run the install scripts of its own default list of packages');
+  process.exit(1);
+}
+const approved = new Map();
+for (const [key, value] of Object.entries(pkg.allowScripts || {})) {
+  const at = key.indexOf('@', 1);
+  if (value !== true || at < 0) continue;
+  const name = key.slice(0, at);
+  const versions = approved.get(name) || new Set();
+  for (const version of key.slice(at + 1).split('||')) versions.add(version.trim());
+  approved.set(name, versions);
+}
+const problems = [];
+for (const name of pkg.trustedDependencies) {
+  const versions = approved.get(name);
+  if (!versions) {
+    problems.push(`${name} is in trustedDependencies but allowScripts does not approve a version of it`);
+    continue;
+  }
+  for (const [key, entry] of Object.entries(lock)) {
+    if (entry.link || !(key === `node_modules/${name}` || key.endsWith(`/node_modules/${name}`))) continue;
+    if (!versions.has(entry.version)) {
+      problems.push(`${name}@${entry.version} is locked but allowScripts approves only ${[...versions].join(' || ')}`);
+    }
+  }
+}
+if (problems.length) {
+  console.log(`${problems.length} install-script package(s) would run unapproved (e.g. ${problems.slice(0, 2).join('; ')})`);
+  process.exit(1);
+}
+JS
+}
+
+# True when directory $1 holds anything at all, a dot file included.
+nonempty_dir() {
+  local entry
+  for entry in "$1"/* "$1"/.[!.]* "$1"/..?*; do
+    if [ -e "$entry" ] || [ -L "$entry" ]; then return 0; fi
+  done
+  return 1
+}
+
+# Way A: "bun install" in the worktree, in a process group of its own that ends after BUN_TIMEOUT
+# seconds or when the watchdog itself is told to stop. Exit status: bun's own; 124 for the time
+# limit; 128+n when stopped by signal n. Stopping only bun would leave the install scripts it started
+# running inside a tree this script is about to remove. perl does the waiting because macOS has no
+# timeout command. The code has no single quote in it, so it can sit in one.
+BUN_WATCHDOG='use POSIX ();
+my ($limit, @cmd) = @ARGV;
+my $pid = fork();
+defined $pid or die "fork: $!\n";
+if (!$pid) {
+  POSIX::setpgid(0, 0);
+  exec { $cmd[0] } @cmd;
+  print STDERR "exec $cmd[0]: $!\n";
+  POSIX::_exit(127);
+}
+POSIX::setpgid($pid, $pid);
+sub stop_all {
+  my ($code) = @_;
+  kill "TERM", -$pid;
+  for (1 .. 20) {
+    last if waitpid($pid, POSIX::WNOHANG()) == $pid;
+    select(undef, undef, undef, 0.1);
+  }
+  kill "KILL", -$pid;
+  waitpid($pid, 0);
+  exit $code;
+}
+$SIG{ALRM} = sub { stop_all(124) };
+$SIG{TERM} = sub { stop_all(143) };
+$SIG{HUP} = sub { stop_all(129) };
+$SIG{INT} = sub { stop_all(130) };
+alarm $limit;
+waitpid($pid, 0);
+my $status = $?;
+exit(($status & 127) ? 128 + ($status & 127) : $status >> 8);'
+run_bun() { # run_bun <bun>
+  ( cd "$WT" && exec "$PERL" -e "$BUN_WATCHDOG" "$BUN_TIMEOUT" "$1" install < /dev/null )
+}
+
+# Way A. Returns 0 when Bun installed everything (DONE is set and the caller exits), 1 when way B
+# should go on. Every reason for returning 1 leaves the worktree as it was found.
+bun_first() {
+  local bun rel dir problem rc why start
+  [ "$INSTALLER" != clone ] || { say 'bun install not used: ORCA_SETUP_INSTALLER=clone.'; return 1; }
+  bun=$(find_bun) || { say 'bun install not used: bun was not found.'; return 1; }
+  # Only a worktree that carries the Bun policy is told to run bun install by hand.
+  if [ -f "$WT/bunfig.toml" ]; then
+    NEXT_STEP='worktree left as Orca created it; run bun install here (npm ci also works) if you need dependencies.'
+  fi
+  for rel in package.json package-lock.json bunfig.toml; do
+    [ -f "$WT/$rel" ] || { say "bun install not used: this worktree has no $rel."; return 1; }
+  done
+  command -v node > /dev/null 2>&1 || { say 'bun install not used: node is not on PATH, which the install scripts and the lockfile check need.'; return 1; }
+  problem=$(bun_trust_problem "$WT") || { say "bun install not used: ${problem:-the lockfile check failed}."; return 1; }
+  for dir in "$WT/node_modules" "$WT"/apps/*/node_modules "$WT"/packages/*/node_modules; do
+    if [ -e "$dir" ] || [ -L "$dir" ]; then
+      say "bun install not used: ${dir#"$WT"/} already exists in this worktree, so it is left alone."
+      return 1
+    fi
+  done
+  # Claim the root like way B claims a target: mkdir fails if anything is there, so it is ours.
+  mkdir -- "$WT/node_modules" 2> /dev/null || { say 'bun install not used: node_modules appeared in this worktree while setup was running.'; return 1; }
+  PLACED=node_modules$'\n'
+  BUN_STARTED=1
+  say "running bun install (time limit ${BUN_TIMEOUT}s)."
+  start=$SECONDS
+  run_bun "$bun"
+  rc=$?
+  if [ "$rc" = 0 ] && nonempty_dir "$WT/node_modules"; then
+    DONE=1
+    say "installed with bun install in $((SECONDS - start))s (nothing cloned, no npm install)."
+    return 0
+  fi
+  case $rc in
+    124) why="ran past its ${BUN_TIMEOUT}s limit" ;;
+    0) why='finished but left node_modules empty' ;;
+    *) why="exited with status $rc" ;;
+  esac
+  undo
+  warn "bun install $why; removed what it made, so the clone path takes over."
+  if [ -n "$LEFT" ]; then warn "could not remove, remove by hand: $(printf '%s' "$LEFT" | tr '\n' ' ')"; fi
+  return 1
+}
+
 # 1. Environment.
-[ "$("$UNAME" -s)" = Darwin ] || skip 'APFS clones need macOS.'
 SRC=$(cd -P -- "$ORCA_ROOT_PATH" 2>/dev/null && pwd -P) || skip "ORCA_ROOT_PATH is not a directory: $ORCA_ROOT_PATH"
 WT=$(cd -P -- "$ORCA_WORKTREE_PATH" 2>/dev/null && pwd -P) || skip "ORCA_WORKTREE_PATH is not a directory: $ORCA_WORKTREE_PATH"
 [ "$SRC" != "$WT" ] || skip 'this worktree is the primary checkout itself.'
+# Way A goes first and needs nothing from the primary checkout. Way B takes over when it does not
+# finish the job, and its own checks start here.
+if bun_first; then exit 0; fi
+[ "$("$UNAME" -s)" = Darwin ] || skip 'APFS clones need macOS.'
 [ -d "$SRC/node_modules" ] && [ ! -L "$SRC/node_modules" ] ||
   skip "$SRC has no real node_modules directory (run npm ci there once)."
 [ -f "$SRC/node_modules/.package-lock.json" ] ||

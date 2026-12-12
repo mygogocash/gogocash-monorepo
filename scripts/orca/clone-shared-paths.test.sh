@@ -76,6 +76,228 @@ DEFAULT_SIGNAL='$SIG{$ARGV[0]} = "DEFAULT"; shift;
 POSIX::sigprocmask(POSIX::SIG_SETMASK(), POSIX::SigSet->new) or die "sigprocmask: $!\n";
 exec { $ARGV[0] } @ARGV or die "exec $ARGV[0]: $!\n";'
 
+# 0. Way A: bun install first, with the clone as the fallback. No network and no real Bun: the fake
+# bun is a shim, named by ORCA_CLONE_BUN, that makes (or fails to make) node_modules in its working
+# directory. Every fake starts by leaving a mark, so a test can tell that Bun was never called.
+lacks() { case $OUT in *"$1"*) return 1 ;; esac; return 0; }
+gone() { ! kill -0 "$1" 2> /dev/null; }
+GOOD_PACKAGE='{"name":"fx","allowScripts":{"foo@1.0.0":true,"bar":false},"trustedDependencies":["foo"]}'
+with_bun_policy() { # with_bun_policy <wt> [package.json text]: the Bun policy, in a lockfile-compatible form
+  echo "${2:-$GOOD_PACKAGE}" > "$1/package.json"
+  printf '[install]\nsave = false\n' > "$1/bunfig.toml"
+}
+bun_case() { # bun_case <name> <fake bun body> -> SRC, WT, OUTD, BUNBIN; the worktree carries the Bun policy
+  make_pair "$1"
+  with_bun_policy "$WT"
+  OUTD=$WORK/out-$1
+  mkdir -p "$OUTD"
+  shim "$WORK/sh-bun-$1" bun "touch \"\$FIXTURE_OUT/called\"
+$2"
+  BUNBIN=$WORK/sh-bun-$1/bun
+}
+run_bun_setup() { run_setup "$SRC" "$WT" "ORCA_CLONE_BUN=$BUNBIN" "FIXTURE_OUT=$OUTD" "$@"; }
+bun_called() { [ -e "$OUTD/called" ]; }
+FAKE_BUN_OK='echo "$PWD" > "$FIXTURE_OUT/cwd"; echo "$*" > "$FIXTURE_OUT/args"
+mkdir -p node_modules/foo node_modules/.bin apps/app/node_modules/bar
+echo "from bun" > node_modules/foo/index.js'
+FAKE_BUN_FAIL='mkdir -p node_modules/partial apps/app/node_modules/partial; echo "boom" >&2; exit 1'
+
+bun_case bunok "$FAKE_BUN_OK"
+before=$(snapshot "$SRC")
+run_bun_setup
+check 'bun first: exits 0' rc_is 0
+check 'bun first: says it installed with bun install' contains 'installed with bun install'
+check 'bun first: nothing is cloned' lacks 'copy-on-write'
+check 'bun first: nothing from the source node_modules is there' test ! -e "$WT/node_modules/fx-app" -a ! -L "$WT/node_modules/.bin/foo"
+check 'bun first: bun ran in the worktree' resolves_to "$(cat "$OUTD/cwd")" "$WT"
+check 'bun first: bun was asked for a plain install and nothing else' same "$(cat "$OUTD/args")" install
+check 'bun first: what bun made is kept, workspaces included' test "$(cat "$WT/node_modules/foo/index.js")" = 'from bun' -a -d "$WT/apps/app/node_modules/bar"
+check 'bun first: the source checkout is unchanged' same "$(snapshot "$SRC")" "$before"
+bun_case bunnosrc "$FAKE_BUN_OK"
+rm -rf "$SRC/node_modules"
+run_bun_setup
+check 'bun first: needs nothing from the primary checkout' contains 'installed with bun install'
+check 'bun first: needs nothing from the primary checkout: bun ran' test "$(cat "$WT/node_modules/foo/index.js")" = 'from bun'
+bun_case bunbadtime "$FAKE_BUN_OK"
+run_bun_setup ORCA_SETUP_BUN_TIMEOUT=soon
+check 'bun first: a time limit that is not a number falls back to 300 s' contains 'time limit 300s'
+
+# Where Bun is looked for: ORCA_CLONE_BUN, then PATH, then Bun's own install directories.
+bun_case bunpath "$FAKE_BUN_OK"
+run_setup "$SRC" "$WT" "PATH=$WORK/sh-bun-bunpath:$PATH" "FIXTURE_OUT=$OUTD"
+check 'bun lookup: found on PATH' contains 'installed with bun install'
+bun_case bunhome "$FAKE_BUN_OK"
+mkdir -p "$WORK/fakehome/.bun/bin" "$WORK/sh-pathnode"
+cp "$BUNBIN" "$WORK/fakehome/.bun/bin/bun"
+ln -sf "$(command -v node)" "$WORK/sh-pathnode/node"
+run_setup "$SRC" "$WT" "HOME=$WORK/fakehome" "PATH=$WORK/sh-pathnode:/usr/bin:/bin" "FIXTURE_OUT=$OUTD"
+check 'bun lookup: found in ~/.bun/bin when PATH has no bun' contains 'installed with bun install'
+bun_case bunmissing "$FAKE_BUN_OK"
+run_setup "$SRC" "$WT" "ORCA_CLONE_BUN=$WORK/no-such-bun" "FIXTURE_OUT=$OUTD"
+check 'bun lookup: a missing bun is said so' contains 'bun was not found'
+check 'bun lookup: a missing bun falls back to the clone' contains 'cloned 2 node_modules directories'
+
+# When Bun is not used, the clone path runs exactly as before.
+bun_case bunclone "$FAKE_BUN_OK"
+run_bun_setup ORCA_SETUP_INSTALLER=clone
+check 'installer=clone: bun is never called' test ! -e "$OUTD/called"
+check 'installer=clone: the clone runs' contains 'cloned 2 node_modules directories'
+check 'installer=clone: says why bun was not used' contains 'ORCA_SETUP_INSTALLER=clone'
+bun_case bunnopolicy "$FAKE_BUN_OK"
+rm "$WT/bunfig.toml"
+run_bun_setup
+check 'no bunfig.toml (a branch from before the Bun policy): bun is never called' test ! -e "$OUTD/called"
+check 'no bunfig.toml: the clone runs' contains 'cloned 2 node_modules directories'
+check 'no bunfig.toml: says what is missing' contains 'bun install not used: this worktree has no bunfig.toml'
+bun_case bunnopkg "$FAKE_BUN_OK"
+rm "$WT/package.json"
+run_bun_setup
+check 'no package.json: bun is never called' test ! -e "$OUTD/called"
+bun_case bunnonode "$FAKE_BUN_OK"
+mkdir -p "$WORK/sh-nonode2"
+run_bun_setup "PATH=$WORK/sh-nonode2:/usr/bin:/bin"
+check 'no node on PATH: bun is never called' test ! -e "$OUTD/called"
+check 'no node on PATH: says so' contains 'bun install not used: node is not on PATH'
+bun_case bunhasnm "$FAKE_BUN_OK"
+mkdir -p "$WT/node_modules"
+echo keep > "$WT/node_modules/marker"
+run_bun_setup
+check 'an install already in the worktree: bun is never called' test ! -e "$OUTD/called"
+check 'an install already in the worktree: left alone' test "$(cat "$WT/node_modules/marker")" = keep
+check 'an install already in the worktree: says so' contains 'bun install not used: node_modules already exists'
+bun_case bunhaswsnm "$FAKE_BUN_OK"
+mkdir -p "$WT/apps/app/node_modules"
+run_bun_setup
+check 'a workspace install already in the worktree: bun is never called' test ! -e "$OUTD/called"
+check 'a workspace install already in the worktree: says which' contains 'bun install not used: apps/app/node_modules already exists'
+# A node_modules that someone else makes between that look and the claim is never Bun's to fill or to
+# undo: the mkdir that claims the root fails and Bun is not started. The fake mkdir makes the
+# directory first (only this worktree's root), then runs the real one, which then fails.
+bun_case bunraced "$FAKE_BUN_OK"
+shim "$WORK/sh-mkdir-raced" mkdir 'for last; do :; done
+case $last in
+  */bunraced/wt/node_modules) /bin/mkdir -p "$last"; echo keep > "$last/marker" ;;
+esac
+exec /bin/mkdir "$@"'
+run_bun_setup "PATH=$WORK/sh-mkdir-raced:$PATH"
+check 'node_modules made by someone else mid-run: bun is never called' test ! -e "$OUTD/called"
+check 'node_modules made by someone else mid-run: says so' contains 'bun install not used: node_modules appeared in this worktree'
+check 'node_modules made by someone else mid-run: left alone' test "$(cat "$WT/node_modules/marker")" = keep
+# The hint at the end of a skip names the install that fits the worktree.
+bun_case bunhint "$FAKE_BUN_FAIL"
+rm -rf "$SRC/node_modules"
+run_bun_setup
+check 'bun fails and nothing can be cloned: exits 0' rc_is 0
+check 'bun fails and nothing can be cloned: the worktree is left as Orca made it' tree_has_nothing_new
+check 'bun fails and nothing can be cloned: the hint says bun install' contains 'run bun install here'
+make_pair hintnpm
+rm -rf "$SRC/node_modules"
+run_setup "$SRC" "$WT"
+check 'no Bun policy and nothing to clone: the hint says npm ci' contains 'run npm ci here'
+check 'no Bun policy and nothing to clone: the hint does not say bun install' lacks 'run bun install here'
+
+# Bun runs the install script of every trusted package at whatever version is locked, so the lockfile
+# is held to the versions allowScripts approves before it runs.
+bun_case trustversion "$FAKE_BUN_OK"
+echo '{"lockfileVersion":3,"packages":{"":{"name":"fx"},"node_modules/foo":{"version":"1.1.0"}}}' > "$WT/package-lock.json"
+run_bun_setup
+check 'trust: a locked version allowScripts has not approved stops bun' test ! -e "$OUTD/called"
+check 'trust: the package, version and approval are named' contains 'foo@1.1.0 is locked but allowScripts approves only 1.0.0'
+bun_case trustnested "$FAKE_BUN_OK"
+echo '{"lockfileVersion":3,"packages":{"":{"name":"fx"},"node_modules/foo":{"version":"1.0.0"},"apps/app/node_modules/foo":{"version":"2.0.0"}}}' > "$WT/package-lock.json"
+run_bun_setup
+check 'trust: an unapproved nested copy stops bun too' test ! -e "$OUTD/called"
+check 'trust: the nested copy is named' contains 'foo@2.0.0'
+bun_case trustname "$FAKE_BUN_OK"
+with_bun_policy "$WT" '{"name":"fx","allowScripts":{"foo@1.0.0":true,"bar":false},"trustedDependencies":["foo","bar"]}'
+run_bun_setup
+check 'trust: a trusted package that allowScripts does not approve stops bun' test ! -e "$OUTD/called"
+check 'trust: it is named' contains 'bar is in trustedDependencies but allowScripts does not approve'
+bun_case trustnone "$FAKE_BUN_OK"
+with_bun_policy "$WT" '{"name":"fx","allowScripts":{"foo@1.0.0":true}}'
+run_bun_setup
+check 'trust: no trustedDependencies list (Bun would use its own defaults) stops bun' test ! -e "$OUTD/called"
+check 'trust: says why' contains 'no trustedDependencies list'
+bun_case trustjson "$FAKE_BUN_OK"
+echo 'not json' > "$WT/package.json"
+run_bun_setup
+check 'trust: an unreadable package.json stops bun' test ! -e "$OUTD/called"
+check 'trust: says it could not be read' contains 'could not be read'
+bun_case trustscoped "$FAKE_BUN_OK"
+with_bun_policy "$WT" '{"name":"fx","allowScripts":{"@fx/tool@1.0.0 || 1.1.0":true,"foo@1.0.0":true},"trustedDependencies":["@fx/tool","foo"]}'
+echo '{"lockfileVersion":3,"packages":{"":{"name":"fx"},"node_modules/foo":{"version":"1.0.0"},"node_modules/@fx/tool":{"version":"1.1.0"}}}' > "$WT/package-lock.json"
+run_bun_setup
+check 'trust: a scoped package with two approved versions passes' contains 'installed with bun install'
+
+# A failed install is removed, workspaces included, and the clone takes over.
+bun_case bunfail "$FAKE_BUN_FAIL"
+before=$(snapshot "$SRC")
+run_bun_setup
+check 'bun fails: exits 0' rc_is 0
+check 'bun fails: says bun failed and how' contains 'bun install exited with status 1'
+check 'bun fails: what bun left half-made is removed' test ! -e "$WT/node_modules/partial" -a ! -e "$WT/apps/app/node_modules/partial"
+check 'bun fails: the clone takes over' contains 'cloned 2 node_modules directories'
+check 'bun fails: the source checkout is unchanged' same "$(snapshot "$SRC")" "$before"
+bun_case bunempty 'exit 0'
+run_bun_setup
+check 'bun exits 0 but installs nothing: not taken for an install' contains 'left node_modules empty'
+check 'bun exits 0 but installs nothing: the clone takes over' contains 'cloned 2 node_modules directories'
+
+# A hung install is ended after the time limit, together with what it started.
+bun_case bunhang 'mkdir -p node_modules/partial apps/app/node_modules/partial
+( sleep 4; touch "$FIXTURE_OUT/late" ) &
+sleep 30'
+started=$SECONDS
+run_bun_setup ORCA_SETUP_BUN_TIMEOUT=1
+took=$((SECONDS - started))
+check 'bun hangs: the time limit ends it long before it would finish' test "$took" -lt 20
+check 'bun hangs: says it ran past the limit' contains 'ran past its 1s limit'
+check 'bun hangs: what it made is removed' test ! -e "$WT/node_modules/partial" -a ! -e "$WT/apps/app/node_modules/partial"
+check 'bun hangs: the clone takes over' contains 'cloned 2 node_modules directories'
+sleep 5
+check 'bun hangs: a process it started ends with it' test ! -e "$OUTD/late"
+
+# A stop sent to the watchdog ends bun and everything it started, then the clone takes over.
+bun_case bunstop 'mkdir -p node_modules/partial
+echo $$ > "$FIXTURE_OUT/pid"
+echo $PPID > "$FIXTURE_OUT/ppid"
+sleep 30'
+env ORCA_ROOT_PATH="$SRC" ORCA_WORKTREE_PATH="$WT" ORCA_CLONE_BUN="$BUNBIN" FIXTURE_OUT="$OUTD" bash "$SCRIPT" > "$WORK/bunstop.out" 2>&1 &
+pid=$!
+waited=0
+while [ ! -s "$OUTD/ppid" ] && [ "$waited" -lt 100 ]; do
+  sleep 0.1
+  waited=$((waited + 1))
+done
+kill -TERM "$(cat "$OUTD/ppid")"
+wait "$pid"
+RC=$?
+OUT=$(cat "$WORK/bunstop.out")
+check 'stop sent to the watchdog: bun ends' gone "$(cat "$OUTD/pid")"
+check 'stop sent to the watchdog: the script reports status 143 and goes on' contains 'bun install exited with status 143'
+check 'stop sent to the watchdog: what bun made is removed' test ! -e "$WT/node_modules/partial"
+check 'stop sent to the watchdog: the clone takes over' contains 'cloned 2 node_modules directories'
+
+# A signal to the script while bun installs: bash runs the trap once the install returns, and then
+# what bun made is removed and the clone path does not start.
+bun_case bunsig 'mkdir -p node_modules/foo apps/app/node_modules/bar
+touch "$FIXTURE_OUT/made"
+sleep 2'
+perl -mPOSIX -e "$DEFAULT_SIGNAL" TERM env ORCA_ROOT_PATH="$SRC" ORCA_WORKTREE_PATH="$WT" ORCA_CLONE_BUN="$BUNBIN" FIXTURE_OUT="$OUTD" bash "$SCRIPT" > "$WORK/bunsig.out" 2>&1 &
+pid=$!
+waited=0
+while [ ! -e "$OUTD/made" ] && [ "$waited" -lt 100 ]; do
+  sleep 0.1
+  waited=$((waited + 1))
+done
+kill -TERM "$pid"
+wait "$pid"
+RC=$?
+OUT=$(cat "$WORK/bunsig.out")
+check 'TERM during bun install: exits 143' rc_is 143
+check 'TERM during bun install: what bun made is removed, workspaces included' tree_has_nothing_new
+check 'TERM during bun install: the clone path does not start' lacks 'copy-on-write'
+
 # 1. Happy path.
 make_pair happy
 before=$(snapshot "$SRC")
