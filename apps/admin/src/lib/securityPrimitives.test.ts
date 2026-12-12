@@ -83,6 +83,21 @@ describe("securityPrimitives", () => {
     expect(safeMediaSrc("javascript:alert(1)")).toBeNull();
   });
 
+  it("only returns a blob URL made of URL-safe characters", () => {
+    // CodeQL treats safeMediaSrc's result as free of markup (#9245), so a
+    // blob: URL may not carry markup in its opaque path.
+    expect(
+      safeMediaSrc(
+        "blob:https://admin.example.test/2b0e6e5e-4b7a-4d6a-9f0e-0b1f2a3c4d5e",
+      ),
+    ).toBe(
+      "blob:https://admin.example.test/2b0e6e5e-4b7a-4d6a-9f0e-0b1f2a3c4d5e",
+    );
+    expect(safeMediaSrc("blob:<img src=x onerror=alert(1)>")).toBeNull();
+    expect(safeMediaSrc('blob:https://a.test/x"><img src=x>')).toBeNull();
+    expect(safeMediaSrc("blob:javascript:alert(1)")).toBeNull();
+  });
+
   it("handles pathological trailing-delimiter inputs in linear time", () => {
     const slashes = `a${"/".repeat(30_000)}`;
     const hyphens = `${"-".repeat(20_000)}a${"-".repeat(20_000)}`;

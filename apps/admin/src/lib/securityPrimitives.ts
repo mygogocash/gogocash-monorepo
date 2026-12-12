@@ -170,6 +170,17 @@ export function safeHttpUrl(value: string | null | undefined): string | null {
 }
 
 /**
+ * A blob: URL's path is opaque, so the URL parser keeps any markup in it.
+ * Browsers mint `blob:<origin>/<uuid>`; accept only URL-safe characters so the
+ * result can never carry markup into an attribute or HTML.
+ */
+const SAFE_BLOB_URL_RE = /^blob:[A-Za-z0-9:/._-]{1,512}$/;
+
+function safeBlobUrl(href: string): string | null {
+  return SAFE_BLOB_URL_RE.test(href) ? href : null;
+}
+
+/**
  * Validates image/media URLs for `<img src>` and slip download links.
  * Allows safe relative `/...` paths (rejecting protocol-relative `//`),
  * `https:`, `http:`, `blob:`, and base64 raster `data:image/*` (never SVG or HTML).
@@ -200,12 +211,11 @@ export function safeMediaSrc(
   }
   try {
     const url = new URL(trimmed);
-    if (
-      url.protocol === "https:" ||
-      url.protocol === "http:" ||
-      (url.protocol === "blob:" && options.allowBlob !== false)
-    ) {
+    if (url.protocol === "https:" || url.protocol === "http:") {
       return url.href;
+    }
+    if (url.protocol === "blob:" && options.allowBlob !== false) {
+      return safeBlobUrl(url.href);
     }
     return null;
   } catch {
