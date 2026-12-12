@@ -39,20 +39,26 @@ function BirthdaySheet({ onClose, onPick, value }: { onClose(): void; onPick(dmy
 /** ข้อมูลของฉัน, editing (board H2): name, birthday (wheel), gender (pop-up, optional). */
 export function MyInfoEditCard({
   busy,
-  initial,
+  draft,
   onCancel,
+  onChange,
   onSave,
 }: {
   busy: boolean;
-  initial: MyInfoDraft;
+  /** What the card shows: the saved details with the member's typing on top. */
+  draft: MyInfoDraft;
   onCancel(): void;
+  /**
+   * A change typed or picked. The page keeps the typing above its
+   * desktop-line switch (D3), so it outlasts this card.
+   */
+  onChange(change: Partial<MyInfoDraft>): void;
   onSave(draft: MyInfoDraft): void;
 }) {
   const tc = useCopy();
   const locale = useActiveLocale();
-  const [draft, setDraft] = useState(initial);
   const [sheet, setSheet] = useState<"birthday" | "gender" | null>(null);
-  const set = (change: Partial<MyInfoDraft>) => setDraft((current) => ({ ...current, ...change }));
+  const set = onChange;
   return (
     <InfoCard editing testID="profile-info-my-info-edit" title={tc(COPY.myInfoTitle)}>
       <Field label={tc(COPY.nameLabel)}>
@@ -117,30 +123,33 @@ type AddressSheet = "country" | "state" | "city" | null;
  */
 export function AddressEditCard({
   busy,
-  initial,
+  draft,
   lookup,
   onCancel,
+  onChange,
   onNeedLookup,
   onSave,
 }: {
   busy: boolean;
-  initial: AddressDraft;
+  /** What the card shows: the saved address with the member's typing on top. */
+  draft: AddressDraft;
   /** Today's Thai postcode list once loaded, else null. */
   lookup: ThaiPostcodeLookup | null;
   onCancel(): void;
+  /** A change typed, picked or filled from the postcode; the page keeps it (D3). */
+  onChange(change: Partial<AddressDraft>): void;
   /** Ask for the postcode list (it loads on first use). */
   onNeedLookup(): void;
   onSave(draft: AddressDraft): void;
 }) {
   const tc = useCopy();
   const locale = useActiveLocale();
-  const [draft, setDraft] = useState(initial);
   const [sheet, setSheet] = useState<AddressSheet>(null);
   const isThailand = draft.country === webAuthPage.defaultCountry.label;
   const region = regionForPostcode(lookup, isThailand, draft.zip);
   // A postcode typed before the list arrived is filled in when it does.
   const pendingZip = useRef<string | null>(null);
-  const set = (change: Partial<AddressDraft>) => setDraft((current) => ({ ...current, ...change }));
+  const set = onChange;
 
   const fillFromPostcode = (country: string, zip: string, list: ThaiPostcodeLookup | null) => {
     const found = regionForPostcode(list, country === webAuthPage.defaultCountry.label, zip);

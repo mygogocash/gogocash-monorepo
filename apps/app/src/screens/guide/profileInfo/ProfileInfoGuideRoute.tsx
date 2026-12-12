@@ -33,6 +33,7 @@ import { goBackOr } from "@mobile/navigation/goBackOr";
 
 import type { ProfileInfoEmailChangeActions } from "./ProfileInfoEmailChangeSheet";
 import { ProfileInfoGuide, type ProfileInfoSignInRow } from "./ProfileInfoGuide";
+import type { ProfileInfoEditDraftControl } from "./profileInfoEditDraft";
 import type { ProfileInfoPasswordActions } from "./ProfileInfoPasswordSheet";
 import type { ProfileInfoPhoneChangeActions } from "./ProfileInfoPhoneChangeSheet";
 import { ProfileInfoSheets, useProfileInfoSheetState, type ProfileInfoSheetName } from "./ProfileInfoSheets";
@@ -172,9 +173,21 @@ export function ProfileInfoSheetHost({
  * Personal Information, design H, on the real /profile/info page: today's
  * profile, save, photo upload and sign-in links behind the drawn page, and the
  * pop-ups' Change from ProfileInfoSheetHost, which draws the pop-ups. Drawn
- * inside that host, so it starts afresh with the host for a new account.
+ * inside that host, so it starts afresh with the host for a new account. The
+ * open edit comes from the screen, which keeps it above its desktop-line
+ * switch (D3).
  */
-export function ProfileInfoGuideRoute({ profileResource, session, sheets }: { profileResource: ProfileResourceSnapshot; session: MobileSession; sheets: ProfileInfoSheetControl }) {
+export function ProfileInfoGuideRoute({
+  edit,
+  profileResource,
+  session,
+  sheets,
+}: {
+  edit: ProfileInfoEditDraftControl;
+  profileResource: ProfileResourceSnapshot;
+  session: MobileSession;
+  sheets: ProfileInfoSheetControl;
+}) {
   const styles = useGuideStyles(createStyles);
   const router = useRouter();
   const tc = useCopy();
@@ -193,6 +206,7 @@ export function ProfileInfoGuideRoute({ profileResource, session, sheets }: { pr
       <KeyboardAwareScreen showsVerticalScrollIndicator={false}>
         <ProfileInfoGuide
           address={{ address: values.address, city: values.city, country: values.country, state: values.state, zip: values.zip }}
+          edit={edit}
           email={resolveProfileEmail(session)}
           emailChange={sheets.emailChange}
           initial={(resolveProfileInitials(session) ?? "").charAt(0)}
