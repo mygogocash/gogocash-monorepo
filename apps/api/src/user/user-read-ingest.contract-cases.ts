@@ -190,7 +190,10 @@ export function describeUserReadIngestCases(
       });
 
       it('answers a merge pointer that is not an id raw: a name, a blank and a number', async () => {
-        if (harness().supportsNonObjectIdMergePointers === false) return;
+        const answersRaw =
+          harness().supportsNonObjectIdMergeLinks ??
+          harness().supportsNonObjectIdMergePointers;
+        if (answersRaw === false) return;
         for (const pointer of ['closed-account', '', 42]) {
           await harness().reset();
           await harness().store(wanted({ merged_into_user_id: pointer }));

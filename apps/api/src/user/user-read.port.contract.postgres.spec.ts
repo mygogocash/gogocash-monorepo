@@ -48,6 +48,24 @@ function oidHex(value: unknown): string {
   throw new Error(`Expected ObjectId or 24-hex string, got ${String(value)}`);
 }
 
+/**
+ * The merge pointer as the move's encoder stores it: an ObjectId in the
+ * column, a hex string in the column and raw, anything else raw only.
+ */
+function encodeMergePointer(value: unknown): {
+  column: string | null;
+  raw: string | null;
+} {
+  if (value === undefined || value === null) return { column: null, raw: null };
+  if (value instanceof Types.ObjectId) {
+    return { column: value.toHexString().toLowerCase(), raw: null };
+  }
+  if (typeof value === 'string' && /^[0-9a-fA-F]{24}$/.test(value)) {
+    return { column: value.toLowerCase(), raw: JSON.stringify(value) };
+  }
+  return { column: null, raw: JSON.stringify(value) };
+}
+
 function isoOrNull(value: unknown): string | null {
   if (value === undefined || value === null) return null;
   if (value instanceof Date) return value.toISOString();
@@ -79,11 +97,13 @@ function createHarness(
     isStoreDownError: (error) => pgCodeOf(error) === '42P01',
     supportsExplicitNullKeys: false,
     supportsNonObjectIdMergePointers: false,
+    supportsNonObjectIdMergeLinks: true,
     async reset() {
       await pool.query(`TRUNCATE TABLE "${schema}".users CASCADE`);
     },
     async store(row: Record<string, unknown>) {
       const id = oidHex(row._id);
+      const mergePointer = encodeMergePointer(row.merged_into_user_id);
       await pool.query(
         `INSERT INTO "${schema}".users (
            id, id_firebase, email, username, market, country,
@@ -92,7 +112,7 @@ function createHarness(
            anonymized_at, email_verified, deletion_scheduled_for,
            deletion_requested_at, terms_version_accepted,
            terms_content_sha256_accepted, terms_accepted_at,
-           age_attested_at, created_at
+           age_attested_at, created_at, merged_into_user_id_raw
          ) VALUES (
            $1, $2, $3, $4, $5, $6,
            $7, $8, $9, $10,
@@ -100,7 +120,7 @@ function createHarness(
            $14::timestamptz, $15, $16::timestamptz,
            $17::timestamptz, $18,
            $19, $20::timestamptz,
-           $21::timestamptz, $22::timestamptz
+           $21::timestamptz, $22::timestamptz, $23::jsonb
          )`,
         [
           id,
@@ -115,10 +135,7 @@ function createHarness(
           row.wallet_frozen ?? null,
           isoOrNull(row.wallet_frozen_at),
           row.membership_tier ?? null,
-          row.merged_into_user_id !== undefined &&
-          row.merged_into_user_id !== null
-            ? oidHex(row.merged_into_user_id)
-            : null,
+          mergePointer.column,
           isoOrNull(row.anonymized_at),
           row.email_verified ?? null,
           isoOrNull(row.deletion_scheduled_for),
@@ -128,6 +145,7 @@ function createHarness(
           isoOrNull(row.terms_accepted_at),
           isoOrNull(row.age_attested_at),
           isoOrNull(row.createdAt),
+          mergePointer.raw,
         ],
       );
 

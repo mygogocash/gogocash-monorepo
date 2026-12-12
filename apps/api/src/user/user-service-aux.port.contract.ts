@@ -101,6 +101,46 @@ export function describeUserServiceAuxPortContract(
       ).toBe(kept.toHexString());
     });
 
+    /*
+     * #9096: a code still held by an account that was merged into another
+     * one names the kept account, as on MongoDB (#4336 slice C, AC 10), so
+     * "Name my inviter" never records the closed account. A merge link that
+     * cannot be followed is no referral, never the closed account.
+     */
+    it('resolveReferralCodeToUserId names the account a merged code owner was merged into (#9096)', async () => {
+      const kept = new Types.ObjectId();
+      const closed = new Types.ObjectId();
+      const owner = new Types.ObjectId();
+      await harness.seedUser({ _id: kept });
+      await harness.seedUser({
+        _id: closed,
+        referral_code: 'MRG234',
+        merged_into_user_id: kept.toHexString(),
+      });
+      await harness.seedUser({ _id: owner, referral_code: 'KPT567' });
+
+      const port = harness.port();
+      expect(
+        (await port.resolveReferralCodeToUserId('mrg234'))?.toHexString(),
+      ).toBe(kept.toHexString());
+      expect(
+        (await port.resolveReferralCodeToUserId('KPT567'))?.toHexString(),
+      ).toBe(owner.toHexString());
+      expect(await port.resolveReferralCodeToUserId('NNE999')).toBeNull();
+    });
+
+    it('resolveReferralCodeToUserId answers no referral for a code owner merged into no account (#9096)', async () => {
+      await harness.seedUser({
+        _id: new Types.ObjectId(),
+        referral_code: 'GNE234',
+        merged_into_user_id: new Types.ObjectId().toHexString(),
+      });
+
+      expect(
+        await harness.port().resolveReferralCodeToUserId('GNE234'),
+      ).toBeNull();
+    });
+
     it('findByIdAndUpdateUser and findOneAndUpdateUser throw DuplicateKeyError on unique violation', async () => {
       const u1 = new Types.ObjectId();
       const u2 = new Types.ObjectId();

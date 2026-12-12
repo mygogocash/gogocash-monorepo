@@ -4,6 +4,7 @@ import { buildReferralAttributionRepairedOutboxDoc } from 'src/quest-task-engine
 import { expectPlainRow } from 'src/test-support/mongo-port-contract';
 
 import type { ReferralReconcilePort } from './referral-reconcile.port';
+import { executeReferralReconcile } from './referral-reconcile.service';
 
 export interface ReferralReconcileContractHarness {
   port: () => ReferralReconcilePort;
@@ -19,12 +20,23 @@ export interface ReferralReconcileContractHarness {
   seedVisit: (visit: {
     _id?: Types.ObjectId;
     converted_user_id?: Types.ObjectId | null;
+    /** When the visit became the friend's account; left out when not given. */
+    converted_at?: Date;
     referral_code?: string | null;
     first_seen_at?: Date;
     last_seen_at?: Date;
     consent_granted?: boolean;
     steps_reached?: string[];
   }) => Promise<void>;
+  /**
+   * #9096: gives a seeded member a merge pointer that is not an account id,
+   * as each store holds one: the value itself on MongoDB, and on PostgreSQL
+   * `merged_into_user_id_raw` alone, as the move's encoder writes it.
+   */
+  setUnfollowableMergePointer: (
+    userId: Types.ObjectId,
+    pointer: string,
+  ) => Promise<void>;
   seedActivation: (userId: Types.ObjectId, status: string) => Promise<void>;
   seedConversion: (
     userId: Types.ObjectId,
@@ -458,6 +470,121 @@ export function describeReferralReconcilePortContract(
       expect(
         await harness.readFunnelStepCount('2026-10-05', 'phone_verified'),
       ).toBe(1);
+    });
+
+    /*
+     * #9096 end to end on each store: a referral code whose owner was merged
+     * into another account credits the account it was merged into. The loop
+     * guard walks from that account, the self check compares it, and a merge
+     * pointer the store cannot follow writes nothing.
+     */
+    describe('the nightly repair for a code whose owner was merged into another account (#9096)', () => {
+      const JOINED = new Date('2026-11-05T03:00:00.000Z');
+      const OPENED = new Date('2026-11-05T02:00:00.000Z');
+      const CODE = 'K7M2QX';
+
+      /** A friend who opened the code's link before joining, still uncredited. */
+      async function seedFriendWhoOpenedTheCode(): Promise<Types.ObjectId> {
+        const friend = new Types.ObjectId();
+        await harness.seedUser({ _id: friend, createdAt: JOINED });
+        await harness.seedVisit({
+          converted_user_id: friend,
+          converted_at: JOINED,
+          referral_code: CODE,
+          first_seen_at: OPENED,
+          last_seen_at: OPENED,
+        });
+        return friend;
+      }
+
+      async function seedClosedCodeOwner(
+        mergedInto: Types.ObjectId,
+      ): Promise<Types.ObjectId> {
+        const closed = new Types.ObjectId();
+        await harness.seedUser({
+          _id: closed,
+          referral_code: CODE,
+          merged_into_user_id: mergedInto.toHexString(),
+        });
+        return closed;
+      }
+
+      it('credits the account the owner was merged into and queues its join points for that account', async () => {
+        const kept = new Types.ObjectId();
+        await harness.seedUser({ _id: kept });
+        await seedClosedCodeOwner(kept);
+        const friend = await seedFriendWhoOpenedTheCode();
+
+        const { credited } = await executeReferralReconcile(harness.port(), {
+          apply: true,
+        });
+
+        expect(credited).toMatchObject({ credited: 1, mergeUnresolved: 0 });
+        expect(await harness.readUserReferredBy(friend)).toBe(
+          kept.toHexString(),
+        );
+        const doc = buildReferralAttributionRepairedOutboxDoc({
+          userId: friend,
+          referrerId: kept,
+          occurredAt: JOINED,
+        });
+        const stored = await harness.readOutboxRow(
+          doc.source_type,
+          doc.source_event_id,
+        );
+        expect(stored?.payload).toEqual({
+          user_id: friend.toHexString(),
+          referrer_id: kept.toHexString(),
+          base_referral_reconciliation_required: true,
+        });
+        expect(await harness.countClaimsForClaimant(friend)).toBe(1);
+      });
+
+      it('refuses a loop that closes only through the account the owner was merged into', async () => {
+        const friend = await seedFriendWhoOpenedTheCode();
+        const kept = new Types.ObjectId();
+        await harness.seedUser({
+          _id: kept,
+          referred_by: friend.toHexString(),
+        });
+        await seedClosedCodeOwner(kept);
+
+        const { credited } = await executeReferralReconcile(harness.port(), {
+          apply: true,
+        });
+
+        expect(credited).toMatchObject({ credited: 0, referralCycle: 1 });
+        expect(await harness.readUserReferredBy(friend)).toBeNull();
+        expect(await harness.countClaimsForClaimant(friend)).toBe(0);
+      });
+
+      it('refuses an owner merged into the friend as a self referral', async () => {
+        const friend = await seedFriendWhoOpenedTheCode();
+        await seedClosedCodeOwner(friend);
+
+        const { credited } = await executeReferralReconcile(harness.port(), {
+          apply: true,
+        });
+
+        expect(credited).toMatchObject({ credited: 0, selfReferral: 1 });
+        expect(await harness.readUserReferredBy(friend)).toBeNull();
+        expect(await harness.countClaimsForClaimant(friend)).toBe(0);
+      });
+
+      it('writes nothing for an owner whose merge pointer names no account', async () => {
+        const friend = await seedFriendWhoOpenedTheCode();
+        const closed = new Types.ObjectId();
+        await harness.seedUser({ _id: closed, referral_code: CODE });
+        await harness.setUnfollowableMergePointer(closed, 'closed by support');
+
+        const { credited } = await executeReferralReconcile(harness.port(), {
+          apply: true,
+        });
+
+        expect(credited).toMatchObject({ credited: 0, mergeUnresolved: 1 });
+        expect(await harness.readUserReferredBy(friend)).toBeNull();
+        expect(await harness.countClaimsForClaimant(friend)).toBe(0);
+      });
     });
   });
 }

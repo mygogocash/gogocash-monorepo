@@ -120,7 +120,7 @@ export class MongoReferralAttributionRepairAdapter extends ReferralAttributionRe
         if (!Types.ObjectId.isValid(id)) return null;
         const row = (await this.userModel
           .findById(new Types.ObjectId(id))
-          .select('referred_by username')
+          .select('referred_by username merged_into_user_id')
           .session(s(session))
           .lean()
           .exec()) as unknown as Record<string, unknown> | null;
@@ -129,6 +129,11 @@ export class MongoReferralAttributionRepairAdapter extends ReferralAttributionRe
               _id: String(row._id),
               referred_by: (row.referred_by as string | null) ?? null,
               username: (row.username as string) ?? '',
+              // As stored (lean), so a malformed pointer still reads as
+              // merged and the repair's walk can follow an id (#9096).
+              ...(row.merged_into_user_id === undefined
+                ? {}
+                : { merged_into_user_id: row.merged_into_user_id }),
             }
           : null;
       },

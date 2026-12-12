@@ -5,6 +5,7 @@ import type {
 } from '@gogocash/contracts';
 
 import type { TransactionToken } from 'src/data-access/transaction.port';
+import type { InviterRow } from 'src/user/referral-chain';
 import type {
   MemberMergeMembershipRow,
   MemberMergeUserRow,
@@ -144,6 +145,18 @@ export abstract class MemberMergeWritePort {
     tx: TransactionToken,
     keptId: string,
   ): Promise<MemberMergeUserRow | null>;
+
+  /**
+   * One hop of the referral loop check (#9101): the member's `_id`,
+   * `referred_by` and merge pointer, or null for no member. The pointer
+   * comes back as stored, so a link the walk cannot follow refuses instead
+   * of reading as "not merged". Read in the run, so the walk sees every
+   * write the merge made before it.
+   */
+  abstract inviterRowIn(
+    tx: TransactionToken,
+    memberId: string,
+  ): Promise<InviterRow | null>;
 
   /**
    * Points the closed account at the kept one and ends its sessions

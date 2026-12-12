@@ -5,10 +5,11 @@
 // and the api-test-shard.json its reporter (./api-test-shard-reporter.mjs)
 // wrote. The join job downloads every shard's files and runs
 //
-//   node scripts/ci/api-test-shards.mjs join --shards <count> --dir <downloads> --list <file>
+//   node scripts/ci/api-test-shards.mjs join --shards <count> --dir <downloads> --list <file> --plan <plan>
 //
 // where <file> is jest's `--listTests --json` output for the same test:ci
-// command without --shard. The join fails unless:
+// command without --shard, and <plan> the shards' plan from
+// ./api-unit-affected.mjs. The join fails unless:
 //   - each shard's report is there, says it is that shard of <count>, and
 //     jest's counts in it show no failed test, failed suite or run error;
 //   - every spec file jest lists ran in exactly one shard, and no shard ran a
@@ -18,7 +19,9 @@
 //     source file, and the merged map holds a file (emptyCoverageErrors);
 //   - the shards' coverage, merged as one unsharded run builds it
 //     (mergeCoverage), meets apps/api's jest coverageThreshold, checked by
-//     jest's own CoverageReporter.
+//     jest's own CoverageReporter. A full plan only: the thresholds hold for
+//     the whole suite. An affected plan's list must be exactly its specs
+//     instead (planErrors), and the push to main reruns them all.
 // It prints the merged coverage table and summary, and every shard's counts.
 //
 // Only the threshold check needs node_modules: the rest is plain node, so
@@ -357,6 +360,27 @@ const underRoot = (paths, rootDir, errors, what) =>
     return file;
   });
 
+/**
+ * What is wrong with the plan (./api-unit-affected.mjs) for jest's list:
+ * its scope must be full or affected; a full plan lists no specs, and an
+ * affected plan's specs (relative to apps/api) are exactly jest's list
+ * (relative to jest's rootDir, apps/api/src).
+ */
+export function planErrors(plan, listed) {
+  if (plan?.scope === 'full') {
+    return Array.isArray(plan.specs) && plan.specs.length === 0 ? [] : ['a full plan must list no specs'];
+  }
+  if (plan?.scope !== 'affected') return [`the plan's scope "${plan?.scope}" is not full or affected`];
+  if (!Array.isArray(plan.specs) || plan.specs.length === 0) return ['an affected plan must list its specs'];
+  const planned = plan.specs.map((spec) => (spec.startsWith('src/') ? spec.slice('src/'.length) : `not under src: ${spec}`));
+  const want = new Set(planned);
+  const have = new Set(listed);
+  const errors = [];
+  for (const file of planned) if (!have.has(file)) errors.push(`the plan picks ${file}, but jest does not list it`);
+  for (const file of listed) if (!want.has(file)) errors.push(`jest lists ${file}, but the plan does not pick it`);
+  return errors;
+}
+
 const totals = (results) =>
   `${results.numTotalTestSuites} suites (${results.numPassedTestSuites} passed, ${results.numPendingTestSuites} skipped), ` +
   `${results.numTotalTests} tests (${results.numPassedTests} passed, ${results.numPendingTests} skipped, ${results.numTodoTests} todo)`;
@@ -364,7 +388,9 @@ const totals = (results) =>
 function join_(args, { repoRoot, log, error }) {
   const count = Number(args.shards);
   if (!Number.isInteger(count) || count < 2) throw new Error(`--shards must be an integer of at least 2, not ${args.shards}`);
-  if (!args.dir || !args.list) throw new Error('join needs --dir <downloads> and --list <jest --listTests --json file>');
+  if (!args.dir || !args.list || !args.plan) {
+    throw new Error('join needs --dir <downloads>, --list <jest --listTests --json file> and --plan <the shards\' plan>');
+  }
   const dir = resolve(args.dir);
   const errors = [];
   const shards = [];
@@ -387,6 +413,12 @@ function join_(args, { repoRoot, log, error }) {
   const { rootDir } = apiJestConfig(repoRoot);
   const listed = underRoot(readJson(resolve(args.list), errors, "jest's list of spec files") ?? [], rootDir, errors, "jest's list");
   if (listed.length === 0) errors.push("jest's list of spec files is empty");
+  const plan = readJson(resolve(args.plan), errors, "the shards' plan");
+  // Any value that parsed, null included, must pass the check: only a file
+  // that did not read (already an error) skips it.
+  if (plan !== undefined) errors.push(...planErrors(plan, listed));
+  const full = plan?.scope === 'full';
+  log(`plan: ${plan?.scope} (${plan?.reason})`);
   const partition = partitionErrors(listed, shards);
   errors.push(...partition);
   if (shards.length === count) {
@@ -401,15 +433,23 @@ function join_(args, { repoRoot, log, error }) {
     if (errors.length === 0) {
       const loaded = new Set(shards.flatMap((shard) => [...shard.loaded]));
       log(`merged coverage: ${Object.keys(merged.coverage).length} files; the tests loaded ${loaded.size} source files`);
-      const thresholdError = enforceThresholds(merged.coverage, repoRoot);
-      if (thresholdError) errors.push(`the merged coverage misses apps/api's coverageThreshold: ${thresholdError.message}`);
+      if (full) {
+        const thresholdError = enforceThresholds(merged.coverage, repoRoot);
+        if (thresholdError) errors.push(`the merged coverage misses apps/api's coverageThreshold: ${thresholdError.message}`);
+      } else {
+        log('affected specs only: the coverage thresholds are checked on the full run of the push to main');
+      }
     }
   }
   // A lost shard reports each of its files: name the first ones, count the rest.
   for (const message of errors.slice(0, MAX_ERRORS)) error(`::error::${message}`);
   if (errors.length > MAX_ERRORS) error(`::error::and ${errors.length - MAX_ERRORS} more errors like these`);
   if (errors.length > 0) return 1;
-  log(`api · tests: every shard passed, every spec file ran exactly once, and the merged coverage meets the thresholds`);
+  log(
+    full
+      ? `api · tests: every shard passed, every spec file ran exactly once, and the merged coverage meets the thresholds`
+      : `api · tests: every shard passed and every affected spec file ran exactly once`,
+  );
   return 0;
 }
 
@@ -419,8 +459,8 @@ export function main(argv, { repoRoot = REPO_ROOT, log = console.log, error = co
   const args = {};
   for (let i = 0; i < rest.length; i += 2) {
     const flag = rest[i];
-    if (!['--shards', '--dir', '--list'].includes(flag) || rest[i + 1] === undefined) {
-      throw new Error(`unknown or empty flag "${flag}": give --shards, --dir and --list`);
+    if (!['--shards', '--dir', '--list', '--plan'].includes(flag) || rest[i + 1] === undefined) {
+      throw new Error(`unknown or empty flag "${flag}": give --shards, --dir, --list and --plan`);
     }
     args[flag.slice(2)] = rest[i + 1];
   }
