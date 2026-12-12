@@ -5,7 +5,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 
 import {
-  OAUTH_LANES,
+  REDIRECT_PROBE_LANES,
   SAME_ORIGIN_SOURCE_PATH,
   buildAuthorizeUrl,
   classifyGoogleResponse,
@@ -62,7 +62,7 @@ test("classifyGoogleResponse > given the account chooser > then reports register
 test("parseGateArg > given no flag > then gates every lane", () => {
   assert.deepEqual(
     [...parseGateArg([])].sort(),
-    OAUTH_LANES.map((lane) => lane.name).sort(),
+    REDIRECT_PROBE_LANES.map((lane) => lane.name).sort(),
   );
 });
 
@@ -73,7 +73,7 @@ test("parseGateArg > given --gate=production > then gates production only", () =
 test("parseGateArg > given --gate=all > then gates every lane", () => {
   assert.deepEqual(
     [...parseGateArg(["--gate=all"])].sort(),
-    OAUTH_LANES.map((lane) => lane.name).sort(),
+    REDIRECT_PROBE_LANES.map((lane) => lane.name).sort(),
   );
 });
 
@@ -98,10 +98,10 @@ const SAME_ORIGIN_FIREBASE_AUTH_HOSTS = new Set([
 // registered. If someone adds a host there, this preflight must learn about it
 // in the same change — otherwise the mode ships ahead of its console entry
 // again (the exact #1118 regression that broke production Google sign-in).
-test("OAUTH_LANES > given the shipped rewrite list > then covers every same-origin host", () => {
+test("REDIRECT_PROBE_LANES > given the shipped rewrite list > then covers every same-origin host", () => {
   const source = readFileSync(path.join(repoRoot, SAME_ORIGIN_SOURCE_PATH), "utf8");
   const shipped = readSameOriginHostsFromSource(source);
-  const covered = OAUTH_LANES.flatMap((lane) => lane.sameOriginHosts);
+  const covered = REDIRECT_PROBE_LANES.flatMap((lane) => lane.sameOriginHosts);
 
   assert.ok(shipped.length > 0, "expected to parse hosts from firebaseClient.ts");
   assert.deepEqual([...shipped].sort(), [...covered].sort());
