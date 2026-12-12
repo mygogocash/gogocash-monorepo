@@ -17,10 +17,18 @@ import {
   advertisedSaveTopBrandsSchema,
   advertisedSearchUsersSchema,
   advertisedWithdrawalDetailSchema,
+  advertisedCatalogSchema,
+  advertisedCatalogReadSchema,
+  advertisedCatalogWriteSchema,
   advertisedSetCountrySchema,
   advertisedUpdateTrackingSchema,
 } from "./advertised-schemas.js";
-import { SERVER_INSTRUCTIONS, TOOL_DESCRIPTIONS } from "./tool-schemas.js";
+import { ALLOWED_WRITE_TOOLS } from "./deny.js";
+import {
+  SERVER_INSTRUCTIONS,
+  TOOL_DESCRIPTIONS,
+  toolAnnotations,
+} from "./tool-schemas.js";
 import { listRegisteredToolNames, runAdminMcpTool } from "./tools.js";
 
 function asMcpSchema(schema: unknown): AnySchema {
@@ -49,6 +57,9 @@ const ADVERTISED_SCHEMAS: Record<string, unknown> = {
   approve_offer: advertisedApproveOfferSchema,
   reject_offer: advertisedRejectOfferSchema,
   save_top_brands: advertisedSaveTopBrandsSchema,
+  admin_catalog: advertisedCatalogSchema,
+  admin_read: advertisedCatalogReadSchema,
+  admin_write: advertisedCatalogWriteSchema,
 };
 
 export function createAdminMcpServer(options: {
@@ -67,6 +78,10 @@ export function createAdminMcpServer(options: {
         description: TOOL_DESCRIPTIONS[name] ?? name,
         inputSchema: asMcpSchema(
           ADVERTISED_SCHEMAS[name] ?? advertisedEmptySchema,
+        ),
+        annotations: toolAnnotations(
+          name,
+          (ALLOWED_WRITE_TOOLS as readonly string[]).includes(name),
         ),
       },
       async (input: unknown) =>

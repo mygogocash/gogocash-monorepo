@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { AdminMcpApiError, type AdminMcpClient } from "./client.js";
 import { ALLOWED_WRITE_TOOLS, DENIED_ADMIN_MCP_TOOLS } from "./deny.js";
-import { listRegisteredToolNames } from "./tools.js";
+import { CATALOG_TOOL_NAMES, listRegisteredToolNames } from "./tools.js";
 import { TOOL_DESCRIPTIONS, TOOL_INPUT_SCHEMAS } from "./tool-schemas.js";
 import {
   ADMIN_WEB_READ_TOOLS,
@@ -24,11 +24,16 @@ function client(
 }
 
 describe("browser read catalog", () => {
-  it("offers exactly the Admin MCP read tools, minus the API-less ping", () => {
+  it("offers exactly the curated Admin MCP read tools, minus the API-less ping", () => {
     assert.deepEqual(
       [...ADMIN_WEB_READ_TOOLS],
-      listRegisteredToolNames(false).filter((name) => name !== "ping"),
+      listRegisteredToolNames(false).filter(
+        (name) => name !== "ping" && !CATALOG_TOOL_NAMES.includes(name),
+      ),
     );
+    for (const name of CATALOG_TOOL_NAMES) {
+      assert.equal(ADMIN_WEB_READ_TOOLS.includes(name), false, name);
+    }
   });
 
   it("never offers a write or denied tool", () => {

@@ -17,6 +17,9 @@ export const ALLOWED_WRITE_TOOLS = [
   "approve_offer",
   "reject_offer",
   "save_top_brands",
+  // Catalog writes (route-catalog.ts kind "write"); money, access and
+  // outreach routes are refused by catalog-tools.ts.
+  "admin_write",
 ] as const;
 
 export function isDeniedAdminMcpTool(name: string): boolean {

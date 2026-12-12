@@ -234,6 +234,7 @@ const PINNED_FEATURE_ERROR_CODES = [
   'PROBLEM_REPORT_SEND_UNCONFIRMED',
   'ADMIN_ACCESS_NOT_WHITELISTED',
   'ADMIN_ACCESS_ALREADY_WHITELISTED',
+  'ADMIN_MCP_SENSITIVE_ACTION_CLOSED',
 ] as const;
 
 /** Non-spec TypeScript files under apps/api/src, found recursively. */

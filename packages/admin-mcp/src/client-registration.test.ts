@@ -15,6 +15,8 @@ describe("client registration policy", () => {
       "com.example.mcpclient:/oauth/callback",
       "https://claude.ai/api/mcp/auth_callback",
       "https://claude.com/api/mcp/auth_callback",
+      "https://chatgpt.com/connector_platform_oauth_redirect",
+      "https://chatgpt.com/connector/oauth/AbC_123-xyz",
     ]) {
       assert.equal(isAllowedRedirectUri(uri), true, uri);
     }
@@ -27,6 +29,13 @@ describe("client registration policy", () => {
       "http://localhost.evil.example/cb",
       "https://claude.ai/somewhere-else",
       "https://claude.ai/api/mcp/auth_callback?next=https://evil.example",
+      "https://chatgpt.com/connector/oauth/",
+      "https://chatgpt.com/connector/oauth/abc/../../evil",
+      "https://chatgpt.com/connector/oauth/abc?next=https://evil.example",
+      "https://chatgpt.com/connector/oauth/abc#x",
+      "https://chatgpt.com.evil.example/connector/oauth/abc",
+      "https://evil.example/connector_platform_oauth_redirect",
+      "https://chatgpt.com/connector_platform_oauth_redirect?x=1",
       "http://user:pass@localhost/cb",
       "javascript:alert(1)",
       "data:text/html,hi",

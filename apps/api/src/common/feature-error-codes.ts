@@ -241,4 +241,8 @@ export const FEATURE_ERROR_CODES = [
   // self-service request submission when already whitelisted.
   'ADMIN_ACCESS_NOT_WHITELISTED',
   'ADMIN_ACCESS_ALREADY_WHITELISTED',
+  // An admin MCP session asked for a money, access or outreach route
+  // (src/admin/jwt-auth-admin.guard.ts, admin-mcp-route-catalog.ts): the MCP
+  // tool shows the message and says to use the admin web app.
+  'ADMIN_MCP_SENSITIVE_ACTION_CLOSED',
 ] as const;

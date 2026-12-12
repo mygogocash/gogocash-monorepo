@@ -18,10 +18,16 @@ import {
 } from "./advertised-schemas.js";
 import type { AdminMcpClient } from "./client.js";
 import { TOOL_DESCRIPTIONS, TOOL_INPUT_SCHEMAS } from "./tool-schemas.js";
-import { listRegisteredToolNames, runAdminMcpTool } from "./tools.js";
+import {
+  CATALOG_TOOL_NAMES,
+  listRegisteredToolNames,
+  runAdminMcpTool,
+} from "./tools.js";
 
+// The route-catalog tools pass any catalog route's own result through, so
+// these per-tool description rules cover the curated reads only.
 const READ_TOOLS = listRegisteredToolNames(false).filter(
-  (name) => name !== "ping",
+  (name) => name !== "ping" && !CATALOG_TOOL_NAMES.includes(name),
 );
 
 function capture(body: unknown = { data: [] }) {

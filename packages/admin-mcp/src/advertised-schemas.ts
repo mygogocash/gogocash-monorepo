@@ -138,3 +138,37 @@ export const advertisedListActivitySchema = z3
       });
     }
   });
+
+/** Route-catalog tools (catalog-tools.ts). */
+export const advertisedCatalogSchema = z3
+  .object({
+    section: z3.string().max(40).optional(),
+    kind: z3.enum(["read", "write", "money", "access", "outreach"]).optional(),
+    search: z3.string().max(80).optional(),
+    page: z3.number().int().min(1).optional(),
+  })
+  .strict();
+
+const advertisedRouteId = z3.string().max(64).regex(/^[a-z0-9_]{1,64}$/);
+const advertisedPathParams = z3
+  .record(z3.union([z3.string().max(128), z3.number()]))
+  .optional();
+
+export const advertisedCatalogReadSchema = z3
+  .object({
+    route: advertisedRouteId,
+    path_params: advertisedPathParams,
+    query: z3
+      .record(z3.union([z3.string().max(200), z3.number(), z3.boolean()]))
+      .optional(),
+  })
+  .strict();
+
+export const advertisedCatalogWriteSchema = z3
+  .object({
+    route: advertisedRouteId,
+    path_params: advertisedPathParams,
+    body: z3.record(z3.unknown()).optional(),
+    confirm: z3.literal(true),
+  })
+  .strict();

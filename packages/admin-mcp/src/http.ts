@@ -13,11 +13,13 @@ import {
 } from "./access-oauth.js";
 import { createAdminMcpClient, exchangeMcpSession } from "./client.js";
 import { adminMcpWritesAllowed, isAllowedAdminMcpApiUrl } from "./config.js";
+import { ALLOWED_WRITE_TOOLS } from "./deny.js";
 import {
   SERVER_INSTRUCTIONS,
   TOOL_DESCRIPTIONS,
   TOOL_INPUT_SCHEMAS,
   publicMcpOrigin,
+  toolAnnotations,
 } from "./tool-schemas.js";
 import {
   listRegisteredToolNames,
@@ -182,6 +184,10 @@ function advertisedTools(writesEnabled: boolean) {
       type: "object",
       additionalProperties: false,
     },
+    annotations: toolAnnotations(
+      name,
+      (ALLOWED_WRITE_TOOLS as readonly string[]).includes(name),
+    ),
   }));
 }
 

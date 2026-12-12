@@ -12,14 +12,24 @@
  * MCP write gate never applies; writes stay out of this entry entirely.
  */
 import { AdminMcpApiError, type AdminMcpClient } from "./client.ts";
-import { listRegisteredToolNames, runAdminMcpTool } from "./tools.ts";
+import {
+  CATALOG_TOOL_NAMES,
+  listRegisteredToolNames,
+  runAdminMcpTool,
+} from "./tools.ts";
 import { TOOL_DESCRIPTIONS, TOOL_INPUT_SCHEMAS } from "./tool-schemas.ts";
 
 export { AdminMcpApiError, type AdminMcpClient };
 
-/** `ping` never calls the API, so it tells an in-page agent nothing. */
+/**
+ * `ping` never calls the API, so it tells an in-page agent nothing. The
+ * route-catalog tools stay remote-only: in the browser the operator's web
+ * session would carry them past the API's MCP allowlist.
+ */
 export const ADMIN_WEB_READ_TOOLS: readonly string[] = Object.freeze(
-  listRegisteredToolNames(false).filter((name) => name !== "ping"),
+  listRegisteredToolNames(false).filter(
+    (name) => name !== "ping" && !CATALOG_TOOL_NAMES.includes(name),
+  ),
 );
 
 export type AdminWebToolSpec = {
