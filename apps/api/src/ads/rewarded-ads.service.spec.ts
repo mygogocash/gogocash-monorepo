@@ -15,6 +15,8 @@ import { RewardedAdsSsvError } from './rewarded-ads-ssv';
 import { RewardedAdsService } from './rewarded-ads.service';
 
 const USER_ID = '64b000000000000000000001';
+/** The callback still pays a closed member: the founder's rule is pending (#9046). */
+const CALLBACK_REFUSALS = { closed: false };
 const OTHER_USER = '64b000000000000000000002';
 const NOW = new Date('2026-09-02T10:00:00.000Z'); // Bangkok 17:00 on 2026-09-02
 const DAY_KEY = '2026-09-02';
@@ -36,8 +38,12 @@ function buildService(overrides?: {
     create: jest.Mock;
     countDocuments: jest.Mock;
     updateMany: jest.Mock;
+    updateOne: jest.Mock;
   }>;
-  points?: { addPointsToUser: jest.Mock; netPointsForAction?: jest.Mock };
+  points?: {
+    addPointsUnderMemberLock: jest.Mock;
+    netPointsForAction?: jest.Mock;
+  };
   verify?: jest.Mock;
 }) {
   const permitModel = {
@@ -46,14 +52,11 @@ function buildService(overrides?: {
     create: jest.fn().mockResolvedValue([{ permit_id: 'permit-new' }]),
     countDocuments: jest.fn().mockResolvedValue(0),
     updateMany: jest.fn().mockResolvedValue({ modifiedCount: 0 }),
+    updateOne: jest.fn().mockReturnValue(makeQuery({ matchedCount: 1 })),
     ...overrides?.permit,
   };
   const pointService = overrides?.points ?? {
-    addPointsToUser: jest.fn().mockResolvedValue({
-      action: AD_REWARD_ACTION,
-      type: 'add',
-      point: 1,
-    }),
+    addPointsUnderMemberLock: jest.fn().mockResolvedValue('inserted'),
     netPointsForAction: jest.fn().mockResolvedValue(0),
   };
   const service = new RewardedAdsService(
@@ -254,7 +257,7 @@ describe('RewardedAdsService', () => {
     expect(permitModel.create).not.toHaveBeenCalled();
   });
 
-  it('mints ad_reward via addPointsToUser with ssv:{transaction_id}', async () => {
+  it('mints ad_reward under the member lock with ssv:{transaction_id}', async () => {
     const permit = {
       permit_id: 'permit-1',
       user_id: new Types.ObjectId(USER_ID),
@@ -283,12 +286,13 @@ describe('RewardedAdsService', () => {
       now: NOW,
     });
     expect(result).toEqual({ ok: true, minted: true });
-    expect(pointService.addPointsToUser).toHaveBeenCalledWith(
+    expect(pointService.addPointsUnderMemberLock).toHaveBeenCalledWith(
       USER_ID,
       1,
       0,
       AD_REWARD_ACTION,
       'ssv:18fa792de1bca816048293fc71035638',
+      CALLBACK_REFUSALS,
     );
     expect(permitModel.findOneAndUpdate).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -299,9 +303,20 @@ describe('RewardedAdsService', () => {
         $set: expect.objectContaining({
           status: 'consumed',
           ssv_transaction_id: '18fa792de1bca816048293fc71035638',
+          reward_points: 1,
         }),
       }),
       expect.anything(),
+    );
+    // C1: once the points are written, the permit is marked settled, with
+    // updatedAt (the member's last grant time) left as the consume time.
+    expect(permitModel.updateOne).toHaveBeenCalledWith(
+      { permit_id: 'permit-1', status: 'consumed', points_settled_at: null },
+      { $set: { points_settled_at: NOW } },
+      { timestamps: false },
+    );
+    expect(permitModel.updateOne.mock.invocationCallOrder[0]).toBeGreaterThan(
+      pointService.addPointsUnderMemberLock.mock.invocationCallOrder[0],
     );
   });
 
@@ -329,13 +344,14 @@ describe('RewardedAdsService', () => {
       now: NOW,
     });
     expect(result).toEqual({ ok: true, minted: true, replay: true });
-    expect(pointService.addPointsToUser).toHaveBeenCalledTimes(1);
-    expect(pointService.addPointsToUser).toHaveBeenCalledWith(
+    expect(pointService.addPointsUnderMemberLock).toHaveBeenCalledTimes(1);
+    expect(pointService.addPointsUnderMemberLock).toHaveBeenCalledWith(
       USER_ID,
       1,
       0,
       AD_REWARD_ACTION,
       'ssv:tx-1',
+      CALLBACK_REFUSALS,
     );
   });
 
@@ -361,7 +377,7 @@ describe('RewardedAdsService', () => {
     await expect(
       service.handleSsv({ queryString: 'signed', now: NOW }),
     ).resolves.toEqual({ ok: true, minted: false, reason: 'daily_cap' });
-    expect(pointService.addPointsToUser).not.toHaveBeenCalled();
+    expect(pointService.addPointsUnderMemberLock).not.toHaveBeenCalled();
     expect(permitModel.updateMany).toHaveBeenCalledWith(
       { permit_id: 'permit-late', status: 'issued' },
       { $set: { status: 'expired' } },
@@ -387,7 +403,7 @@ describe('RewardedAdsService', () => {
     await expect(
       service.handleSsv({ queryString: 'signed', now: NOW }),
     ).rejects.toBeInstanceOf(RewardedAdsSsvError);
-    expect(pointService.addPointsToUser).not.toHaveBeenCalled();
+    expect(pointService.addPointsUnderMemberLock).not.toHaveBeenCalled();
   });
 
   it('refuses a Google-signed callback from an ad unit that is not ours, once the allowlist is set', async () => {
@@ -416,7 +432,7 @@ describe('RewardedAdsService', () => {
       await expect(
         service.handleSsv({ queryString: 'signed', now: NOW }),
       ).rejects.toBeInstanceOf(RewardedAdsSsvError);
-      expect(pointService.addPointsToUser).not.toHaveBeenCalled();
+      expect(pointService.addPointsUnderMemberLock).not.toHaveBeenCalled();
     } finally {
       if (previous === undefined) delete process.env.ADMOB_REWARDED_AD_UNIT_IDS;
       else process.env.ADMOB_REWARDED_AD_UNIT_IDS = previous;
@@ -464,12 +480,13 @@ describe('RewardedAdsService', () => {
       await expect(
         service.handleSsv({ queryString: 'signed', now: NOW }),
       ).resolves.toEqual({ ok: true, minted: true });
-      expect(pointService.addPointsToUser).toHaveBeenCalledWith(
+      expect(pointService.addPointsUnderMemberLock).toHaveBeenCalledWith(
         USER_ID,
         1,
         0,
         AD_REWARD_ACTION,
         'ssv:tx-real-shape',
+        CALLBACK_REFUSALS,
       );
     });
 
@@ -480,7 +497,7 @@ describe('RewardedAdsService', () => {
       await expect(
         service.handleSsv({ queryString: 'signed', now: NOW }),
       ).resolves.toEqual({ ok: true, minted: true });
-      expect(pointService.addPointsToUser).toHaveBeenCalledTimes(1);
+      expect(pointService.addPointsUnderMemberLock).toHaveBeenCalledTimes(1);
     });
 
     it('still refuses a bare unit id that is not ours, under its own code', async () => {
@@ -493,7 +510,7 @@ describe('RewardedAdsService', () => {
         name: 'RewardedAdsSsvError',
         code: 'foreign_ad_unit',
       });
-      expect(pointService.addPointsToUser).not.toHaveBeenCalled();
+      expect(pointService.addPointsUnderMemberLock).not.toHaveBeenCalled();
     });
 
     it('refuses a callback with no ad_unit once the allowlist is set', async () => {
@@ -503,7 +520,7 @@ describe('RewardedAdsService', () => {
       await expect(
         service.handleSsv({ queryString: 'signed', now: NOW }),
       ).rejects.toBeInstanceOf(RewardedAdsSsvError);
-      expect(pointService.addPointsToUser).not.toHaveBeenCalled();
+      expect(pointService.addPointsUnderMemberLock).not.toHaveBeenCalled();
     });
   });
 
@@ -528,7 +545,7 @@ describe('RewardedAdsService', () => {
       service.handleSsv({ queryString: 'signed', now: NOW }),
     ).resolves.toEqual({ ok: true, minted: false, reason: 'no_permit' });
     expect(findOne).not.toHaveBeenCalled();
-    expect(pointService.addPointsToUser).not.toHaveBeenCalled();
+    expect(pointService.addPointsUnderMemberLock).not.toHaveBeenCalled();
   });
 
   it('still throws any other verification failure', async () => {
@@ -543,7 +560,7 @@ describe('RewardedAdsService', () => {
     await expect(
       service.handleSsv({ queryString: 'signed', now: NOW }),
     ).rejects.toMatchObject({ code: 'invalid_signature' });
-    expect(pointService.addPointsToUser).not.toHaveBeenCalled();
+    expect(pointService.addPointsUnderMemberLock).not.toHaveBeenCalled();
   });
 
   it('replays mint when a concurrent SSV of the same transaction lost the consume CAS', async () => {
@@ -576,12 +593,13 @@ describe('RewardedAdsService', () => {
     await expect(
       service.handleSsv({ queryString: 'signed', now: NOW }),
     ).resolves.toEqual({ ok: true, minted: true, replay: true });
-    expect(pointService.addPointsToUser).toHaveBeenCalledWith(
+    expect(pointService.addPointsUnderMemberLock).toHaveBeenCalledWith(
       USER_ID,
       1,
       0,
       AD_REWARD_ACTION,
       'ssv:tx-1',
+      CALLBACK_REFUSALS,
     );
   });
 
@@ -607,7 +625,7 @@ describe('RewardedAdsService', () => {
     await expect(
       service.handleSsv({ queryString: 'signed', now: NOW }),
     ).resolves.toEqual({ ok: true, minted: false, reason: 'permit_consumed' });
-    expect(pointService.addPointsToUser).not.toHaveBeenCalled();
+    expect(pointService.addPointsUnderMemberLock).not.toHaveBeenCalled();
   });
 
   it('surfaces Point idempotency conflicts instead of double-crediting', async () => {
@@ -622,7 +640,7 @@ describe('RewardedAdsService', () => {
       transaction_id: 'tx-1',
       user_id: USER_ID,
     });
-    const { service } = buildService({
+    const { service, permitModel } = buildService({
       permit: {
         findOne: jest.fn().mockReturnValue(makeQuery(permit)),
         findOneAndUpdate: jest
@@ -630,7 +648,7 @@ describe('RewardedAdsService', () => {
           .mockReturnValue(makeQuery({ ...permit, status: 'consumed' })),
       },
       points: {
-        addPointsToUser: jest
+        addPointsUnderMemberLock: jest
           .fn()
           .mockRejectedValue(
             new ConflictException('bound to a different effect'),
@@ -641,6 +659,8 @@ describe('RewardedAdsService', () => {
     await expect(
       service.handleSsv({ queryString: 'signed', now: NOW }),
     ).rejects.toBeInstanceOf(ConflictException);
+    // Never marked settled without its points written.
+    expect(permitModel.updateOne).not.toHaveBeenCalled();
   });
 });
 
@@ -676,7 +696,7 @@ describe('RewardedAdsService.getStatus', () => {
     const netPointsForAction = jest.fn().mockResolvedValue(30);
     const { service } = buildService({
       permit: permitsUsedToday(2),
-      points: { addPointsToUser: jest.fn(), netPointsForAction },
+      points: { addPointsUnderMemberLock: jest.fn(), netPointsForAction },
     });
 
     await expect(service.getStatus(USER_ID, NOW)).resolves.toMatchObject({
@@ -706,7 +726,7 @@ describe('RewardedAdsService.getStatus', () => {
     const { service } = buildService({
       permit: permitsUsedToday(1),
       points: {
-        addPointsToUser: jest.fn(),
+        addPointsUnderMemberLock: jest.fn(),
         netPointsForAction: jest
           .fn()
           .mockRejectedValue(new Error('read failed')),
@@ -734,7 +754,7 @@ describe('RewardedAdsService.getStatus', () => {
     const { service } = buildService({
       permit: permitsUsedToday(0),
       points: {
-        addPointsToUser: jest.fn(),
+        addPointsUnderMemberLock: jest.fn(),
         netPointsForAction: jest.fn().mockRejectedValue(timeout),
       },
     });

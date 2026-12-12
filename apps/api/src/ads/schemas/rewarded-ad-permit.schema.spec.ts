@@ -39,6 +39,30 @@ describe('RewardedAdPermitSchema', () => {
     });
   });
 
+  it("declares the settlement sweep's page-read index: its equality fields, then its sort (#9046 review)", () => {
+    const unsettled = RewardedAdPermitSchema.indexes().filter(
+      ([, options]) =>
+        (options as { name?: string }).name ===
+        'idx_rewarded_ad_permit_unsettled',
+    );
+    // Exactly one declaration under this name, so the key order checked
+    // below is the one that is built.
+    expect(unsettled).toHaveLength(1);
+    const [fields, options] = unsettled[0] as [
+      Record<string, unknown>,
+      { unique?: boolean; partialFilterExpression?: unknown },
+    ];
+    // Key order matters: equality first, then the sort the page reads by.
+    expect(Object.entries(fields)).toEqual([
+      ['status', 1],
+      ['points_settled_at', 1],
+      ['updatedAt', 1],
+      ['permit_id', 1],
+    ]);
+    expect(options.unique).toBeUndefined();
+    expect(options.partialFilterExpression).toBeUndefined();
+  });
+
   it('allows at most one consumed permit per doubled grant', () => {
     const indexes = RewardedAdPermitSchema.indexes();
     const consumedGrant = indexes.find(
@@ -63,5 +87,11 @@ describe('RewardedAdPermitSchema', () => {
     for (const path of ['grant_source', 'grant_key', 'reward_points']) {
       expect(RewardedAdPermitSchema.path(path)).toBeDefined();
     }
+  });
+
+  it('stores the settle time as an optional date, so strict mode never drops its $set', () => {
+    const path = RewardedAdPermitSchema.path('points_settled_at');
+    expect(path.instance).toBe('Date');
+    expect(path.isRequired).toBeFalsy();
   });
 });

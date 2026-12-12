@@ -8,7 +8,10 @@ import {
   type DailyBonusReceipt,
   type DoubleReceipt,
   type NewRewardedAdPermit,
+  type PermitSettledReason,
   type StoredRewardedAdPermit,
+  type UnsettledCursor,
+  UNSETTLED_READ_MAX_MS,
 } from './rewarded-ad-permit.port';
 import {
   RewardedAdPermit,
@@ -137,6 +140,7 @@ export class MongoRewardedAdPermitAdapter extends RewardedAdPermitPort {
             status: 'consumed',
             ssv_transaction_id: receipt.ssvTransactionId,
             point_idempotency_key: receipt.pointIdempotencyKey,
+            reward_points: receipt.rewardPoints,
           },
         },
         { returnDocument: 'after' },
@@ -195,5 +199,50 @@ export class MongoRewardedAdPermitAdapter extends RewardedAdPermitPort {
       .lean()
       .exec()) as { grant_key?: unknown }[];
     return consumed.map((permit) => String(permit.grant_key));
+  }
+
+  async markSettled(
+    permitId: string,
+    at: Date,
+    reason?: PermitSettledReason,
+  ): Promise<void> {
+    await this.permitModel
+      .updateOne(
+        { permit_id: permitId, status: 'consumed', points_settled_at: null },
+        {
+          $set: reason
+            ? { points_settled_at: at, points_settled_reason: reason }
+            : { points_settled_at: at },
+        },
+        // updatedAt stays the consume time, the member's last grant time.
+        { timestamps: false },
+      )
+      .exec();
+  }
+
+  async findUnsettled(
+    after: UnsettledCursor,
+    before: Date,
+    limit: number,
+  ): Promise<StoredRewardedAdPermit[]> {
+    // MongoDB reads a limit of 0 as no limit at all.
+    if (!Number.isSafeInteger(limit) || limit < 1) return [];
+    const docs = await this.permitModel
+      .find({
+        status: 'consumed',
+        points_settled_at: null,
+        point_idempotency_key: { $type: 'string', $gt: '' },
+        updatedAt: { $lt: before },
+        // Strictly after the cursor in the sort order below.
+        $or: [
+          { updatedAt: { $gt: after.updatedAt } },
+          { updatedAt: after.updatedAt, permit_id: { $gt: after.permitId } },
+        ],
+      })
+      .sort({ updatedAt: 1, permit_id: 1 })
+      .limit(limit)
+      .maxTimeMS(UNSETTLED_READ_MAX_MS)
+      .exec();
+    return docs.flatMap((doc) => toPlainPermit(doc) ?? []);
   }
 }
