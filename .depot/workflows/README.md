@@ -44,8 +44,8 @@ release-age window.
 
 | Job class                                                    | Label                  |
 | ------------------------------------------------------------ | ---------------------- |
-| Heavy (app typecheck + test shards / admin-test / mutation, advisory / real-Mongo spec shards) | `depot-ubuntu-24.04-8` |
-| Medium (api typecheck / api test shards + join / delivery + delivery-api-shards / semgrep / bake; perf budgets; real-Mongo recorded nightly) | `depot-ubuntu-24.04-4` |
+| Heavy (app test shards / admin-test / mutation, advisory / real-Mongo spec shards) | `depot-ubuntu-24.04-8` |
+| Medium (api typecheck / app typecheck + lint / api test shards + join / delivery + delivery-2 + delivery-api-shards / semgrep / bake; perf budgets; real-Mongo recorded nightly) | `depot-ubuntu-24.04-4` |
 | Light, installed (api lint / admin typecheck + lint / mcp / packages / repo-wide / gototrack / cache writer / gitleaks / trivy; E2E preview), since #7020 cut 3 | `depot-ubuntu-24.04`   |
 | Light (changes / workflows / ci-gate / knowledge / secrets; pre-deploy verify, smokes, Railway drift; real-Mongo spec plan and summary) | `depot-ubuntu-24.04`   |
 
@@ -54,7 +54,8 @@ release-age window.
 - **App tests** run as three shard processes on one `-8` runner. Each shard sets
   `VITEST_COVERAGE_SHARD=1` and `--shard`, which skips the coverage thresholds. The merge step
   (`--merge-reports`, no shard env) enforces the same floors as pre-push. The
-  `tsc` runs in the same job, before the shards.
+  `tsc` and oxlint run beside the shards in their own job, `app-checks`, on a `-4`
+  runner (GGC-2237); `CI gate` needs both jobs.
 - **API tests** run as three shard jobs on `-4` runners, each `npm run test:ci` (4 workers)
   with jest's `--shard=<i>/3`, which skips only the coverage thresholds. The join job keeps the
   `api · tests` name: it fails unless every shard passed, checks that every spec file jest lists
@@ -64,6 +65,11 @@ release-age window.
   run alone in the `delivery-api-shards` job, not in the delivery suite's parallel run, where
   their load timed out a signal test (#6994).
 - **Admin** runs as three parallel jobs: typecheck, `lint:ci`, tests.
+- **Delivery guards** run as two jobs, `delivery` and `delivery-2`, each half of the
+  `test:delivery-scripts` files through `scripts/ci/delivery-suite.mjs --shard <i>/2`
+  (node's `--test-shard`, which must come before the file names). The one run took
+  about 7.5 minutes on 4 vCPU and finished last in every CI run it was in (GGC-2237).
+  Local `npm run test:delivery-scripts` and pre-push still run the whole suite.
 - **Knowledge** runs with plain `node` and no install. Its imports are Node
   built-ins and repo-local modules only; keep it that way or restore the install.
 - **Promote** runs hourly (Depot cost cut, 2026-11-11) and fast-forwards preview to
@@ -77,6 +83,14 @@ release-age window.
   (`perf-budgets.yml` alone), only in a pull request run (#7011 item 5), and
   the npm download store only on a `node_modules` cache miss. Jobs that install
   nothing set `package-manager-cache: false`.
+- **Main's `node_modules` for pull requests (off):** when the Depot CI variable
+  `CI_PR_MAIN_NM_CACHE` is `on`, a `ci.yml` pull request job restores the exact
+  `nm-main-` entry `cache-writer` saves on `main` (after its hidden-code scan)
+  and skips `npm ci` on a hit, about 1 to 2 minutes a job (GGC-2237). It stays
+  off until Depot confirms that a pull request job cannot save an entry another
+  run restores (#7011, probe #7012). A pull request run with it on writes a
+  different line in `CI gate`'s summary, so no `main` push reuses that run; those
+  pushes run every job.
 
 ## Secrets (Depot CI settings)
 

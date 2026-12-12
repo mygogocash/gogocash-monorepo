@@ -58,11 +58,19 @@ gh api repos/mygogocash/gogocash-monorepo --jq .permissions.push   # true
   5. `JS-only, OTA` or `needs a native build`;
   6. the flag posture;
   7. `Part of #N`.
-- **`node_modules`:** run `npm ci` in each worktree. Retry it once after a
-  network or timeout error. A lockfile that does not match `package.json` is a
-  bug to fix, not a retry. Never symlink `node_modules` to another worktree:
-  its workspace links (`@gogocash/contracts -> ../../packages/contracts`) then
-  resolve to that worktree's source, so the gate tests code that is not yours.
+- **`node_modules`:** run `bun install` in each worktree (`npm ci` also works,
+  and CI still runs it), after `rm -f bun.lock bun.lockb`: Bun reads a leftover
+  one instead of `package-lock.json`. On a branch that changes `package-lock.json`
+  or the `trustedDependencies` or `allowScripts` list in the root `package.json`,
+  run `npm ci` instead: Bun runs install scripts by package name, npm by exact
+  version. Retry the install once after a network or timeout error. A
+  lockfile that does not match `package.json` is a bug to fix, not a retry:
+  `bun install` fails on it like `npm ci`. Add or bump dependencies with npm,
+  not `bun add` (Bun refuses it): `package-lock.json` is still the only
+  lockfile. Never symlink `node_modules`
+  to another worktree: its workspace links
+  (`@gogocash/contracts -> ../../packages/contracts`) then resolve to that
+  worktree's source, so the gate tests code that is not yours.
 - **Stale base first:** run the section 4 check before the push that starts the
   gate. A branch that is behind spends a whole gate cycle for nothing.
 - **Push:** `git push -u origin <branch>` in the background. Do not wait for
@@ -100,9 +108,16 @@ gh api repos/mygogocash/gogocash-monorepo --jq .permissions.push   # true
   subagent hands the branch, the SHA, the failing step and the failing test
   names to the main session; the main session reports the same to the founder.
   A test that also fails when run alone is a bug to fix, not a retry. An
-  agent-doctor failure means run the printed `npm ci` and push once that
-  finishes; it is not one of the 3 flaky retries. No `--no-verify` unless the
-  founder says so.
+  agent-doctor failure means run the printed fix and push once that finishes;
+  it is not one of the 3 flaky retries. The printed fix is `npm ci` when the
+  branch changes `package-lock.json` or the `trustedDependencies` or `allowScripts`
+  list in the root `package.json` (compared with the merge base with `origin/main`),
+  when that cannot be told (no `origin/main`, a shallow clone), or when Bun is not
+  on PATH; otherwise it is `bun install`. Bun runs install scripts by package name
+  and npm by exact version, which is why a branch that changes any of them gets
+  `npm ci`. With Bun on PATH, a leftover `bun.lock` or `bun.lockb` puts
+  `rm -f <the file or files> &&` in front of every install fix it prints, `npm ci`
+  included. No `--no-verify` unless the founder says so.
 - **Confirm it landed.** Exit codes lie here:
   `git fetch origin <branch> && test "$(git rev-parse HEAD)" = "$(git rev-parse origin/<branch>)"`
 
@@ -150,6 +165,28 @@ from a checkout of `main`. If any accepted gate run failed or is still running,
 that is what it prints. Keep polling until it prints `completed success`.
 `none` means the gate has not started, or only another app posted one. `ERROR`
 means the read failed: never a pass. If it fails, fix it, push, and poll again.
+
+**Wait only for the checks a merge needs.** Of the check runs on the exact
+head, a merge waits for three: `gate.sh` prints `completed success`;
+CodeRabbit has reviewed that head with no open Critical or Major (founder rule
+of 4 Dec 2026: CodeRabbit is the merge gate, and Greptile is advisory); and
+`DevSecOps / Release readiness · DevSecOps` passed, so a scanner finding never
+reaches `main` and blocks promotion. Read that last check the way `gate.sh`
+reads the gate and `scripts/release-readiness.mjs` reads it for promotion:
+every run of that name on the head, counting only runs from the apps in
+`.depot/check-run-apps.json` and never 219785 (Depot Code Access, which any job
+token can write as), and hold the merge while an accepted run is pending or
+failed. A money, security or privacy PR still needs its fresh review first
+(the section below). Poll these side by side. Do not wait for every check run
+on the head to complete (a loop on
+`[.check_runs[] | select(.status != "completed")] | length`): advisory checks
+can run far longer than the gate. `CI / mutation · advisory report` has a
+30-minute budget and a 40-minute timeout on any pull request that touches
+`apps/api/src/{audit,withdraw,point}` (77 of 582 merges, 28 Nov to 12 Dec), and
+`risk-tier`, perf budgets and Greptile gate nothing. A red advisory check does
+not hold the merge: read its summary when it finishes and name it in the
+close-out note. Every push reruns CI, so fix all of a CodeRabbit round's
+findings in one push.
 
 **Stale base.** A PR green on its own head can still break `main` after `main`
 moves (#5318 review, H1: a test that landed 32 s after the gate passed turned

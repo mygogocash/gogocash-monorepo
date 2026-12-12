@@ -2040,6 +2040,41 @@ describeWithMongo(
           KEPT,
         );
       }, 30_000);
+
+      it('reads in the merge run: an inviter link the merge wrote before the friends move is seen (#9101)', async () => {
+        // A mover ahead of the record movers records, inside the merge's
+        // session, that F1 invited K. The loop check must read it in the
+        // run: a read outside it would let F1 move and close a loop.
+        const writesKeptInviter: MemberMergeMover = {
+          fields: [],
+          move: async (context) => {
+            await models.users.collection.updateOne(
+              { _id: KEPT },
+              { $set: { referred_by: FRIEND_HEX.toHexString() } },
+              { session: context.session },
+            );
+            return {};
+          },
+        };
+
+        await runMemberMerge(
+          deps(undefined, {}, [
+            writesKeptInviter,
+            ...MEMBER_MERGE_RECORD_MOVERS,
+          ]),
+          input({ mergeId: 'm-x5-in-run' }),
+        );
+
+        expect(await raw(models.users, FRIEND_HEX)).not.toHaveProperty(
+          'referred_by',
+        );
+        expect((await raw(models.users, FRIEND_OID))?.referred_by).toEqual(
+          KEPT,
+        );
+        expect((await raw(models.users, KEPT))?.referred_by).toBe(
+          FRIEND_HEX.toHexString(),
+        );
+      }, 30_000);
     });
 
     it('two accounts merged into one kept account are both listed on it (#5196 review MR4-3)', async () => {

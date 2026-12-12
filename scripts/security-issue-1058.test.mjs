@@ -77,10 +77,23 @@ test("Railway apply contract preseeds rotation dependencies without printing val
   assert.doesNotMatch(apply, /--set\s+"\$\{key\}=\$\{value\}"/);
 });
 
-test("rotation runbook treats Railway as live and GCP as rollback only", () => {
+test("rotation runbook marks the Railway steps historical and keeps GCP as rollback only", () => {
   const runbook = read("docs/secret-rotation-539.md");
 
-  assert.match(runbook, /Canonical production is Railway/);
+  // Production moved to Cloudflare Workers and Containers on 10 Dec 2026, so the
+  // Railway steps no longer rotate a live secret. Pin the banner's key sentence
+  // exactly (blockquote markers and line wraps dropped) and require it above the
+  // first section, so deleting or burying the banner fails.
+  const bannerSentence =
+    "The Railway steps below are historical and no longer rotate a live secret.";
+  const preamble = runbook
+    .split(/^## /m)[0]
+    .replace(/^>[ \t]?/gm, "")
+    .replace(/\s+/g, " ");
+  assert.ok(
+    preamble.includes(bannerSentence),
+    `runbook banner above the first section must say: ${bannerSentence}`,
+  );
   assert.match(runbook, /Cloud Run.*rollback/i);
   // #1707 — the runbook keeps the name only to say it was removed.
   assert.match(runbook, /INVOLVE_SECRET_OLD[\s\S]{0,400}removed/);

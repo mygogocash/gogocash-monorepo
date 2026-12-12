@@ -23,6 +23,15 @@ name: Setup Node monorepo
 description: Setup Node 26 and install the workspace with npm ci from a clean tree; only a pull request run of a caller that passes cache-restore "true" restores node_modules and the turbo cache, and only ci.yml cache-writer saves
 
 inputs:
+  workspace:
+    description: >-
+      Optional workspace name. When set, npm ci installs only that workspace
+      and the root, with --ignore-scripts, from the same clean tree. For a job
+      that only reads jest's file list and merges coverage (the ci.yml api
+      join), which needs no other app's packages and no native build. Empty
+      (the default) installs the whole monorepo, as before.
+    required: false
+    default: ""
   node-options:
     description: Optional NODE_OPTIONS (e.g. --max-old-space-size=4096)
     required: false
@@ -99,6 +108,27 @@ runs:
         # run saved before then can match.
         key: nm-main-${{ runner.os }}-node26-npm12.0.1-${{ hashFiles('package-lock.json', 'apps/admin/scripts/patch-*.mjs', 'apps/admin/package.json') }}
 
+    # The switch for ci.yml pull request jobs (GGC-2237): restore main's
+    # node_modules entry, the one ci.yml cache-writer saves after its
+    # hidden-code scan, instead of running npm ci. Off until Fronk sets the
+    # Depot CI variable CI_PR_MAIN_NM_CACHE to "on", which he does only after
+    # Depot confirms that a pull request job cannot save an entry that another
+    # run restores (#7011, probe #7012). ci.yml maps the variable into env;
+    # no other workflow sets it. The node_modules entry only: no npm download
+    # store and no .turbo. A pull request run that restores this way says so
+    # in CI gate's summary, so no main push reuses it (scripts/ci/main-push-reuse.mjs
+    # matches only "installed from a clean tree").
+    - name: Restore main's node_modules (ci.yml switch)
+      id: nm-main-cache
+      if: github.event_name == 'pull_request' && inputs.cache-restore != 'true' && inputs.cache-write != 'true' && env.CI_PR_MAIN_NM_CACHE == 'on'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          node_modules
+          apps/*/node_modules
+          packages/*/node_modules
+        key: nm-main-${{ runner.os }}-node26-npm12.0.1-${{ hashFiles('package-lock.json', 'apps/admin/scripts/patch-*.mjs', 'apps/admin/package.json') }}
+
     # Node 26.5.1 may arrive with a bootstrap npm older than the repository pin.
     # The root devEngines range admits it because setup-node itself invokes npm before
     # this step. Repository commands still use the exact packageManager version.
@@ -118,6 +148,16 @@ runs:
           exit 1
         fi
 
+    # A main-cache hit skips npm ci, and with it npm ci's check that
+    # package-lock.json matches every package.json. The cache key hashes the
+    # lockfile only, so a pull request that edits a package.json without its
+    # lockfile could still hit. This runs that same check without touching
+    # node_modules, and fails the job where npm ci would have.
+    - name: Check package.json files match the lockfile (main-cache hit)
+      if: steps.nm-main-cache.outputs.cache-hit == 'true'
+      shell: bash
+      run: npm ci --include=dev --dry-run --ignore-scripts --no-audit --no-fund
+
     # The npm download store, restored only on a node_modules miss: the hit path never
     # runs npm ci. Keyed on the lockfile; the prefix fallback keeps a warm store when
     # the lockfile moves. Like node_modules, only in a pull request run of a
@@ -136,16 +176,20 @@ runs:
     # writer, the node_modules restore is skipped, so its cache-hit output is
     # empty and this always runs.
     - name: Install (root, workspace-aware)
-      if: steps.nm-cache.outputs.cache-hit != 'true'
+      if: steps.nm-cache.outputs.cache-hit != 'true' && steps.nm-main-cache.outputs.cache-hit != 'true'
       shell: bash
       env:
         NODE_OPTIONS: ${{ inputs.node-options }}
         # npm ci runs lifecycle scripts, and none of them needs the turbo token,
         # in any job. A step env replaces the token Depot injects.
         TURBO_TOKEN: ""
+        INSTALL_WORKSPACE: ${{ inputs.workspace }}
         # Force devDependencies even if a runner/image injects NODE_ENV=production
         # (same class of bug as Railway Docker builds omitting typescript).
-      run: npm ci --include=dev
+      # With a workspace input: that workspace and the root only, with
+      # --ignore-scripts (about 30 s against about 90 s for the whole monorepo,
+      # measured 12 Dec 2026, npm 12.0.1). Without one: the whole monorepo.
+      run: npm ci --include=dev ${INSTALL_WORKSPACE:+--workspace="$INSTALL_WORKSPACE" --ignore-scripts}
 
     # The cache writer saves right after the install, so an entry holds what
     # npm ci produced and nothing a later step wrote into node_modules. It

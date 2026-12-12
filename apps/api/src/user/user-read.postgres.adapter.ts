@@ -19,6 +19,7 @@ import {
 } from 'src/data-access/postgres/pg-sql';
 import { DEFAULT_MARKET } from 'src/utils/market';
 
+import { pgStoredMergePointer } from './pg-sql';
 import {
   UserReadPort,
   type AdminLookupMemberQuery,
@@ -727,15 +728,16 @@ export class PostgresUserReadAdapter extends UserReadPort {
     const row = await this.db.queryOne<{
       id: string;
       merged_into_user_id: string | null;
+      merged_into_user_id_raw: unknown;
+      stored_null_keys: string[] | null;
     }>(
-      pgSql`SELECT "id", "merged_into_user_id" FROM ${this.usersTable} WHERE "id" = ${hex} LIMIT 1`,
+      pgSql`SELECT "id", "merged_into_user_id", "merged_into_user_id_raw", "stored_null_keys" FROM ${this.usersTable} WHERE "id" = ${hex} LIMIT 1`,
     );
     if (!row) return null;
-    const out: UserMergeLinkRow = { _id: new Types.ObjectId(row.id) };
-    if (row.merged_into_user_id !== null) {
-      out.merged_into_user_id = new Types.ObjectId(row.merged_into_user_id);
-    }
-    return out;
+    // A pointer the move kept raw (a name, a blank, a number) is answered as
+    // it is, so following it fails closed instead of reading as "not merged"
+    // (#9096).
+    return { _id: new Types.ObjectId(row.id), ...pgStoredMergePointer(row) };
   }
 
   async findConversionOwnerMarketById(

@@ -1271,9 +1271,11 @@ function decodeWalletAdjustmentRow(r: Row): Row {
   return out;
 }
 
-export async function readPgWalletAdjustmentRows(
+/** The `wallet_adjustments` rows `where` keeps, decoded, oldest first. */
+async function selectPgWalletAdjustmentRows(
   exec: PgQueryExecutor,
   schema: string | undefined,
+  where: PgSqlFragment,
 ): Promise<Row[]> {
   const rows = await exec.query<Row>(pgSql`
     SELECT id, user_id, type, amount::text AS amount, currency, reason,
@@ -1293,9 +1295,100 @@ export async function readPgWalletAdjustmentRows(
            ${utcIsoSelect('updated_at', 'updated_at')},
            stored_absent_keys, extra
     FROM ${pgTable('wallet_adjustments', schema)}
+    ${where}
     ORDER BY created_at ASC NULLS FIRST, id COLLATE "C" ASC
   `);
   return rows.map(decodeWalletAdjustmentRow);
+}
+
+export async function readPgWalletAdjustmentRows(
+  exec: PgQueryExecutor,
+  schema: string | undefined,
+): Promise<Row[]> {
+  return selectPgWalletAdjustmentRows(exec, schema, pgSql``);
+}
+
+/**
+ * A member id of a line lookup (an ObjectId, or its 24-hex text) as the
+ * column stores it, in lowercase hex, or null. `matchesMongoFilter` compares
+ * both by their hex, in any letter case.
+ */
+function lineMemberHex(value: unknown): string | null {
+  return value instanceof Types.ObjectId ||
+    (typeof value === 'string' && OBJECT_ID_HEX.test(value))
+    ? tryHex(value)
+    : null;
+}
+
+/**
+ * The member ids and the key of a line lookup: `{ user_id, idempotency_key }`
+ * with `user_id` one member or `{ $in: [members] }`, the only filters the
+ * partner reversal line rule sends (withdraw/partner-reversal-line.ts). Any
+ * other filter throws, so a lookup never falls back to reading the whole
+ * table. So does a key the keyed read would not answer as
+ * `matchesMongoFilter` does: an empty one, which the unique index leaves out,
+ * or a 24-hex one, which `matchesMongoFilter` compares in any letter case.
+ */
+function walletAdjustmentLineKeyOf(filter: unknown): {
+  userIds: string[];
+  key: string;
+} {
+  const unsupported = (): Error =>
+    new Error(
+      'wallet_adjustments line lookup: the filter must be { user_id, idempotency_key } with a non-empty key',
+    );
+  if (filter === null || typeof filter !== 'object' || Array.isArray(filter)) {
+    throw unsupported();
+  }
+  const { user_id: member, idempotency_key: key, ...rest } = filter as Row;
+  if (
+    Object.keys(rest).length > 0 ||
+    typeof key !== 'string' ||
+    key === '' ||
+    OBJECT_ID_HEX.test(key)
+  ) {
+    throw unsupported();
+  }
+  const single = lineMemberHex(member);
+  if (single !== null) return { userIds: [single], key };
+  if (member !== null && typeof member === 'object' && !Array.isArray(member)) {
+    const { $in: members, ...ops } = member as Row;
+    if (Object.keys(ops).length === 0 && Array.isArray(members)) {
+      const userIds = members.map(lineMemberHex);
+      if (userIds.every((id): id is string => id !== null)) {
+        return { userIds, key };
+      }
+    }
+  }
+  throw unsupported();
+}
+
+/**
+ * `walletAdjustmentModel.findOne(filter)` for the partner reversal line rule:
+ * the first line, oldest first, that `filter` matches. It reads only the
+ * lines of the filter's members under its key (at most one per member, by
+ * `uniq_wallet_adjustment_user_command`), not the whole table, and matches
+ * them again with `matchesMongoFilter`, so the same line answers as when the
+ * whole table was read.
+ */
+export async function findPgWalletAdjustmentLine(
+  exec: PgQueryExecutor,
+  schema: string | undefined,
+  filter: Row,
+): Promise<Row | null> {
+  const { userIds, key } = walletAdjustmentLineKeyOf(filter);
+  // `idempotency_key > ''` repeats the unique index's predicate, so the
+  // planner can use that index with the key sent as a parameter.
+  const rows = await selectPgWalletAdjustmentRows(
+    exec,
+    schema,
+    pgSql`
+      WHERE user_id = ANY(${userIds}::text[])
+        AND idempotency_key = ${key}
+        AND idempotency_key > ''
+    `,
+  );
+  return rows.find((row) => matchesMongoFilter(row, filter)) ?? null;
 }
 
 export async function storePgMemberRows(
@@ -2626,10 +2719,7 @@ export class PostgresConversionIngestAdapter extends ConversionIngestPort {
     };
     const walletAdjustmentModel = {
       findOne: (filter: Row) => ({
-        lean: async () => {
-          const rows = await readPgWalletAdjustmentRows(dbExec, this.schema);
-          return rows.find((r) => matchesMongoFilter(r, filter)) ?? null;
-        },
+        lean: () => findPgWalletAdjustmentLine(dbExec, this.schema, filter),
       }),
       create: async (docs: Row | Row[]) => {
         const list = Array.isArray(docs) ? docs : [docs];

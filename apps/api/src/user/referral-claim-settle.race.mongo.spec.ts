@@ -370,5 +370,88 @@ describeLocalMongo(
       expect(claim).not.toHaveProperty('claimant_id');
       expect(claim).not.toHaveProperty('decided_by');
     }, 30_000);
+
+    /*
+     * #9096 on the real schema: the claim names an inviter whose account was
+     * merged into another one. The approval checks and writes the kept
+     * account. The member read is lean, so a pointer that is not an id comes
+     * back as it is stored, and the approval fails closed on it.
+     */
+    describe('an inviter whose account was merged into another one (#9096)', () => {
+      const seedClosedInviter = async (
+        pointer: unknown,
+      ): Promise<Types.ObjectId> => {
+        const closed = new Types.ObjectId();
+        await userModel.collection.insertOne({
+          _id: closed,
+          merged_into_user_id: pointer,
+        });
+        return closed;
+      };
+
+      it('given the inviter was merged into another account > then the approval records that account', async () => {
+        const kept = new Types.ObjectId();
+        await userModel.collection.insertOne({ _id: kept });
+        const closed = await seedClosedInviter(kept);
+        const friendId = await seedFriend();
+        const claimId = await seedClaim(closed, friendId);
+        const { deps } = racingDeps(1);
+
+        await expect(
+          settleReferralClaim(deps, decision(claimId, true, ANN)),
+        ).resolves.toEqual({ settled: true, status: 'approved' });
+
+        expect(await referredBy(friendId)).toBe(kept.toHexString());
+        const queued = await outboxModel
+          .findOne({ aggregate_id: friendId })
+          .lean()
+          .exec();
+        expect(queued?.payload).toMatchObject({
+          referrer_id: kept.toHexString(),
+        });
+        expect(String((await storedClaim(claimId))?.inviter_id)).toBe(
+          closed.toHexString(),
+        );
+      }, 30_000);
+
+      it('given the inviter was merged into an account the friend invited > then the approval is refused as a loop', async () => {
+        const friendId = await seedFriend();
+        const kept = new Types.ObjectId();
+        await userModel.collection.insertOne({
+          _id: kept,
+          referred_by: friendId,
+        });
+        const closed = await seedClosedInviter(kept);
+        const claimId = await seedClaim(closed, friendId);
+        const { deps } = racingDeps(1);
+
+        await expect(
+          settleReferralClaim(deps, decision(claimId, true, ANN)),
+        ).resolves.toEqual({ settled: false, status: 'referral_cycle' });
+
+        expect(await referredBy(friendId)).toBe('');
+        expect(await queuedFor(friendId)).toBe(0);
+        expect(await storedClaim(claimId)).toMatchObject({ status: 'pending' });
+      }, 30_000);
+
+      it('given the inviter holds a merge pointer that names no account > then the approval fails closed', async () => {
+        const friendId = await seedFriend();
+        const closed = await seedClosedInviter('closed by support');
+        const claimId = await seedClaim(closed, friendId);
+        const { deps, warn } = racingDeps(1);
+
+        await expect(
+          settleReferralClaim(deps, decision(claimId, true, ANN)),
+        ).resolves.toEqual({ settled: false, status: 'referral_cycle' });
+
+        expect(await referredBy(friendId)).toBe('');
+        expect(await queuedFor(friendId)).toBe(0);
+        expect(await storedClaim(claimId)).toMatchObject({ status: 'pending' });
+        expect(warn).toHaveBeenCalledTimes(1);
+        expect(String(warn.mock.calls[0]?.[0])).toContain(
+          `userRef=${closed.toHexString().slice(-6)}`,
+        );
+      }, 30_000);
+    });
   },
 );

@@ -324,6 +324,30 @@ describePostgres('PostgresUserServiceAuxAdapter on PostgreSQL', () => {
   });
 
   /*
+   * #9096: a code owner whose merge pointer the move kept raw (a value that
+   * is not an id) cannot be followed, so the code is no referral, as on
+   * MongoDB. Read from the column alone it was "not merged", and the closed
+   * account was named.
+   */
+  it('resolveReferralCodeToUserId answers no referral for a code owner whose merge pointer is held raw (#9096)', async () => {
+    const id = new Types.ObjectId();
+    await pool.query(
+      `INSERT INTO "${schema}".users (id, id_firebase, referral_code, merged_into_user_id_raw)
+       VALUES ($1, $2, $3, $4::jsonb)`,
+      [
+        id.toHexString(),
+        `fb-${id.toHexString()}`,
+        'RAW234',
+        JSON.stringify('closed-account'),
+      ],
+    );
+
+    await expect(
+      adapter.resolveReferralCodeToUserId('RAW234'),
+    ).resolves.toBeNull();
+  });
+
+  /*
    * #9000 (CodeRabbit on #9003): the walk after the write follows merges, so it
    * can fail on a merge link that broke between the two walks. A failed walk
    * proves nothing either way, so the write is taken back before the error

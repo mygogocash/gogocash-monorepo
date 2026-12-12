@@ -6,8 +6,11 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 
+import { MergedAccountUnresolvedError } from '../../user/merged-account';
+import { hasMergePointer } from '../../user/merged-account-lock';
 import {
   REFERRAL_CHAIN_WALK_LIMIT,
+  referredByReaderFrom,
   walkInviterChain,
 } from '../../user/referral-chain';
 
@@ -101,6 +104,11 @@ export interface RepairUser {
   _id: string;
   referred_by?: string | null;
   username?: string;
+  /**
+   * The merge pointer as stored, raw (#9096). Any value, a malformed one
+   * included, means the account was merged into another one.
+   */
+  merged_into_user_id?: unknown;
 }
 
 /** What the tool needs from storage — one Mongo adapter, one test fake. */
@@ -180,7 +188,10 @@ export type RepairBlockCode =
   | 'self_referral'
   | 'cycle'
   | 'chain_too_deep'
-  | 'inviter_not_found';
+  | 'inviter_not_found'
+  | 'friend_merged'
+  | 'inviter_merged'
+  | 'merge_link_unresolved';
 
 const BLOCK_MESSAGES: Record<RepairBlockCode, string> = {
   rewards_already_credited:
@@ -200,6 +211,15 @@ const BLOCK_MESSAGES: Record<RepairBlockCode, string> = {
     'would not create a referral loop. It is blocked; ask engineering to ' +
     'check that chain.',
   inviter_not_found: 'No member matches that inviter.',
+  friend_merged:
+    'This friend’s account was merged into another account, so it can no longer be given an inviter. Repair the account it was merged into instead.',
+  inviter_merged:
+    'That member’s account was merged into another account, so it cannot be recorded as an inviter. Name the account it was merged into instead.',
+  merge_link_unresolved:
+    'A member above the proposed inviter in their invite chain has an account ' +
+    'merge we cannot follow, so we cannot confirm this repair would not ' +
+    'create a referral loop. It is blocked; ask engineering to check that ' +
+    'chain.',
 };
 
 export interface RepairPreview {
@@ -275,7 +295,9 @@ export function verifyRepairChain(
 
 /**
  * The shared loop guard (`referral-chain.ts`), read through this store so a
- * repair inside a transaction walks the same snapshot it writes into.
+ * repair inside a transaction walks the same snapshot it writes into. Each
+ * hop follows merge pointers, as the claim path's walk does, and a merge
+ * link it cannot follow throws `MergedAccountUnresolvedError` (#9096).
  */
 function walksBackTo(
   store: AttributionRepairStore,
@@ -284,7 +306,7 @@ function walksBackTo(
   session?: unknown,
 ) {
   return walkInviterChain(
-    async (id) => inviterOf(await store.readUser(id, session)),
+    referredByReaderFrom((id) => store.readUser(id.toHexString(), session)),
     startId,
     targetId,
   );
@@ -319,13 +341,24 @@ export async function previewAttributionRepair(
   if (!proposed) code = 'inviter_not_found';
   else if (proposedId === friendId) code = 'self_referral';
   else if (currentId && currentId === proposedId) code = 'no_change';
+  // A merged account is closed (#9096): the write would name it as the
+  // inviter, or land on it as the friend. After `no_change`, so a repair
+  // already in place still answers its retry.
+  else if (hasMergePointer(friend)) code = 'friend_merged';
+  else if (hasMergePointer(proposed)) code = 'inviter_merged';
   else if (credited.count > 0) code = 'rewards_already_credited';
   else if (currentId) code = 'inviter_already_recorded';
   else {
-    // Fail closed: a walk that ran out of reads is refused, not allowed.
-    const chain = await walksBackTo(ctx.store, proposedId, friendId, session);
-    if (chain === 'reaches') code = 'cycle';
-    else if (chain === 'too_deep') code = 'chain_too_deep';
+    // Fail closed: a walk that ran out of reads, or met a merge link it
+    // cannot follow, is refused, not allowed.
+    try {
+      const chain = await walksBackTo(ctx.store, proposedId, friendId, session);
+      if (chain === 'reaches') code = 'cycle';
+      else if (chain === 'too_deep') code = 'chain_too_deep';
+    } catch (error) {
+      if (!(error instanceof MergedAccountUnresolvedError)) throw error;
+      code = 'merge_link_unresolved';
+    }
   }
 
   const allowed = code === null;

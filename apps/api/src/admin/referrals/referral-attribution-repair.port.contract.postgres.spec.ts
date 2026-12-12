@@ -15,6 +15,7 @@ import {
 
 import {
   applyAttributionRepair,
+  previewAttributionRepair,
   undoAttributionRepair,
   verifyRepairChain,
 } from './referral-attribution-repair';
@@ -298,6 +299,87 @@ describePostgres(
           [hexId(), `reg:${friend}`, friend],
         );
         expect(await ctx.store.joinPointsUnsettled(friend)).toBe(true);
+      });
+
+      /*
+       * #9096: the repair reads each member's merge pointer, the raw column
+       * included. A closed inviter or friend is refused, and the loop guard
+       * follows merges up the proposed inviter's chain. Nothing is written.
+       */
+      it('refuses closed accounts and walks the inviter chain through merges (#9096)', async () => {
+        const adapter = new PostgresReferralAttributionRepairAdapter(
+          getPool(),
+          schema,
+        );
+        const ctx = {
+          store: adapter.store(),
+          now: () => new Date('2026-11-10T04:00:00.000Z'),
+          maxConversions: 3,
+          queueJoinPoints: true,
+        };
+        const blockedAs = async (friendId: string, inviterId: string) =>
+          (await previewAttributionRepair(ctx, { friendId, inviterId })).blocked
+            ?.code;
+        const keepRaw = (id: string) =>
+          getPool().query(
+            `UPDATE "${schema}".users
+             SET merged_into_user_id_raw = '"closed by support"'::jsonb
+             WHERE id = $1`,
+            [id],
+          );
+
+        const kept = await seedUser({ username: 'MergeKept' });
+        const friend = await seedUser({ username: 'MergeFriend' });
+        const open = await seedUser({ username: 'MergeOpenInviter' });
+
+        const closedInviter = await seedUser({
+          username: 'MergeClosedInviter',
+          mergedInto: kept,
+        });
+        expect(await blockedAs(friend, closedInviter)).toBe('inviter_merged');
+        const rawInviter = await seedUser({ username: 'MergeRawInviter' });
+        await keepRaw(rawInviter);
+        expect(await blockedAs(friend, rawInviter)).toBe('inviter_merged');
+
+        const closedFriend = await seedUser({
+          username: 'MergeClosedFriend',
+          mergedInto: kept,
+        });
+        expect(await blockedAs(closedFriend, open)).toBe('friend_merged');
+
+        const closedAbove = await seedUser({
+          username: 'MergeClosedAbove',
+          mergedInto: friend,
+        });
+        const loopInviter = await seedUser({
+          username: 'MergeLoopInviter',
+          referredBy: closedAbove,
+        });
+        expect(await blockedAs(friend, loopInviter)).toBe('cycle');
+
+        const brokenAbove = await seedUser({ username: 'MergeBrokenAbove' });
+        await keepRaw(brokenAbove);
+        const brokenInviter = await seedUser({
+          username: 'MergeBrokenInviter',
+          referredBy: brokenAbove,
+        });
+        expect(await blockedAs(friend, brokenInviter)).toBe(
+          'merge_link_unresolved',
+        );
+
+        await expect(
+          applyAttributionRepair(ctx, {
+            friendId: friend,
+            inviterId: closedInviter,
+            reason: 'Matched onboarding link in ticket #102',
+            actor: { id: 'admin-1', label: 'Operator One' },
+          }),
+        ).rejects.toBeInstanceOf(ConflictException);
+        const after = await getPool().query<{ referred_by: string | null }>(
+          `SELECT referred_by FROM "${schema}".users WHERE id = ANY($1)`,
+          [[friend, closedFriend]],
+        );
+        expect(after.rows.map((row) => row.referred_by)).toEqual([null, null]);
       });
 
       it('clears stale users compat markers on setInviterIfUnset and normalizes hex ids', async () => {

@@ -2,6 +2,7 @@ import type { ClientSession, Types } from 'mongoose';
 
 import type { AdminV2MemberMergeMoved } from '@gogocash/contracts';
 
+import type { InviterRowRead } from 'src/user/referral-chain';
 import { MEMBER_MERGE_MOVE_FIELDS } from './member-merge-collection-inventory';
 import {
   MEMBER_MERGE_RECORD_MOVERS,
@@ -20,6 +21,13 @@ export type MemberMergeMoveContext = Readonly<{
   now: Date;
   /** The collections the slice B2 movers write; absent in frame-only specs. */
   models?: MemberMergeMoverModels;
+  /**
+   * One hop of the referral loop check, read through
+   * `MemberMergeWritePort.inviterRowIn` in the merge's own run (#9101), so
+   * the walk sees the run's writes on either store. Absent in frame-only
+   * specs.
+   */
+  inviterRow?: InviterRowRead;
   /**
    * What each mover moved and left, for the merge record and the activity
    * entry, not the 201 answer (#4336 slice B2 review L3, privacy review

@@ -1,10 +1,10 @@
 {
   "counts": {
-    "rows": 203,
+    "rows": 205,
     "apiScripts": 152,
-    "rootScripts": 51,
-    "keepAndPort": 203,
-    "keepAndPortReadOnly": 68,
+    "rootScripts": 53,
+    "keepAndPort": 205,
+    "keepAndPortReadOnly": 70,
     "keepAndPortWriting": 135,
     "keepAndPortWritingOnlyThroughImports": 61,
     "retire": 0,
@@ -2134,6 +2134,27 @@
       "callers": [],
       "verdict": "keep-and-port",
       "reason": "A test: it follows mongo-r2-backup.sh."
+    },
+    {
+      "file": "scripts/ci/api-unit-affected.mjs",
+      "writes": false,
+      "writesBecause": [],
+      "writesOnlyThroughImports": false,
+      "callers": [
+        "another script",
+        "workflow"
+      ],
+      "verdict": "keep-and-port",
+      "reason": "Named by: another script, workflow."
+    },
+    {
+      "file": "scripts/ci/api-unit-affected.test.mjs",
+      "writes": false,
+      "writesBecause": [],
+      "writesOnlyThroughImports": false,
+      "callers": [],
+      "verdict": "keep-and-port",
+      "reason": "A test: it follows api-unit-affected.mjs."
     },
     {
       "file": "scripts/ci/mongo-specs.mjs",
