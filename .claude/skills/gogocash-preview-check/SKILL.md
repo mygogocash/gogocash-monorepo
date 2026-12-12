@@ -584,7 +584,8 @@ file paths and a few status lines, never the password.
   (`/account-deletion` on the web is an information page, not the action.)
 - **Tests:** `node --test .claude/skills/gogocash-preview-check/scripts/preview-member-lib.test.mjs .claude/skills/gogocash-preview-check/scripts/preview-member-capture.test.mjs`
   (no network and no keychain). One case drives a blank page in a local Chrome
-  or Chromium and is skipped when neither can start. The second file runs the
+  or Chromium and fails when neither can start, as the capture needs one too: a
+  skipped case would let a reverted loading selector pass. The second file runs the
   real script on inputs it refuses before the network, the keychain and the
   browser. The member login case runs behind a dead local proxy, so even a
   regressed check could not reach the preview.

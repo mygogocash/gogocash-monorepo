@@ -391,15 +391,15 @@ test("waiting for the loading indicator reports a slow screen instead of throwin
   }
 });
 
-test("in a real page, only a progress bar with no value counts as loading", async (t) => {
-  let browser;
-  try {
-    const { chromium } = createRequire(import.meta.url)("playwright");
-    browser = await chromium.launch({ channel: "chrome", headless: true }).catch(() => chromium.launch({ headless: true }));
-  } catch {
-    t.skip("no Chrome or Chromium could start");
-    return;
-  }
+test("in a real page, only a progress bar with no value counts as loading", async () => {
+  // Launches as the capture does: Chrome, else Playwright's Chromium. With
+  // neither, this fails rather than skips: a skipped run would let a reverted
+  // LOADING_SELECTOR pass, since the fake pages above use the constant itself.
+  // The CI runner had Chrome on 12 Dec 2026 (#9125: 179 tests, none skipped).
+  const { chromium } = createRequire(import.meta.url)("playwright");
+  const browser = await chromium
+    .launch({ channel: "chrome", headless: true })
+    .catch(() => chromium.launch({ headless: true }));
   try {
     const page = await browser.newPage();
     await page.route("**/*", (route) => route.abort()); // nothing leaves this machine
