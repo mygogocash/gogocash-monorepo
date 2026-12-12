@@ -310,7 +310,7 @@ export function buildEasUploadCommands({
   androidFingerprint,
   androidAppSigningSha1,
   iosFingerprint,
-  iosOAuthClientId,
+  iosGoogleClientId,
 }) {
   const android = path.normalize(androidPath);
   const ios = path.normalize(iosPath);
@@ -321,7 +321,7 @@ export function buildEasUploadCommands({
     `eas env:create --name ANDROID_FIREBASE_API_FINGERPRINT_SHA256 --value ${androidFingerprint} --environment production --visibility sensitive --non-interactive`,
     `eas env:create --name ANDROID_APP_SIGNING_CERT_SHA1 --value ${normalizeSha1Fingerprint(androidAppSigningSha1)} --environment production --visibility plaintext --non-interactive`,
     `eas env:create --name IOS_FIREBASE_API_FINGERPRINT_SHA256 --value ${iosFingerprint} --environment production --visibility sensitive --non-interactive`,
-    `eas env:create --name EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID --value ${iosOAuthClientId} --environment production --visibility plaintext --non-interactive`,
+    `eas env:create --name EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID --value ${iosGoogleClientId} --environment production --visibility plaintext --non-interactive`,
     "",
     "# Verify names (no secret values printed by this checklist):",
     "eas env:list --environment production --format short",
@@ -433,7 +433,7 @@ Never prints API keys. Rejects ${FORBIDDEN_STAGING_FIREBASE_PROJECT_ID}.`);
       androidFingerprint: result.android.apiKeyFingerprintSha256,
       androidAppSigningSha1: args.androidAppSigningSha1,
       iosFingerprint: result.ios.apiKeyFingerprintSha256,
-      iosOAuthClientId: "<from GoogleService-Info.plist CLIENT_ID>",
+      iosGoogleClientId: "<from GoogleService-Info.plist CLIENT_ID>",
     }),
   );
 }

@@ -136,7 +136,7 @@ test("L0-01 firebase files > given production pair > then ok and prints eas uplo
     androidFingerprint: result.android.apiKeyFingerprintSha256,
     androidAppSigningSha1: ANDROID_APP_SIGNING_CERT_SHA1,
     iosFingerprint: result.ios.apiKeyFingerprintSha256,
-    iosOAuthClientId: result.ios.iosOAuthClientId,
+    iosGoogleClientId: result.ios.iosOAuthClientId,
   });
   assert.match(commands, /GOOGLE_SERVICES_JSON/);
   assert.match(commands, /GOOGLE_SERVICE_INFO_PLIST/);

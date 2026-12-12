@@ -38,7 +38,7 @@ const AUTHORIZE_ENDPOINT = "https://accounts.google.com/o/oauth2/auth";
 const PROBE_USER_AGENT =
   "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15";
 
-export const OAUTH_LANES = Object.freeze([
+export const REDIRECT_PROBE_LANES = Object.freeze([
   Object.freeze({
     name: "production",
     firebaseProject: "gogocash-7518f",
@@ -54,9 +54,10 @@ export const OAUTH_LANES = Object.freeze([
 ]);
 
 /**
- * Public Google OAuth web client ids per lane. Kept apart from OAUTH_LANES so
- * the lane names and hosts the probe prints never share an object with an
- * identifier (the ids are public, but nothing here should print them).
+ * Public Google OAuth web client ids per lane. Kept apart from
+ * REDIRECT_PROBE_LANES so the lane names and hosts the probe prints never
+ * share an object with an identifier (the ids are public, but nothing here
+ * should print them).
  */
 const OAUTH_CLIENT_IDS = Object.freeze({
   production:
@@ -104,7 +105,7 @@ export function classifyGoogleResponse(html) {
  * while a non-customer lane is knowingly broken.
  */
 export function parseGateArg(argv = []) {
-  const known = OAUTH_LANES.map((lane) => lane.name);
+  const known = REDIRECT_PROBE_LANES.map((lane) => lane.name);
   const flag = argv.find((arg) => arg.startsWith("--gate="));
   if (!flag) {
     return new Set(known);
@@ -212,7 +213,7 @@ async function main(argv) {
   const gatedLanes = parseGateArg(argv);
   const results = [];
 
-  for (const lane of OAUTH_LANES) {
+  for (const lane of REDIRECT_PROBE_LANES) {
     const gated = gatedLanes.has(lane.name) ? "gated" : "warn-only";
     console.log(`\n=== ${lane.name} (${lane.firebaseProject}, ${gated}) ===`);
 
