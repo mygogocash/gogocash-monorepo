@@ -147,6 +147,63 @@ describeLocal('0068_app_group_grants.sql on PostgreSQL', () => {
     }
   }
 
+  /**
+   * Runs `sql` as `role` in `schema` and rolls back. Returns the SQLSTATE,
+   * message and hint of its error, or null when it succeeds. The runner and
+   * this helper's pool both show only the SQLSTATE, so the error is caught on
+   * the server and read back as data. The text is the file's own; this spec
+   * runs on the local server only.
+   */
+  async function failureAs(
+    role: string,
+    schema: string,
+    sql: string,
+  ): Promise<{ code: string; message: string; hint: string } | null> {
+    if (sql.includes('$spec_sql$')) {
+      throw new Error('the SQL holds the quote the probe wraps it in');
+    }
+    const client = await inspect.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query(`SET LOCAL ROLE ${role}`);
+      await client.query(`SELECT set_config('search_path', $1, true)`, [
+        schema,
+      ]);
+      await client.query(`DO $probe$
+DECLARE
+  failed_code text;
+  failed_message text;
+  failed_hint text;
+BEGIN
+  EXECUTE $spec_sql$${sql}$spec_sql$;
+EXCEPTION WHEN OTHERS THEN
+  GET STACKED DIAGNOSTICS failed_code = RETURNED_SQLSTATE,
+                          failed_message = MESSAGE_TEXT,
+                          failed_hint = PG_EXCEPTION_HINT;
+  PERFORM set_config('spec.failed_code', failed_code, true),
+          set_config('spec.failed_message', failed_message, true),
+          set_config('spec.failed_hint', failed_hint, true);
+END
+$probe$`);
+      const result = await client.query<{
+        code: string | null;
+        message: string | null;
+        hint: string | null;
+      }>(
+        `SELECT nullif(current_setting('spec.failed_code', true), '') AS code,
+                current_setting('spec.failed_message', true) AS message,
+                current_setting('spec.failed_hint', true) AS hint`,
+      );
+      const row = result.rows[0];
+      return row.code === null
+        ? null
+        : { code: row.code, message: row.message ?? '', hint: row.hint ?? '' };
+    } finally {
+      await client.query('ROLLBACK').catch(() => undefined);
+      client.release();
+    }
+  }
+
   async function grantSetup(schema: string, sql: string): Promise<void> {
     await expect(runAs('neondb_owner', schema, sql)).resolves.toBe('ok');
   }
@@ -411,6 +468,30 @@ describeLocal('0068_app_group_grants.sql on PostgreSQL', () => {
         await inspect.query('DROP ROLE gogocash_api_rw');
       }
     });
+
+    it.each([
+      ['gogocash_api_a', 'onlyapia'],
+      ['gogocash_migrate_verify', 'onlyverify'],
+    ] as const)(
+      'stops when only %s exists, without the core roles, and records nothing',
+      async (role, label) => {
+        const schema = await server.createSchema(label);
+        await inspect.query(`CREATE ROLE ${role} LOGIN`);
+        try {
+          const failure = await runMigrations(server.newPool(1), schema, {
+            apply: true,
+          }).catch((error: unknown) => error);
+
+          expect(failure).toMatchObject({ reason: 'failed' });
+          const message = (failure as MigrationRunnerError).message;
+          expect(message).toContain(FILE);
+          expect(message).toContain('P0001');
+          expect(await recorded(schema)).toBe(false);
+        } finally {
+          await inspect.query(`DROP ROLE ${role}`);
+        }
+      },
+    );
   });
 
   describe("where production's roles exist", () => {
@@ -536,6 +617,85 @@ describeLocal('0068_app_group_grants.sql on PostgreSQL', () => {
       expect(await grantsOn(schema, 'schema_migrations')).toEqual(record);
       expect(await everythingElse(schema)).toBe(before);
     });
+
+    it('applied by hand as the migrator, stops at its own ownership check, whose hint names the role to apply it as', async () => {
+      const schema = await productionSchema('byhand');
+      const sql = fs.readFileSync(path.join(MIGRATIONS_DIR, FILE), 'utf8');
+
+      // PostgreSQL's own check on ALTER TABLE ... OWNER TO also gives 42501,
+      // and the runner shows only the SQLSTATE. Only the file's own message
+      // and hint tell a by-hand apply what to do.
+      expect(await failureAs('gogocash_migrator', schema, sql)).toEqual({
+        code: '42501',
+        message:
+          '0068: gogocash_migrator cannot move admin_access_requests from neondb_owner to gogocash_migrator: that takes a member of neondb_owner that can SET ROLE gogocash_migrator',
+        hint: 'Apply this file as neondb_owner, without SET ROLE: it makes no object, so nothing gets the wrong owner.',
+      });
+    });
+
+    it('takes back every other grant the read-only role holds on admin_access_requests, on one column too', async () => {
+      const schema = await productionSchema('rowrites');
+      await grantSetup(
+        schema,
+        'GRANT INSERT, DELETE, TRUNCATE ON admin_access_requests TO gogocash_readonly',
+      );
+      await grantSetup(
+        schema,
+        'GRANT UPDATE (purpose) ON admin_access_requests TO gogocash_readonly',
+      );
+      expect(await columnGrantsOn(schema, 'admin_access_requests')).toBe(1);
+
+      const report = await runMigrations(poolAs('neondb_owner'), schema, {
+        apply: true,
+      });
+
+      expect(report.appliedNow).toEqual([FILE]);
+      expect(await grantsOn(schema, 'admin_access_requests')).toEqual([
+        'gogocash_api_rw: DELETE INSERT SELECT UPDATE by gogocash_migrator',
+        'gogocash_readonly: SELECT by gogocash_migrator',
+      ]);
+      expect(await columnGrantsOn(schema, 'admin_access_requests')).toBe(0);
+    });
+
+    it.each([
+      ['INSERT', ' (email)', 'roinsert'],
+      ['UPDATE', ' (purpose)', 'roupdate'],
+      ['DELETE', '', 'rodelete'],
+      ['TRUNCATE', '', 'rotruncate'],
+    ] as const)(
+      'stops when the read-only role can still %s admin_access_requests through a grant that a role other than the owner made, and changes nothing',
+      async (privilege, columns, label) => {
+        const schema = await productionSchema(label);
+        await grantSetup(
+          schema,
+          `GRANT ${privilege} ON admin_access_requests TO spec_grantor WITH GRANT OPTION`,
+        );
+        await expect(
+          runAs(
+            'spec_grantor',
+            schema,
+            `GRANT ${privilege}${columns} ON admin_access_requests TO gogocash_readonly`,
+          ),
+        ).resolves.toBe('ok');
+        const requests = await grantsOn(schema, 'admin_access_requests');
+
+        const failure = await runMigrations(poolAs('neondb_owner'), schema, {
+          apply: true,
+        }).catch((error: unknown) => error);
+
+        expect(failure).toMatchObject({ reason: 'failed' });
+        const message = (failure as MigrationRunnerError).message;
+        expect(message).toContain(FILE);
+        expect(message).toContain('P0001');
+        expect(await recorded(schema)).toBe(false);
+        expect(await ownerOf(schema, 'admin_access_requests')).toBe(
+          'neondb_owner',
+        );
+        expect(await grantsOn(schema, 'admin_access_requests')).toEqual(
+          requests,
+        );
+      },
+    );
 
     it('stops when a login keeps a grant on admin_access_requests that a role other than the owner made, and changes nothing', async () => {
       const schema = await productionSchema('othergrantor');

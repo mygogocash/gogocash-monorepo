@@ -7,7 +7,8 @@
 -- to gogocash_api_a. At the first rotation to gogocash_api_b, admin access
 -- requests would stop working. This file gives the table to gogocash_migrator,
 -- like every other table, grants it to gogocash_api_rw (read and write) and
--- gogocash_readonly (read), and revokes the grants made to single logins.
+-- gogocash_readonly (read only: its other grants on it are revoked), and
+-- revokes the grants made to single logins.
 --
 -- Finding 2: the migrator's default privileges granted gogocash_api_rw
 -- INSERT, UPDATE and DELETE on schema_migrations when the runner made it. The
@@ -15,11 +16,12 @@
 -- app roles. The default privileges stay as they are: they cannot leave out
 -- one table, and they act only when a table is made, which this one was.
 --
--- Where none of the gogocash roles exists (CI, a local database, the preview
--- branch before its role script), the file changes nothing and says so in a
--- NOTICE. Where only some of them exist, it stops. Where the migrator owns no
--- other table (the preview branch, whose tables neondb_owner owns), the owner
--- stays and only the grants change.
+-- Where none of the gogocash roles below exists (CI, a local database, the
+-- preview branch before its role script), the file changes nothing and says
+-- so in a NOTICE. Where any of them exists but one of the three core roles
+-- (the migrator, the app group, the read-only role) does not, it stops.
+-- Where the migrator owns no other table (the preview branch, whose tables
+-- neondb_owner owns), the owner stays and only the grants change.
 --
 -- Apply it as neondb_owner: through the migrate workflow, or by hand WITHOUT
 -- SET ROLE. It makes no object, so nothing gets the wrong owner, and only a
@@ -49,13 +51,15 @@ DECLARE
   role_name text;
   left_over text;
 BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_roles r
+                  WHERE r.rolname = ANY (core_roles || app_roles)) THEN
+    RAISE NOTICE '0068: no gogocash role exists here, so no grant changes';
+    RETURN;
+  END IF;
   SELECT array_agg(r ORDER BY r) INTO missing
     FROM unnest(core_roles) AS r
    WHERE to_regrole(r) IS NULL;
-  IF cardinality(missing) = cardinality(core_roles) THEN
-    RAISE NOTICE '0068: no gogocash role exists here, so no grant changes';
-    RETURN;
-  ELSIF missing IS NOT NULL THEN
+  IF missing IS NOT NULL THEN
     RAISE EXCEPTION '0068: % missing while other gogocash roles exist: look at the roles before applying this file',
       array_to_string(missing, ', ');
   END IF;
@@ -87,6 +91,9 @@ BEGIN
 
     GRANT SELECT, INSERT, UPDATE, DELETE ON admin_access_requests
       TO gogocash_api_rw;
+    -- The read-only role reads it and does nothing else. A table REVOKE also
+    -- takes back the same grants on single columns.
+    REVOKE ALL ON admin_access_requests FROM gogocash_readonly;
     GRANT SELECT ON admin_access_requests TO gogocash_readonly;
     FOREACH role_name IN ARRAY app_logins LOOP
       IF to_regrole(role_name) IS NOT NULL THEN
@@ -125,6 +132,14 @@ BEGIN
     IF left_over IS NOT NULL THEN
       RAISE EXCEPTION '0068: % still holds a grant of its own on admin_access_requests, made by a role other than the owner: revoke it as that role, then apply this file again',
         left_over;
+    END IF;
+    -- INSERT and UPDATE can be granted on one column, which
+    -- has_table_privilege does not see; DELETE and TRUNCATE cannot.
+    IF has_any_column_privilege('gogocash_readonly', 'admin_access_requests', 'INSERT')
+       OR has_any_column_privilege('gogocash_readonly', 'admin_access_requests', 'UPDATE')
+       OR has_table_privilege('gogocash_readonly', 'admin_access_requests', 'DELETE')
+       OR has_table_privilege('gogocash_readonly', 'admin_access_requests', 'TRUNCATE') THEN
+      RAISE EXCEPTION '0068: gogocash_readonly can still write admin_access_requests, through a grant a role other than the owner made or a role it belongs to: remove it, then apply this file again';
     END IF;
   END IF;
 
