@@ -7,13 +7,14 @@
 #      in it yet. It installs what this worktree's own package-lock.json says, and nothing else: it
 #      runs with --frozen-lockfile, so a package.json that is ahead of the lockfile fails instead of
 #      being re-resolved past the versions that were checked, and it is not used at all when another
-#      lockfile (bun.lock, bun.lockb, yarn.lock, pnpm-lock.yaml) sits next to package-lock.json,
-#      because Bun may install from that one and the version check never read it. It was the faster
-#      and smaller of the two when measured (a warm cache: about 6 s and 0.1 GiB, against about 50 s
-#      and 0.5 GiB for B). It is cut off after ORCA_SETUP_BUN_TIMEOUT seconds (default 300). When it
-#      fails, times out or leaves node_modules empty, whatever it and its install scripts started is
-#      stopped, what it made is removed and B runs. A TERM, HUP or INT sent to this script stops the
-#      install at once and removes what it made, also when it arrives while the watchdog is starting.
+#      lockfile (bun.lock, bun.lockb, npm-shrinkwrap.json, yarn.lock, pnpm-lock.yaml) sits next to
+#      package-lock.json, because Bun may install from that one and the version check never read it.
+#      It was the faster and smaller of the two when measured (a warm cache: about 6 s and 0.1 GiB,
+#      against about 50 s and 0.5 GiB for B). It is cut off after ORCA_SETUP_BUN_TIMEOUT seconds
+#      (default 300). When it fails, times out or leaves node_modules empty, whatever it and its
+#      install scripts started is stopped, what it made is removed and B runs. A TERM, HUP or INT sent
+#      to this script stops the install at once and removes what it made, also when it arrives while
+#      the watchdog is starting.
 #      A kill -9 of this script cannot be caught and removes nothing, but the watchdog sees that its
 #      parent has gone and stops bun and what it started within a few seconds (TERM first, KILL
 #      two seconds later for anything that ignores it); a rerun finds the node_modules that is
@@ -277,8 +278,10 @@ find_bun() {
 # trustedDependencies at whatever version the lockfile holds, because it trusts by name; npm's
 # allowScripts approves exact versions. So the lockfile is held to those versions before Bun runs.
 # Only package-lock.json is read here, which is why bun_first first refuses a worktree that carries
-# any other lockfile: Bun installs from its own lockfile when there is one (the docs say it migrates a
-# yarn, npm or pnpm one only when it has none), and the versions in it were never checked.
+# any other lockfile: Bun installs from its own lockfile when there is one, otherwise migrates the
+# first of npm-shrinkwrap.json, package-lock.json, yarn.lock and pnpm-lock.yaml that it can (so a
+# shrinkwrap wins over package-lock.json, and a yarn or pnpm file is used when package-lock.json
+# cannot be migrated), and the versions in any of those were never checked.
 bun_trust_problem() {
   node - "$1" <<'JS'
 const fs = require('fs');
@@ -474,11 +477,12 @@ bun_first() {
     [ -f "$WT/$rel" ] || { say "bun install not used: this worktree has no $rel."; return 1; }
   done
   # The version check below reads package-lock.json only. Bun installs from its own lockfile when
-  # there is one, and may migrate a yarn or pnpm one, so with any of them here it could pick versions
-  # that were never checked. Such a worktree is left to the clone (or to npm ci).
-  for rel in bun.lock bun.lockb yarn.lock pnpm-lock.yaml; do
+  # there is one, reads npm-shrinkwrap.json before package-lock.json, and falls back to a yarn or pnpm
+  # one when it cannot migrate package-lock.json, so with any of them here it could pick versions that
+  # were never checked. Such a worktree is left to the clone (or to npm ci).
+  for rel in bun.lock bun.lockb npm-shrinkwrap.json yarn.lock pnpm-lock.yaml; do
     if [ -e "$WT/$rel" ] || [ -L "$WT/$rel" ]; then
-      say "bun install not used: this worktree has a $rel, which Bun could install from instead of package-lock.json."
+      say "bun install not used: this worktree has the lockfile $rel, which Bun could install from instead of package-lock.json."
       return 1
     fi
   done

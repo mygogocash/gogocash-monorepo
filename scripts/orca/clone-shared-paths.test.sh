@@ -203,19 +203,21 @@ mkdir -p "$WT/apps/app/node_modules"
 run_bun_setup
 check 'a workspace install already in the worktree: bun is never called' test ! -e "$OUTD/called"
 check 'a workspace install already in the worktree: says which' contains 'bun install not used: apps/app/node_modules already exists'
-# Bun installs from its own lockfile when there is one and may migrate a yarn or pnpm one, while the
-# version check reads package-lock.json only. With another lockfile next to package-lock.json, Bun could
-# install (and run the install script of) a trusted package at a version nobody approved, so it is not
-# started at all. The fake bun runs the install script of foo the way the real one would.
+# Bun installs from its own lockfile when there is one, reads npm-shrinkwrap.json before package-lock.json
+# (checked with Bun 1.4.5: it migrates the shrinkwrap and ignores package-lock.json), and falls back to a
+# yarn or pnpm lockfile when it cannot migrate package-lock.json, while the version check reads
+# package-lock.json only. With another lockfile next to package-lock.json, Bun could install (and run the
+# install script of) a trusted package at a version nobody approved, so it is not started at all. The fake
+# bun runs the install script of foo the way the real one would.
 COMPETING_LOCK='{"lockfileVersion":1,"packages":{"foo":["foo@1.1.0"]}}'
-for lockname in bun.lock bun.lockb yarn.lock pnpm-lock.yaml; do
+for lockname in bun.lock bun.lockb npm-shrinkwrap.json yarn.lock pnpm-lock.yaml; do
   bun_case "compete-$lockname" "touch \"\$FIXTURE_OUT/script-ran\"
 $FAKE_BUN_OK"
   echo "$COMPETING_LOCK" > "$WT/$lockname"
   run_bun_setup
   check "$lockname next to package-lock.json: bun is never called" test ! -e "$OUTD/called"
   check "$lockname next to package-lock.json: the install script of the unapproved version does not run" test ! -e "$OUTD/script-ran"
-  check "$lockname next to package-lock.json: says which file" contains "bun install not used: this worktree has a $lockname"
+  check "$lockname next to package-lock.json: says which file" contains "bun install not used: this worktree has the lockfile $lockname"
   check "$lockname next to package-lock.json: the clone takes over" contains 'cloned 2 node_modules directories'
   check "$lockname next to package-lock.json: the file is left as it was" same "$(cat "$WT/$lockname")" "$COMPETING_LOCK"
 done
@@ -223,7 +225,7 @@ bun_case competelink "$FAKE_BUN_OK"
 ln -s "$WORK/no-such-lockfile" "$WT/bun.lock"
 run_bun_setup
 check 'a link named bun.lock counts too, whatever it points to: bun is never called' test ! -e "$OUTD/called"
-check 'a link named bun.lock counts too: says so' contains 'bun install not used: this worktree has a bun.lock'
+check 'a link named bun.lock counts too: says so' contains 'bun install not used: this worktree has the lockfile bun.lock'
 # The hint after such a refusal stays npm ci: a bun install would read the lockfile that was refused.
 bun_case competehint "$FAKE_BUN_OK"
 echo "$COMPETING_LOCK" > "$WT/bun.lock"
