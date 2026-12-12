@@ -411,7 +411,8 @@ in "Prove what runs" for the API, the worker (after its first keep-warm tick) an
 the web Worker, and read the result of Pre-deploy verify and
 `production-smoke.yml` on the production SHA.
 Report each check as PASS, FAIL or SKIPPED, with the command, as in the repo's
-handoff format.
+handoff format. A worker process version that cannot be proved from outside
+("Prove what runs") is SKIPPED, with that reason, never PASS.
 
 ### Dispatching container deploys
 
@@ -431,9 +432,12 @@ The one workflow, `cloudflare-api-container.yml`, covers all three lanes.
   migration run). `cloudflare-api-container.yml` and `postgres-migrate.yml`
   check the name of the ref, never the commit it points at, so this read is a
   safeguard and not a guard. The dispatch prints a run id. Then
-  `depot ci run list --org rf185j2sr5 --repo mygogocash/gogocash-monorepo --trigger workflow_dispatch --sha <first 12 hex of the approved SHA>`
-  must list that run while it is queued or running. If the run shows up only
-  without `--sha`, it is on another commit: cancel it at once
+  `depot ci run list --org rf185j2sr5 --repo mygogocash/gogocash-monorepo --trigger workflow_dispatch --sha <first 12 hex of the approved SHA> --status queued --status running --status finished --status failed --status cancelled -o json`
+  must list that run. Name every status: the default shows only queued and
+  running runs, so a run that has already ended would be missing and look like
+  a run on another commit. If the run shows up only without `--sha` (the same
+  command with that flag dropped), it is on another commit: cancel it at once if
+  it is still queued or running
   (`depot ci cancel <run_id> --org rf185j2sr5`) and tell the founder. The deploy
   (or the SQL) starts only after the tests, the image build or the dependency
   install, so an early cancel stops it before anything changes. A run that was
@@ -465,11 +469,16 @@ The one workflow, `cloudflare-api-container.yml`, covers all three lanes.
 - Other values: the container receives only the names on
   `CONTAINER_FORWARDED_ENV_KEYS` in
   [`packages/api-container/src/config.ts`](../../../packages/api-container/src/config.ts),
-  and only when the value is a non-empty string. A name that is not on the list
-  never arrives, whatever you set on the Worker; adding a name is a code change
-  that takes effect with the next container deploy. The controller fingerprints
-  the forwarded values and restarts a running container when they change, so a
-  new value for an already forwarded secret takes effect without a deploy
+  and only when the value is a non-empty string. One secret is forwarded
+  outside that list: the withdrawal signing key named in
+  `API_ONLY_PAYOUT_SIGNING_KEYS` in the same file. It goes to the `api` role
+  only, never to the worker, and not while the forwarded `WITHDRAWALS_ENABLED`
+  or `WITHDRAWAL_SETTLEMENTS_ENABLED` reads `false`. Any other name that is not
+  on the list never arrives, whatever you set on the Worker; adding a name is a
+  code change that takes effect with the next container deploy. The controller
+  fingerprints the whole forwarded environment, that key included, and restarts
+  a running container when it changes, so a new value for an already forwarded
+  secret takes effect without a deploy
   ([postgres-access-and-rotation](../../../docs/runbooks/postgres-access-and-rotation.md)).
   Runtime secrets live on the Worker (`wrangler secret put`), never in Depot.
 
@@ -482,7 +491,7 @@ workflow is not proof, the live response is. `<sha>` is the full 40-hex SHA.
 | --- | --- | --- |
 | Production API container | header `x-gogocash-container-worker-commit` on `https://api.gogocash.co/health` | `<sha>` |
 | Preview API container | the same header on `https://api-preview.gogocash.co/health`, and `revision` on `https://api-cf-preview.gogocash.co/offer/deployment-proof` | both the preview SHA, after step 1 |
-| Worker container | `GET https://worker-cf-prod.gogocash.co/__container/status`, read after the first keep-warm tick that follows the deploy (below) | `role` `worker`, `running` true, `workerCommit` `<sha>`, and `lastStartedAt` later than the end of the deploy step |
+| Worker container | `GET https://worker-cf-prod.gogocash.co/__container/status`, read after the first keep-warm tick that follows the deploy (below) | `role` `worker`, `running` true and `workerCommit` `<sha>`, which prove the Worker version only; the process is proved as described below |
 | Customer web Worker | header `x-gogocash-worker-commit` on `https://app.gogocash.co/`, and `commit` in `/env-manifest.json` | the tip, or an older commit with no watched path changed |
 | Admin Worker | `commit` in `/env-manifest.json`; from outside it is a 302 to Cloudflare Access | read it from the `cloudflare-workers.yml` run, which checks it with the Access service token |
 
@@ -506,15 +515,30 @@ curl -sS https://app.gogocash.co/env-manifest.json | jq -r .commit
     `API_CONTAINER_POOL_SIZE` to 1, so there is one API instance to reach.
   - `GET /__container/status` never starts or replaces a container, and the
     worker container refuses public HTTP, so only its keep-warm tick (every 4
-    minutes) runs `ensureReady`. Until the first tick after the deploy, the
-    status can read `running: true` with the new `workerCommit` while the old
-    process still runs, and the deploy workflow's own check can pass in that
-    window. Wait for the next tick and a minute to boot, read the status again,
-    and require `lastStartedAt` later than the end of the run's deploy step. A
-    `lastStartedAt` that is null or older means the old process may still run:
-    read again after the next tick, and report it if it has not moved after two
-    ticks. (Redeploying a commit that is already live replaces nothing, so
-    there `lastStartedAt` may stay as it was.)
+    minutes) runs `ensureReady`. That is where a stale worker process is
+    replaced: the controller compares the fingerprint it stored in the Durable
+    Object's storage, which survives a restart of the controller, with the new
+    one, and destroys and restarts the container when they differ. After one
+    successful tick the process matches the deploy. The status shows little of
+    that: `bootCount` and `lastStartedAt` live in the controller's memory, so
+    they read 0 and null again after any restart of the controller, which can
+    come after the tick. Until the first tick after the deploy, the status can
+    read `running: true` with the new `workerCommit` while the old process still
+    runs, and the deploy workflow's own check can pass in that window. So wait
+    for the next tick and a minute to boot, then read the status again:
+    - `role` `worker`, `running` true and `workerCommit` `<sha>` prove the
+      Worker version and a running container, nothing more.
+    - A `lastStartedAt` later than the end of the run's deploy step proves the
+      process was replaced after the deploy. A null or older value proves
+      nothing either way and is not a failed release. Read again after the next
+      tick. If it is still null, report that the process version is not proved
+      from outside, and ask the founder for a read that does not depend on the
+      controller's memory: Cloudflare's own record of the application's
+      instances (`wrangler containers instances <application id>`, or the
+      dashboard), checked for an instance started after the deploy. The repo
+      does not say which fields that output carries, so read what it prints.
+    - Redeploying a commit that is already live replaces nothing, so there
+      `lastStartedAt` may stay as it was.
   - `revision` in `/offer/deployment-proof` is the commit the API process was
     started with, so it is process-level proof. The API serves it on preview
     only: production answers 503 by design, so production has the header read
