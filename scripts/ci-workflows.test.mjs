@@ -7619,7 +7619,8 @@ test("the switch that lets ci.yml pull request jobs restore main's node_modules 
   // A run with the switch on writes a different summary line, which the main
   // push reuse does not match, so no main push reuses it.
   const record = stepBlock(jobBlock(ci, 'ci-gate'), 'Record the tested merge commit (pull request runs)');
-  assert.match(record, /"\$\{CI_PR_MAIN_NM_CACHE:-\}" == "on"/);
+  assert.match(record, /main_cache="\$\{CI_PR_MAIN_NM_CACHE:-\}"/);
+  assert.match(record, /"\$\{main_cache,,\}" == "on"/, 'compared lower-cased, as the composite\'s == compares');
   assert.match(record, /with main's node_modules cache allowed\./);
   assert.ok(
     record.indexOf("with main's node_modules cache allowed.") < record.indexOf('installed from a clean tree.'),
@@ -8288,6 +8289,10 @@ test('CI gate names the merge commit a pull request run tested, and the pull req
     assert.equal(cached.status, 0, cached.out);
     assert.equal(cached.summary, `Tested commit ${RM}, with main's node_modules cache allowed.\n`);
     assert.equal(parseTestedCommit(cached.summary), null, 'a run that allowed the main cache is never reused');
+    for (const value of ['ON', 'On']) {
+      const upper = run('Record the tested merge commit (pull request runs)', { TESTED: RM, CI_PR_MAIN_NM_CACHE: value });
+      assert.equal(parseTestedCommit(upper.summary), null, `${value} restores main's cache too, so it is never reused`);
+    }
     const offValue = run('Record the tested merge commit (pull request runs)', { TESTED: RM, CI_PR_MAIN_NM_CACHE: 'off' });
     assert.equal(offValue.summary, `${testedCommitLine(RM)}\n`, 'only the value on turns the switch on');
     const odd = run('Record the tested merge commit (pull request runs)', { TESTED: 'refs/pull/7001/merge' });

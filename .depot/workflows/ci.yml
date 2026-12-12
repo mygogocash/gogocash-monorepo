@@ -1075,7 +1075,10 @@ jobs:
           TESTED: ${{ github.sha }}
         run: |
           set -euo pipefail
-          if [[ "$TESTED" =~ ^[0-9a-f]{40}$ && "${CI_PR_MAIN_NM_CACHE:-}" == "on" ]]; then
+          # Lower-cased: the composite's == is case-insensitive, so ON or On
+          # restores main's cache too, and must be labelled the same way.
+          main_cache="${CI_PR_MAIN_NM_CACHE:-}"
+          if [[ "$TESTED" =~ ^[0-9a-f]{40}$ && "${main_cache,,}" == "on" ]]; then
             # Jobs may have restored main's node_modules entry, so this run is
             # not the clean-tree check a main push may reuse.
             echo "Tested commit ${TESTED}, with main's node_modules cache allowed." >> "$GITHUB_STEP_SUMMARY"
