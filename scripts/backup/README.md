@@ -298,3 +298,105 @@ Full closure for [#1088](https://github.com/mygogocash/gogocash-monorepo/issues/
 - **Least-privilege database credential.** The producer uses MongoDB's built-in
   `backup` role rather than an application or root credential.
 - **Non-root container.** It holds a DB credential and an R2 key.
+
+---
+
+## Copies inventory (read-only)
+
+[`copies-inventory.mjs`](./copies-inventory.mjs) answers one question for the
+Mongo retirement ([#6443](https://github.com/mygogocash/gogocash-monorepo/issues/6443)):
+which copies of the data still exist? For each place it prints `present`,
+`gone` or `unknown`, with counts, sizes and timestamps only. It never prints a
+name, id, object key, error text or secret.
+
+| Copy id                                                  | What it reads                                                                                                                                                                     |
+| -------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `railway-services`, `railway-volumes`, `railway-backups` | Every Railway project the logged-in account can see: its services and its volumes                                                                                                 |
+| `r2-archives`, `r2-incoming`, `r2-pinned-archive`        | The `mongo/` prefix of the private backup bucket: archives and `.sha256` sidecars, `mongo/.incoming/` (finished objects and unfinished multipart uploads), and the 28 Jul archive |
+| `atlas-clusters`                                         | Every Atlas project and its clusters, including clusters deleted with retained backups                                                                                            |
+| `depot-restore-drill`                                    | Runs and artifacts of the weekly restore drill of this repository, in one named Depot organization                                                                                |
+| `team-machines`                                          | Written confirmations from each holder of a throwaway restore, listed by role                                                                                                     |
+
+```bash
+# Run against recorded command output. Nothing is contacted.
+node scripts/backup/copies-inventory.mjs --fixtures recorded.json [--holders holders.json] [--json]
+
+# Read the real providers: only with the founder's go and read-only credentials.
+COPIES_INVENTORY_R2_ACCOUNT_ID=<account id> COPIES_INVENTORY_R2_BUCKET=<bucket name> \
+COPIES_INVENTORY_RAILWAY_PROJECT_IDS=<id,id> COPIES_INVENTORY_ATLAS_PROJECT_IDS=<id,id> \
+COPIES_INVENTORY_DEPOT_ORG_ID=<organization id> \
+  node scripts/backup/copies-inventory.mjs --live [--holders holders.json] [--json]
+```
+
+In a recording, the same scope is the `railway_projects` and `atlas_projects`
+lists and the `depot_org` string, next to `r2` (`account_id`, `bucket`), `now`
+and `calls`.
+
+- **Read-only by construction.** Every command passes `assertReadOnly`, an
+  allowlist of eight exact listing commands (`aws s3api list-objects-v2` and
+  `aws s3api list-multipart-uploads`, both with `--no-paginate`; `railway list`
+  and one `railway api` query; two `atlas api` list calls; `depot ci workflow
+  list`, which names the organization and this repository, and `depot ci
+  artifacts list`, which names the organization). The same check runs in
+  fixtures mode. Anything else is refused before it runs.
+- **No credentials in the script.** It starts the `aws`, `railway`, `atlas` and
+  `depot` CLIs with the logins already on the machine, so use a bucket token
+  that can only list. It opens no connection of its own and starts no shell.
+- **`unknown` is never `gone`.** A missing CLI, a rejected login, an unusual or
+  blank answer, a cut-short listing, or an account that sees no project at all
+  reads `unknown` with a fixed reason code. Only a well-formed listing that says
+  it is complete can say `gone`.
+- **R2 is read one page at a time.** `--no-paginate` makes the CLI print the raw
+  reply of a single call. That reply says whether it was cut short even when the
+  prefix is empty, so a blank answer is refused: silence proves nothing. More
+  than 1,000 keys under `mongo/` reads `unknown` (`listing-incomplete`). A list
+  that is `null`, or a `KeyCount` that disagrees with the keys listed, is not an
+  empty prefix and reads `unknown` (`output-unparsed`).
+  Unfinished multipart uploads under `mongo/.incoming/` are listed on their own,
+  because the backup streams its dump as an upload and an unfinished upload is
+  not an object. The upload listing is read first and the key listing second: a
+  backup that finishes between the two calls then shows up as an object, where
+  the other order could miss it in both. `r2-incoming` reads `gone` only when
+  both listings are complete and empty, and its `bytes` cover finished objects
+  only.
+- **Railway, Atlas and Depot need a named scope.** A login that sees only some
+  other project or organization reads as "nothing here", the same as a wrong
+  login. Name the project ids the login must be able to see in
+  `COPIES_INVENTORY_RAILWAY_PROJECT_IDS` and `COPIES_INVENTORY_ATLAS_PROJECT_IDS`
+  (comma separated). `gone` needs every named id to be visible; other visible
+  projects are read too. Without them the rows read `unknown` with
+  `scope-not-set`, or `scope-project-missing` when a named id is not visible.
+  Those ids are only compared: they are never sent to a command and never
+  printed. Depot is named differently: `COPIES_INVENTORY_DEPOT_ORG_ID` goes into
+  both Depot commands, so the listing can only come from that organization, and
+  without it no Depot command runs and the row reads `unknown` with
+  `scope-not-set`. Anything found is `present` with or without a scope.
+- **Replies must be about what was asked.** A Railway reply has to name the
+  project it was asked for, and an Atlas page that links to a next page is cut
+  short whatever its count says. A Depot run list with an entry from another
+  repository, or with an entry that does not say which repository and workflow
+  it belongs to, is not the list that was asked for. Each of these reads
+  `unknown`, never `gone`.
+- **Railway backups are derived.** Railway removes a volume's backups with the
+  volume, and the CLI cannot list them, so `railway-backups` reads `gone` (basis
+  `derived`) only once no volume is left. Deleting a service leaves its volume
+  behind, which is why volumes are read on their own.
+- **Attestations.** `--holders` takes a local JSON file such as
+  `{"holders":[{"role":"holder-a","status":"gone","confirmed_at":"<UTC time of the written confirmation>"}]}`
+  with one entry per person who restored a copy, each confirmed in writing.
+  A confirmation counts only from an entry with a `role` that no other entry
+  uses (compared without regard to case), so an anonymous or repeated entry
+  reads `holders-file-invalid`, never `gone`. Roles are never printed. Keep the
+  file out of the repository.
+- **Reason codes.** `not-configured`, `command-refused`, `cli-missing`,
+  `timeout`, `cli-failed`, `credentials-rejected`, `bucket-not-found`,
+  `output-unparsed`, `listing-incomplete`, `no-projects-visible`,
+  `scope-not-set`, `scope-project-missing`, `backups-not-listed`,
+  `no-attestations`, `holders-file-invalid`, `holder-not-confirmed`,
+  `probe-error`.
+- **Exit codes.** `0` every copy is gone, `1` a copy is present, `2` incomplete
+  (something is `unknown`), `64` usage error.
+
+The command and output shapes come from the vendors' documentation and are not
+yet proven against the live accounts. A surprise in the first live run reads
+`unknown`, never `gone`.
