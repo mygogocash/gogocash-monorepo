@@ -96,6 +96,7 @@ import {
   type HoldKeepRecord,
 } from './hold-keep-record';
 import { HOLD_RELEASE_FIELD } from './hold-release-receipt';
+import { setNestedPath, unsetNestedPath } from './conversion-nested-path';
 import {
   PROVIDER_SHOP_FIELDS,
   providerShopFieldsOf,
@@ -578,33 +579,6 @@ function pathValue(row: Row, path: string): unknown {
     cur = (cur as Row)[part];
   }
   return cur;
-}
-
-function setNestedPath(target: Row, path: string, value: unknown): void {
-  const parts = path.split('.');
-  let cur: Row = target;
-  for (let i = 0; i < parts.length - 1; i += 1) {
-    const part = parts[i]!;
-    const existing = cur[part];
-    if (!existing || typeof existing !== 'object' || Array.isArray(existing)) {
-      cur[part] = {};
-    } else {
-      cur[part] = { ...(existing as Row) };
-    }
-    cur = cur[part] as Row;
-  }
-  cur[parts[parts.length - 1]!] = value;
-}
-
-function unsetNestedPath(target: Row, path: string): void {
-  const parts = path.split('.');
-  let cur: Row = target;
-  for (let i = 0; i < parts.length - 1; i += 1) {
-    const existing = cur[parts[i]!];
-    if (!existing || typeof existing !== 'object') return;
-    cur = existing as Row;
-  }
-  delete cur[parts[parts.length - 1]!];
 }
 
 function applyConversionMongoUpdate(before: Row, update: Row): Row {
