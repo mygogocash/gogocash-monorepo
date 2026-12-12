@@ -2,6 +2,7 @@
 
 import * as m from "motion/react-m";
 
+import { isLoopoThemeOn } from "../loopoTheme";
 import { PRESS } from "../ui/interactiveMotion";
 import { useKitMotion } from "../ui/MotionRoot";
 import { KIT_SPRING } from "../ui/motionTokens";
@@ -20,6 +21,13 @@ const INDICATOR =
 /** Colour only. The pill's place is a transform, owned by the glide below. */
 const INDICATOR_COLOR = "transition-ggc duration-ggc-micro";
 const INDICATOR_ON = "bg-ggc-accent-soft text-ggc-accent-strong";
+/**
+ * The Loopo look (`loopo` piece): Loopo's grey selected fill on the white
+ * dock, the icon in GoGoCash green, as the rail and section menu mark it.
+ */
+const INDICATOR_FILL = "bg-ggc-accent-soft";
+const INDICATOR_FILL_LOOPO = "bg-ggc-line";
+const INDICATOR_ON_LOOPO = "bg-ggc-line text-ggc-accent";
 const INDICATOR_OFF = "text-ggc-ink-muted hover:bg-ggc-line";
 const LABEL = "text-ggc-caption max-w-full truncate";
 const LABEL_ON = "text-ggc-ink font-bold";
@@ -91,6 +99,10 @@ export default function FrameDock({
   ];
   const currentIndex = entries.findIndex((entry) => entry.current);
   const glide = ready && !reduced && currentIndex >= 0;
+  const loopo = isLoopoThemeOn();
+  const indicatorOn = loopo ? INDICATOR_ON_LOOPO : INDICATOR_ON;
+  const indicatorFill = loopo ? INDICATOR_FILL_LOOPO : INDICATOR_FILL;
+  const glideIconOn = loopo ? "text-ggc-accent" : "text-ggc-accent-strong";
 
   return (
     <nav
@@ -111,7 +123,7 @@ export default function FrameDock({
           >
             <span
               data-testid="frame-dock-indicator"
-              className={`${INDICATOR} bg-ggc-accent-soft`}
+              className={`${INDICATOR} ${indicatorFill}`}
             />
           </m.span>
         ) : null}
@@ -130,8 +142,8 @@ export default function FrameDock({
                   className={`${INDICATOR} ${INDICATOR_COLOR} ${
                     entry.current
                       ? glide
-                        ? "text-ggc-accent-strong"
-                        : INDICATOR_ON
+                        ? glideIconOn
+                        : indicatorOn
                       : INDICATOR_OFF
                   }`}
                 >

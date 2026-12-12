@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRef, type ReactNode } from "react";
 
+import { isLoopoThemeOn } from "../loopoTheme";
 import Dialog from "../ui/Dialog";
 import { FrameIcon } from "./frameIcons";
 import type { FrameNavSection } from "./frameNav";
@@ -12,6 +13,11 @@ import { isPlainClick } from "./plainClick";
 const LINK =
   "rounded-ggc-md text-ggc-body focus-visible:outline-ggc-accent flex min-h-11 items-center gap-3 px-3 focus-visible:outline-2 focus-visible:outline-offset-2";
 const LINK_ON = "bg-ggc-accent-soft text-ggc-accent-strong font-bold";
+/**
+ * The open page in the Loopo look (`loopo` piece): the sheet is white, so the
+ * open page takes Loopo's grey selected fill instead of a white card.
+ */
+const LINK_ON_LOOPO = "bg-ggc-line text-ggc-ink font-bold";
 const LINK_OFF = "text-ggc-ink hover:bg-ggc-line";
 
 type Props = {
@@ -58,6 +64,7 @@ export default function FrameNavSheet({
   // Set by a link as it is followed; the Dialog reads it as it closes.
   const followed = useRef(false);
   const pages = useRef<HTMLElement>(null);
+  const linkOn = isLoopoThemeOn() ? LINK_ON_LOOPO : LINK_ON;
   return (
     <Dialog
       title={title}
@@ -105,7 +112,7 @@ export default function FrameNavSheet({
                         onClose();
                       }}
                       aria-current={current ? "page" : undefined}
-                      className={`${LINK} ${current ? LINK_ON : LINK_OFF}`}
+                      className={`${LINK} ${current ? linkOn : LINK_OFF}`}
                     >
                       <FrameIcon
                         name={item.icon}
