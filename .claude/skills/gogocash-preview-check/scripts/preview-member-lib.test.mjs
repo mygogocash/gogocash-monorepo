@@ -27,6 +27,7 @@ import {
   shotName,
   waitForLoadingToEnd,
 } from "./preview-member-lib.mjs";
+import { isProductionHost as isAdminProductionHost } from "./preview-check-lib.mjs";
 
 const goodFacts = () => ({
   manifest: { apiUrl: PREVIEW_API_ORIGIN },
@@ -69,6 +70,36 @@ test("production hosts are blocked, others allowed", () => {
   assert.equal(decideRequestHost("preview.gogocash.co"), "allow");
   assert.equal(decideRequestHost("api-preview.gogocash.co"), "allow");
   assert.equal(decideRequestHost("identitytoolkit.googleapis.com"), "allow");
+});
+
+test("every host the admin check calls production is refused here too, case and trailing dots ignored", () => {
+  // The former beta hosts still serve production (apps/app/src/config/env.ts),
+  // and the admin check's list is the one source for all of these.
+  for (const host of [
+    "app.gogocash.co",
+    "beta.gogocash.co",
+    "gogocash.co",
+    "www.gogocash.co",
+    "api.gogocash.co",
+    "api-beta.gogocash.co",
+    "admin.gogocash.co",
+    "admin-beta.gogocash.co",
+    "gogocash-api-production.up.railway.app",
+    "gogocash-admin-production.up.railway.app",
+    // any Railway production service, listed or not
+    "gogocash-app-production.up.railway.app",
+    "APP.GOGOCASH.CO",
+    "app.gogocash.co.",
+    "beta.gogocash.co.",
+  ]) {
+    assert.equal(isAdminProductionHost(host), true, `the admin check no longer calls ${host} production`);
+    assert.equal(decideRequestHost(host), "block", host);
+    assert.equal(decideRequest({ method: "GET", url: `https://${host}/` }), "block", host);
+  }
+  // Production Firebase Hosting is this capture's own addition to that list.
+  for (const host of ["gogocash-7518f.firebaseapp.com", "gogocash-7518f.web.app", "gogocash-7518f.web.app."]) {
+    assert.equal(decideRequest({ method: "GET", url: `https://${host}/` }), "block", host);
+  }
 });
 
 test("preview facts must all hold", () => {
@@ -170,6 +201,8 @@ test("only sign-in and balance-read POSTs reach the preview API", () => {
   assert.equal(api("POST", "/auth/log-in-other"), "block");
   assert.equal(api("POST", "/withdraw/check-my-cashback-admin/1"), "block");
   assert.equal(api("POST", "/withdraw/check/extra"), "block");
+  // the API host written with a trailing dot is the same API
+  assert.equal(decideRequest({ method: "POST", url: "https://api-preview.gogocash.co./notifications/updates/read" }), "block");
   // not the preview API: telemetry and Firebase sign-in pass
   assert.equal(decideRequest({ method: "POST", url: "https://preview.gogocash.co/ingest/i/v1/logs" }), "allow");
   assert.equal(decideRequest({ method: "POST", url: "https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword" }), "allow");
@@ -183,6 +216,9 @@ test("a Firebase Auth request is recognised by host and yields its key", () => {
   assert.equal(firebaseAuthKey(`https://IdentityToolkit.googleapis.com/v1/accounts:lookup?key=${key}`), key);
   assert.equal(firebaseAuthKey(`https://securetoken.googleapis.com/v1/token?key=${key}`), key);
   assert.equal(firebaseAuthKey(`https://www.googleapis.com/identitytoolkit/v3/relyingparty/verifyPassword?key=${key}`), key);
+  // a trailing dot names the same host, so the key check still applies
+  assert.equal(firebaseAuthKey(`https://identitytoolkit.googleapis.com./v1/accounts:signInWithPassword?key=${key}`), key);
+  assert.equal(firebaseAuthKey(`https://www.googleapis.com./identitytoolkit/v3/relyingparty/verifyPassword?key=${key}`), key);
 });
 
 test("a Firebase Auth request with no key yields an empty key, and anything else yields null", () => {

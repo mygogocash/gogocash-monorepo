@@ -500,9 +500,10 @@ node .claude/skills/gogocash-preview-check/scripts/preview-member-capture.mjs \
 (default 430x932). `--out` must be new or empty: screens are written to a
 staging directory beside it and moved into `--out` only after sign-out is
 proven, so a failed run leaves nothing partial and two runs never mix. The
-only non-read requests that reach the preview API are
-the terms sheet, the sign-in and three balance-read POSTs
-(`ALLOWED_API_WRITES` in `preview-member-lib.mjs`). Any other write, such as
+only non-read requests that reach the preview API are the terms sheet
+(`/pdpa/consent`), the sign-in and its token refresh (`/auth/log-in`,
+`/auth/refresh`) and three balance-read POSTs (`ALLOWED_API_WRITES` in
+`preview-member-lib.mjs`). Any other write, such as
 the locale sync the app fires on every page load, is aborted and printed as
 `blocked`; the screens still load without it.
 
@@ -530,20 +531,28 @@ file paths and a few status lines, never the password.
   requires: `preview.gogocash.co/env-manifest.json` names
   `https://api-preview.gogocash.co`; that API's `/offer/deployment-proof`
   says `preview`; its `/offer/isolation-attestation` reports Firebase
-  `staging` and an isolated gate. The browser aborts any request to a
-  production host (`PRODUCTION_HOSTS` in `preview-member-lib.mjs`). The
-  browser's own Firebase key is bound to staging too: the password goes to
-  Firebase before it reaches the preview API, so every request to Firebase Auth
-  is held until its Web API key resolves, through Firebase's public
-  project-config answer, to the staging project (number `729804769570`, see
-  `apps/admin/docs/FIREBASE_STAGING_INTERNAL_REVIEW.md`). Another project's
-  key, or one that cannot be resolved, aborts the request, and the run refuses
-  before the password is typed.
+  `staging` and an isolated gate. The browser aborts every request the page
+  makes to a production host (`isProductionHost` in `preview-member-lib.mjs`:
+  every host the admin check refuses, the former beta hosts included, plus
+  production Firebase Hosting; case and trailing dots ignored). A redirect is
+  not checked: Playwright routes only the first request and Chrome follows the
+  redirect itself, and unlike the admin check this capture does not limit what
+  Chrome can resolve, so a preview response that redirected to production
+  would reach it. The browser's own Firebase key is bound to staging too: the
+  password goes to Firebase before it reaches the preview API, so every request
+  to Firebase Auth is held until its Web API key resolves, through Firebase's
+  public project-config answer, to the staging project (number
+  `729804769570`, see `apps/admin/docs/FIREBASE_STAGING_INTERNAL_REVIEW.md`).
+  Another project's key, or one that cannot be resolved, aborts the request,
+  and the run refuses before the password is typed.
 - **What a run changes.** The sign-in is a write: it opens a session for the
   member. Each run is a fresh browser, so it accepts the terms sheet again, and
   the log-in links that browser's consent id to the member on the server (an
-  account-link identity). Those rows stay after sign-out. Every other write is
-  aborted.
+  account-link identity). A token refresh (`/auth/refresh`) issues a new
+  token pair and makes the same link; the web app usually refreshes through
+  Firebase, so a short run rarely sends one. Those rows stay after sign-out,
+  and the tokens stay valid until they expire: sign-out revokes nothing on the
+  server. Every other write is aborted.
 - **Sign-out.** The web logout currently hangs on "signing out" in a fresh
   browser (`resolveCurrentWebPushDevice` awaits `serviceWorker.ready`, which
   never resolves with no service worker). The script waits 10 seconds, then

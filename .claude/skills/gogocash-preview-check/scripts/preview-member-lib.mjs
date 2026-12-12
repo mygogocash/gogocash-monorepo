@@ -7,6 +7,8 @@
  * refusal, not a warning.
  */
 
+import { isProductionHost as isAdminProductionHost, normalizeHost } from "./preview-check-lib.mjs";
+
 export const PREVIEW_WEB_HOST = "preview.gogocash.co";
 export const PREVIEW_API_ORIGIN = "https://api-preview.gogocash.co";
 export const PREVIEW_WEB_ORIGIN = `https://${PREVIEW_WEB_HOST}`;
@@ -16,19 +18,10 @@ export const KEYCHAIN_SERVICE = "gogocash-preview-test-member";
 export const DEFAULT_MEMBER_EMAIL = "pixel-test-member@example.com";
 
 /**
- * Hosts a capture run must never reach, even by a stray link or redirect.
- * The allow rule above is the real guard; this list makes a leak loud.
+ * Production Firebase Hosting. The capture refuses these on top of the admin
+ * check's production list, which has no Firebase hosts of its own.
  */
-export const PRODUCTION_HOSTS = Object.freeze([
-  "app.gogocash.co",
-  "www.gogocash.co",
-  "gogocash.co",
-  "api.gogocash.co",
-  "api-beta.gogocash.co",
-  "admin.gogocash.co",
-  "gogocash-7518f.firebaseapp.com",
-  "gogocash-7518f.web.app",
-]);
+const PRODUCTION_FIREBASE_HOSTS = Object.freeze(["gogocash-7518f.firebaseapp.com", "gogocash-7518f.web.app"]);
 
 /**
  * Firebase project number of `gogocash-staging`, the only Firebase project the
@@ -94,10 +87,17 @@ export function assertDistinctShots(pages) {
   }
 }
 
-/** True when a request host belongs to production (or a lookalike apex). */
+/**
+ * True when a request host belongs to production: every host the admin check
+ * refuses (the production and former beta web, API and admin hosts, and any
+ * `*-production.up.railway.app`), plus production Firebase Hosting. Case and
+ * trailing dots are ignored. The route guard checks each request the page
+ * makes. It does not see a redirect: Playwright routes the first request only
+ * and Chrome follows the redirect itself, so a preview response that redirects
+ * to production would reach it.
+ */
 export function isProductionHost(host) {
-  const h = String(host).toLowerCase();
-  return PRODUCTION_HOSTS.includes(h);
+  return isAdminProductionHost(host, PRODUCTION_FIREBASE_HOSTS);
 }
 
 /**
@@ -106,13 +106,17 @@ export function isProductionHost(host) {
  * "mark as read" cursor, the locale sync, the separate
  * `POST /pdpa/consent/account-link` repair request) cannot change the member's
  * data. Nothing visible depends on those, so they stay blocked. The allowed
- * `/auth/log-in` below is itself a write: its consent header makes the API
- * link this browser's consent id to the member, and that link stays after
- * sign-out. Blocking the separate request does not prevent it.
+ * `/auth/log-in` and `/auth/refresh` below are writes too: the log-in opens a
+ * session for the member and the refresh issues a new token pair, and each
+ * links this browser's consent id to the member when the request carries the
+ * `X-PDPA-Consent-ID` header. Signing out revokes no token on the server and
+ * undoes no link. Blocking the separate repair request does not prevent it.
  *
  * - `/pdpa/consent`: the terms and age sheet a fresh browser must accept
  *   before it signs in. Blocked, the app never reaches `/auth/log-in`.
- * - `/auth/log-in`, `/auth/refresh`: the sign-in and its token refresh.
+ * - `/auth/log-in`, `/auth/refresh`: the sign-in and its token refresh. The
+ *   web app usually refreshes through Firebase, so a short run rarely calls
+ *   `/auth/refresh`.
  * - `/withdraw/check`, `/withdraw/list-check`, `/withdraw/check-my-cashback`:
  *   POSTs that only read the balance (see the "a balance read" comments on
  *   their controller routes). Blocked, the home and wallet balances fail to
@@ -138,7 +142,7 @@ export function decideRequest({ method, url }) {
   const { hostname, pathname } = new URL(url);
   if (isProductionHost(hostname)) return "block";
   if (
-    hostname.toLowerCase() === new URL(PREVIEW_API_ORIGIN).hostname &&
+    normalizeHost(hostname) === new URL(PREVIEW_API_ORIGIN).hostname &&
     !READ_METHODS.has(String(method).toUpperCase()) &&
     !ALLOWED_API_WRITES.includes(pathname.replace(/\/+$/, ""))
   ) {
@@ -156,7 +160,7 @@ export function decideRequest({ method, url }) {
  */
 export function firebaseAuthKey(url) {
   const { hostname, pathname, searchParams } = new URL(url);
-  const host = hostname.toLowerCase();
+  const host = normalizeHost(hostname);
   const isAuth =
     FIREBASE_AUTH_HOSTS.includes(host) || (host === "www.googleapis.com" && pathname.startsWith("/identitytoolkit/"));
   return isAuth ? (searchParams.get("key") ?? "") : null;

@@ -26,12 +26,15 @@
  * - The password is read from the login keychain inside this process
  *   (service gogocash-preview-test-member, account = the member email) and goes
  *   only into the sign-in form. Never argv, logs, files, URLs or screenshots.
- * - Requests to production hosts are aborted in the browser, and so is every
- *   write to the preview API except the terms sheet, the sign-in and three
- *   balance-read POSTs (ALLOWED_API_WRITES).
- * - The sign-in is the one change it makes: it opens a session for the member
- *   and links this fresh browser's consent id to the member on the server. It
- *   then looks, and signs out.
+ * - Requests the page makes to production hosts are aborted in the browser, and
+ *   so is every write to the preview API except the terms sheet, the sign-in,
+ *   its token refresh and three balance-read POSTs (ALLOWED_API_WRITES). A
+ *   redirect is not checked: Playwright routes only the first request, and
+ *   Chrome follows the redirect itself.
+ * - The terms sheet and the sign-in are the changes it makes: the sign-in (and
+ *   a token refresh, if one is sent) opens a session for the member and links
+ *   this fresh browser's consent id to the member on the server. It then
+ *   looks, and signs out.
  * - --out must be new or empty. Screens are written to a staging directory
  *   beside it and moved into place only after sign-out is proven, so a failed
  *   run leaves nothing partial and two runs never mix.
