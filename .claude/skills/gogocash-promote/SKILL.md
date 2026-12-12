@@ -94,7 +94,7 @@ production".
 | --- | --- |
 | Push to `preview` or `production` | `cloudflare-workers.yml` redeploys the **web and admin Workers**, and only when the push touches their paths (the `on.push.paths` list in that file; its plan job narrows it to admin or web). `pre-deploy-verify.yml` runs on **every** push. `images.yml` and the migration workflow run only for their own paths. |
 | Push to `preview` | Also applies pending **preview** migrations (`postgres-migrate.yml`, when migration files changed). |
-| Push to `production` | Same Workers. Migrations: a **drift check only**. It applies nothing, and fails when migrations in the branch are not yet applied to the database. |
+| Push to `production` | Same Workers. Migrations: a **drift check only**, and only when the push changes a migration path (the migrations folder, the migration scripts or the workflow file). It applies nothing, and fails when migrations in the branch are not yet applied to the database. A push that changes none of those paths starts no check, so it says nothing about pending migrations. |
 | Dispatch `cloudflare-api-container.yml` | The only thing that deploys a container: the API (`lane=preview` or `lane=production`) or the worker (`lane=worker`). A push never does. |
 | Dispatch `postgres-migrate.yml` from `main` | A production migration: `mode=dry-run`, then `mode=apply`. |
 | Dispatch `promote.yml` | Runs only the production job: it moves the `production` branch to a preview SHA. It deploys nothing by itself. |
@@ -199,9 +199,11 @@ you described changed, ask again.
    A change under `apps/api/**`, `packages/**`, the root `package.json` or
    `package-lock.json`, or `.npmrc` (Pre-deploy verify's own API filter) changes
    the image, so both containers need a deploy. A new file under
-   `apps/api/src/data-access/postgres/migrations/` means a production migration
-   (step 2). The web and admin Workers follow the push by themselves, when their
-   paths changed.
+   `apps/api/src/data-access/postgres/migrations/` means step 2 will have
+   something to apply. Step 2 runs on every release even when this diff shows no
+   such file: a migration an earlier release left pending is not in this diff.
+   The web and admin Workers follow the push by themselves, when their paths
+   changed.
 3. **Quiet main.** Step 4 needs `origin/main` to equal `origin/production`, and
    the hourly promote moves preview at :17. Ask for no merges to `main` during
    the window.
@@ -231,9 +233,13 @@ process started with) must both equal the full `origin/preview` SHA ("Prove what
 runs"), and the `postgres-migrate.yml` run on the preview push, if one ran, is
 green. This is the proof that the API runs the commit. Pre-deploy verify is not.
 
-**Step 2 (needs the founder's go, twice). Apply the production migration, only
-when the release adds one.** Run this **before** Promote, so the new Workers
-never run ahead of the schema.
+**Step 2 (needs the founder's go, and a second go when something is pending).
+Check the production migrations with a dry run, and apply what it lists as
+pending.** Run this on **every** release, before Promote, so the new Workers
+never run ahead of the schema. A release that adds no migration file can still
+meet a pending one: a migration an earlier release left behind is not in this
+release's diff, and the push to `production` starts the drift check only when it
+changes a migration path. The dry run is the one check that always runs.
 Migrations stay compatible with the code that is still running (expand, then
 contract), because the old API keeps serving until step 4.
 
@@ -253,7 +259,8 @@ the release you described:
 
    If it prints a file, stop and tell the founder: those commits either go
    through preview first (restart from step 1) or the release waits.
-2. **Dry run.** Note `git rev-parse origin/main` as `<main-sha>`, then:
+2. **Dry run, on every release.** Note `git rev-parse origin/main` as
+   `<main-sha>`, then:
 
    ```bash
    depot ci dispatch --org rf185j2sr5 \
@@ -265,11 +272,31 @@ the release you described:
 
    The dry run reads production with the owner credential, so it needs its own
    go. Confirm the run is on `<main-sha>` ("Dispatching container deploys").
-   Read its log: it prints the `target` (`<host>/<database>`) and the migrations
-   it would apply, and it fails on any changed or missing record. Show both to
-   the founder.
-3. **Apply**, on a go that names that exact target. The check is chained to the
-   dispatch, so the apply cannot run on a `main` that moved after the dry run:
+   Read its log: it prints the `target` (`<host>/<database>`), every migration
+   file with its status (`applied`, `pending` or `changed`) and the counts. It
+   fails on any changed or missing record but **passes with files pending**, so
+   a green run does not mean there is nothing to apply: read `pending`. Show the
+   founder the target and the pending files, or that none are pending.
+3. **Compare what is pending with the release.** List the migration files the
+   release adds:
+
+   ```bash
+   git diff --name-only origin/production..<preview-sha> -- apps/api/src/data-access/postgres/migrations
+   ```
+
+   - Nothing pending: there is nothing to apply, even when the release adds a
+     file (it shows as `applied` when it was run by hand, for example). Report
+     the dry run as PASS with its counts and go on to Promote.
+   - Every pending file is one that command printed: go on to the apply. A file
+     it printed that is not pending was applied already.
+   - A pending file that command did not print, an earlier release's migration
+     that never reached production: stop and tell the founder, naming the files.
+     The apply would run them too, because it runs everything pending in
+     `main`'s tree. Whether to apply them now or hold the release is the
+     founder's call.
+4. **Apply**, only when the dry run listed pending files, on a go that names that
+   exact target and those files. The check is chained to the dispatch, so the
+   apply cannot run on a `main` that moved after the dry run:
 
    ```bash
    git fetch origin main \
@@ -299,7 +326,13 @@ row, under the runner's advisory lock
   dry run fails in its first step with `Missing Depot secret
   POSTGRES_PRODUCTION_MIGRATE_URL ...`. That failure is the check: do not list
   Depot secrets to look. Adding the secret is a credential change and is the
-  founder's.
+  founder's. While it is missing no dry run can run, so production's migration
+  state is **unchecked**, for a release that adds a migration file and for one
+  that does not. Tell the founder, report the check as SKIPPED, never PASS, and
+  leave the choice to them: add the secret, read
+  `SELECT name FROM public.schema_migrations ORDER BY name` themselves and
+  compare it with the files in the migrations folder, or accept an unchecked
+  state for this release.
 - **By hand (only on the founder's explicit choice for this release).** The
   founder used it on 12 Dec 2026 for migration 0067. One transaction on the
   production Neon database, with the statements in this order:
@@ -351,7 +384,9 @@ After dispatching, prove each step yourself:
    `.depot/check-run-apps.json`. The SHA now has a `Pre-deploy verify` run from
    the preview push and one from the production push: wait for both, as
    "Status" explains. A migration drift check that fails here means step 2 was
-   skipped or did not finish.
+   skipped or did not finish. An absent one proves nothing: it starts only for a
+   push that changes a migration path, and step 2's dry run is the check that
+   always runs.
 3. If the promoted range touched web or admin paths, confirm a
    `cloudflare-workers.yml` run exists for the production SHA. How Depot
    evaluates `on.push.paths` for a multi-commit fast-forward is not documented
@@ -417,9 +452,12 @@ only with HTTP `200` as well as the SHA in the header: the API controller answer
 `503` with the same header when it cannot start the container.
 Report each check as PASS, FAIL or SKIPPED, with the command, as in the repo's
 handoff format. The worker status read proves the Worker version and a started
-container, not worker health or the process version: report those two as
-SKIPPED, with that reason, unless the founder supplies the read described in
-"Prove what runs". Never PASS them from the status alone.
+container, not worker health or the process version. Report worker health as
+SKIPPED, with that reason, unless the founder supplies the Worker log evidence
+described in "Prove what runs", and the process version and the crons' liveness
+as SKIPPED unless the founder supplies the heartbeat read described there. Never
+PASS any of them from the status alone, and never PASS health from the
+heartbeat.
 
 ### Dispatching container deploys
 
@@ -552,27 +590,50 @@ curl -sS https://app.gogocash.co/env-manifest.json | jq -r .commit
       process was replaced after the deploy, still not that it is healthy. A
       null or older value proves nothing either way and is not a failed
       release.
-    - Health and the process version, read from something other than the
-      controller, come from the worker's own heartbeat. While it owns the crons
-      the worker upserts one row of the Postgres table `scheduler_heartbeats`
-      every 30 seconds (`apps/api/src/ops-alert/scheduler-heartbeat.writer.ts`):
-      `id` is the Cloudflare service name, `beat_at` the last beat and `boot_at`
-      when this process started. The production worker runs with the scheduler
-      lock on, so a new process beats only once it holds the lock (a 60 second
-      lease): allow two minutes after it boots. A row with a `beat_at` in the
-      last two minutes and a `boot_at` later than the end of the deploy step
-      shows a replaced process that is alive and reaching Postgres. Exactly one
-      row should be beating: two would mean two services run the crons. It is a
-      read of production data, so ask the founder to run it, read-only:
-      `SELECT id, boot_at, beat_at, now() AS read_at FROM public.scheduler_heartbeats ORDER BY beat_at DESC`
+    - The process version and whether the crons are alive, read from something
+      other than the controller, come from the worker's own heartbeat. While it
+      owns the crons the worker upserts one row of the Postgres table
+      `scheduler_heartbeats` every 30 seconds
+      (`apps/api/src/ops-alert/scheduler-heartbeat.writer.ts`): `id` is the
+      service name of the process that wrote it (`gogocash-worker` for the
+      production worker), `beat_at` the last beat and `boot_at` when this
+      process started. The production worker runs with the scheduler lock on,
+      so a new process beats only once it holds the lock (a 60 second lease):
+      allow two minutes after it boots. It is a read of production data, so ask
+      the founder to run it, read-only, as two statements. The worker's row:
+      `SELECT id, boot_at, beat_at, now() AS read_at FROM public.scheduler_heartbeats WHERE id = 'gogocash-worker'`
+      and every other row:
+      `SELECT id, boot_at, beat_at, now() AS read_at FROM public.scheduler_heartbeats WHERE id <> 'gogocash-worker' ORDER BY beat_at DESC`
+      A worker row with a `beat_at` in the last two minutes and a `boot_at`
+      later than the end of the deploy step shows a replaced process that owns
+      the crons and reaches Postgres. No worker row, or a `beat_at` older than
+      two minutes once the process has had two minutes to boot, is a FAIL for
+      the crons. A fresh row under another `id` is a second service running the
+      crons: report it, and never count it as evidence for the worker.
+    - **The heartbeat is not worker health.** The writer checks that this
+      process owns the crons and writes to Postgres. It never calls the
+      container's `/health` listener, so a worker whose listener hangs can keep
+      beating. The listener is reached by the controller's own probe: every
+      keep-warm tick (the cron runs every 4 minutes) and every restart waits for
+      `GET /health` to answer 2xx within the 60 second ready timeout, and a tick
+      where that fails ends with the error `Scheduled warmup failed (...)`. So
+      the evidence for the listener is Cloudflare's logs of the `gogocash-worker`
+      Worker: at least one tick after the deploy, and none of them failed. The
+      deploy workflow sets `observability.enabled` in the Worker's generated
+      config, so Workers Logs list each cron run under its schedule, and
+      `wrangler tail gogocash-worker` streams the Worker's console and exception
+      logs live. The repo does not show how a failed tick prints, so the founder
+      reads what the logs show; the founder owns that read.
     - Cloudflare's own record of the application's instances
       (`wrangler containers instances <application id>`, or the dashboard) is a
       second source for "started after the deploy" and says nothing about
       health. The repo does not say which fields it carries, so read what it
       prints.
-    - Without the heartbeat read, report worker health as SKIPPED, with that
-      reason, never PASS. The process version needs the heartbeat, a
-      `lastStartedAt` later than the deploy step, or the Cloudflare record;
+    - Report worker health PASS only with that log evidence. Without it, report
+      it as SKIPPED, with that reason, never PASS from the heartbeat or the
+      status. Report the crons' liveness PASS only with the worker-row read,
+      SKIPPED without it. The process version needs the worker row's `boot_at`,
+      a `lastStartedAt` later than the deploy step, or the Cloudflare record;
       with none of them it is SKIPPED too.
     - Redeploying a commit that is already live replaces nothing, so there
       `lastStartedAt` may stay as it was.
