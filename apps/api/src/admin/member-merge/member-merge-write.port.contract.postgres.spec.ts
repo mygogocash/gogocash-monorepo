@@ -120,6 +120,7 @@ describePostgres('PostgresMemberMergeWriteAdapter (PostgreSQL 19)', () => {
              NULL::timestamptz AS deletion_requested_at,
              NULL::timestamptz AS deletion_scheduled_for,
              NULL::text AS merged_into_user_id, NULL::text[] AS merged_account_ids,
+             NULL::jsonb AS merged_into_user_id_raw, NULL::text AS referred_by,
              NULL::bigint AS withdraw_lock_seq,
              NULL::bigint AS quest_task_award_lock_seq,
              NULL::bigint AS session_version,
@@ -202,12 +203,31 @@ describePostgres('PostgresMemberMergeWriteAdapter (PostgreSQL 19)', () => {
         const mergedAccounts = Array.isArray(row.merged_account_ids)
           ? (row.merged_account_ids as unknown[]).map(asHex)
           : null;
+        // A pointer that is not an account id is kept raw, as the copy from
+        // MongoDB stores it.
+        const pointer = row.merged_into_user_id;
+        const pointerHex =
+          pointer instanceof Types.ObjectId ||
+          (typeof pointer === 'string' && /^[0-9a-f]{24}$/i.test(pointer))
+            ? asHex(pointer)
+            : null;
+        const pointerRaw =
+          pointer === null || pointer === undefined || pointerHex !== null
+            ? null
+            : JSON.stringify(pointer);
+        const referredBy =
+          row.referred_by instanceof Types.ObjectId
+            ? row.referred_by.toHexString()
+            : typeof row.referred_by === 'string'
+              ? row.referred_by
+              : null;
 
         await exec.query(pgSql`
           INSERT INTO ${pgTable('users', schema)} (
             id, id_firebase, username, email, market,
             wallet_frozen, disabled, anonymized_at, deletion_requested_at,
-            deletion_scheduled_for, merged_into_user_id, merged_account_ids,
+            deletion_scheduled_for, merged_into_user_id, merged_into_user_id_raw,
+            merged_account_ids, referred_by,
             credit_score, withdraw_lock_seq, quest_task_award_lock_seq,
             session_version, sessions_revoked_at, mycashback_linked_ids_kind,
             stored_null_keys
@@ -222,8 +242,10 @@ describePostgres('PostgresMemberMergeWriteAdapter (PostgreSQL 19)', () => {
             ${row.anonymized_at instanceof Date ? row.anonymized_at.toISOString() : null}::timestamptz,
             ${row.deletion_requested_at instanceof Date ? row.deletion_requested_at.toISOString() : null}::timestamptz,
             ${row.deletion_scheduled_for instanceof Date ? row.deletion_scheduled_for.toISOString() : null}::timestamptz,
-            ${row.merged_into_user_id ? asHex(row.merged_into_user_id) : null},
+            ${pointerHex},
+            ${pointerRaw}::jsonb,
             ${mergedAccounts}::text[],
+            ${referredBy},
             ${row.credit_score ?? null},
             ${row.withdraw_lock_seq ?? null},
             ${row.quest_task_award_lock_seq ?? null},
@@ -397,6 +419,13 @@ describePostgres('PostgresMemberMergeWriteAdapter (PostgreSQL 19)', () => {
               row.merged_into_user_id,
               (v) => new Types.ObjectId(String(v)),
             );
+            if (
+              row.merged_into_user_id_raw !== null &&
+              row.merged_into_user_id_raw !== undefined
+            ) {
+              out.merged_into_user_id = row.merged_into_user_id_raw;
+            }
+            setField('referred_by', row.referred_by);
             const userLinks = linksByUser.get(String(row.id)) ?? [];
             if (userLinks.length > 0) {
               out.mycashback_linked_ids = userLinks;

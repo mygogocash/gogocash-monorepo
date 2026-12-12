@@ -1297,23 +1297,23 @@ const socialRewardMover: MemberMergeMover = {
  * (`referredByReader`), inside the merge's transaction, with the closed
  * account already pointing at the kept one. The merge writes that pointer
  * after the movers, so the walk sees the chains as they will be once it
- * commits. Friends this mover already moved read as moved (the session sees
- * its own writes).
+ * commits. Each hop is read through `MemberMergeWritePort.inviterRowIn` in
+ * the merge's own run (#9101), on MongoDB and PostgreSQL alike, so the walk
+ * sees every write the merge made before it.
  */
-function mergedReferredByReader(context: MemberMergeMoveContext) {
-  const users = modelsOf(context).users.collection;
+export function mergedReferredByReader(
+  context: Pick<MemberMergeMoveContext, 'keptId' | 'closedId' | 'inviterRow'>,
+) {
+  const { inviterRow } = context;
+  if (!inviterRow) {
+    throw new Error('member merge: the loop check needs its inviter read');
+  }
   return referredByReader({
     findById: (id) => ({
       select: () => ({
         lean: () => ({
           exec: async () => {
-            const row = (await users.findOne(
-              { _id: id as Types.ObjectId },
-              {
-                session: context.session,
-                projection: { _id: 1, referred_by: 1, merged_into_user_id: 1 },
-              },
-            )) as Row | null;
+            const row = await inviterRow(id as Types.ObjectId);
             return row && context.closedId.equals(String(row._id))
               ? { ...row, merged_into_user_id: context.keptId }
               : row;

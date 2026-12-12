@@ -10,6 +10,12 @@ import {
 } from 'src/data-access/postgres/pg-sql';
 import { sqlStateOf } from 'src/data-access/postgres/transaction-retry';
 import type { TransactionToken } from 'src/data-access/transaction.port';
+import {
+  PG_INVITER_LINK_COLUMNS,
+  pgInviterLink,
+  type PgInviterLinkRow,
+} from 'src/user/pg-sql';
+import type { InviterRow } from 'src/user/referral-chain';
 
 import {
   fromUtcIso,
@@ -468,6 +474,24 @@ export class PostgresMemberMergeWriteAdapter extends MemberMergeWritePort {
     if (row.market !== null) out.market = row.market;
     else if (hasNullKey(row.stored_null_keys, 'market')) out.market = null;
     return out;
+  }
+
+  async inviterRowIn(
+    tx: TransactionToken,
+    memberId: string,
+  ): Promise<InviterRow | null> {
+    const exec = requireTxExecutor(this.connection, tx);
+    const id = requireObjectIdHex(memberId, 'memberId');
+    // The columns and mapping of every inviter-chain read on PostgreSQL
+    // (`pgInviterLink`): a pointer the import kept raw comes back as stored,
+    // so the walk refuses it.
+    const row = await exec.queryOne<PgInviterLinkRow>(pgSql`
+      SELECT ${PG_INVITER_LINK_COLUMNS}
+      FROM ${this.usersTable}
+      WHERE id = ${id}
+      LIMIT 1
+    `);
+    return row ? pgInviterLink(row) : null;
   }
 
   async pointClosedAtKept(
