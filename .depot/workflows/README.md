@@ -45,7 +45,7 @@ release-age window.
 | Job class                                                    | Label                  |
 | ------------------------------------------------------------ | ---------------------- |
 | Heavy (app test shards / admin-test / mutation, advisory / real-Mongo spec shards) | `depot-ubuntu-24.04-8` |
-| Medium (api typecheck / app typecheck + lint / api test shards + join / delivery + delivery-api-shards / semgrep / bake; perf budgets; real-Mongo recorded nightly) | `depot-ubuntu-24.04-4` |
+| Medium (api typecheck / app typecheck + lint / api test shards + join / delivery + delivery-2 + delivery-api-shards / semgrep / bake; perf budgets; real-Mongo recorded nightly) | `depot-ubuntu-24.04-4` |
 | Light, installed (api lint / admin typecheck + lint / mcp / packages / repo-wide / gototrack / cache writer / gitleaks / trivy; E2E preview), since #7020 cut 3 | `depot-ubuntu-24.04`   |
 | Light (changes / workflows / ci-gate / knowledge / secrets; pre-deploy verify, smokes, Railway drift; real-Mongo spec plan and summary) | `depot-ubuntu-24.04`   |
 
@@ -65,6 +65,11 @@ release-age window.
   run alone in the `delivery-api-shards` job, not in the delivery suite's parallel run, where
   their load timed out a signal test (#6994).
 - **Admin** runs as three parallel jobs: typecheck, `lint:ci`, tests.
+- **Delivery guards** run as two jobs, `delivery` and `delivery-2`, each half of the
+  `test:delivery-scripts` files through `scripts/ci/delivery-suite.mjs --shard <i>/2`
+  (node's `--test-shard`, which must come before the file names). The one run took
+  about 7.5 minutes on 4 vCPU and finished last in every CI run it was in (GGC-2237).
+  Local `npm run test:delivery-scripts` and pre-push still run the whole suite.
 - **Knowledge** runs with plain `node` and no install. Its imports are Node
   built-ins and repo-local modules only; keep it that way or restore the install.
 - **Promote** runs hourly (Depot cost cut, 2026-11-11) and fast-forwards preview to
