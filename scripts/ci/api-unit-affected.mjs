@@ -25,6 +25,10 @@
 //               - the affected specs are at least half of all specs, so the
 //                 run costs about the same and the coverage thresholds can
 //                 still be checked;
+//               - the affected specs' absolute paths would not fit in one
+//                 shell command (MAX_JEST_ARG_BYTES): npm run hands jest its
+//                 arguments as one `sh -c` string, and Linux refuses a single
+//                 argument over 128 KiB, so the shard dies before jest starts;
 //               - fewer specs are affected than there are shards (SHARDS):
 //                 jest ends a shard that finds no spec before its reporters
 //                 write the files the join reads, and a change under
@@ -71,6 +75,13 @@ export const PIPELINE = [
 ];
 /** At or above this share of all specs, a pull request runs them all. */
 export const FULL_SHARE = 0.5;
+/**
+ * Above this many bytes of `--runTestsByPath` paths, a pull request runs every
+ * spec. npm run joins a script and its arguments into one `sh -c` string and
+ * Linux caps one argument at 128 KiB (MAX_ARG_STRLEN), so a longer list never
+ * starts jest. The margin leaves room for the script's own text.
+ */
+export const MAX_JEST_ARG_BYTES = 100_000;
 /** The api test shard jobs in .depot/workflows/ci.yml; every shard needs a spec. */
 export const SHARDS = 3;
 const SCOPES = ['full', 'affected'];
@@ -146,6 +157,10 @@ export function planUnitSpecs({
   if (picked.length < SHARDS) return full(`${picked.length} spec(s) affected, fewer than the ${SHARDS} shards`);
   if (picked.length >= total * FULL_SHARE) {
     return full(`${picked.length} of ${total} specs are affected, at least ${FULL_SHARE * 100}%`);
+  }
+  const argBytes = jestArgs({ scope: 'affected', specs: picked }, repoRoot).join(' ').length;
+  if (argBytes > MAX_JEST_ARG_BYTES) {
+    return full(`${picked.length} of ${total} specs are affected, too many paths for one command (${argBytes} bytes)`);
   }
   return { scope: 'affected', reason: `${picked.length} of ${total} specs are affected`, total, specs: picked };
 }

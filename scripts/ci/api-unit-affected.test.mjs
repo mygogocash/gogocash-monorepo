@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { FULL_SHARE, PIPELINE, SHARDS, jestArgs, main, parseNameStatusZ, planUnitSpecs, readPlan } from './api-unit-affected.mjs';
+import { FULL_SHARE, MAX_JEST_ARG_BYTES, PIPELINE, SHARDS, jestArgs, main, parseNameStatusZ, planUnitSpecs, readPlan } from './api-unit-affected.mjs';
 import { apiSpecFiles, planErrors } from './api-test-shards.mjs';
 import { apiGraph, moduleFileLookup } from './mongo-specs.mjs';
 
@@ -21,11 +21,26 @@ const read = (file) => readFileSync(join(repoRoot, file), 'utf8');
 
 test('a push, a schedule or a manual run takes every spec', () => {
   for (const event of ['push', 'schedule', 'workflow_dispatch', '']) {
-    const result = plan(event, modified('apps/api/src/common/escape-regex.ts'));
+    const result = plan(event, modified('apps/api/src/common/register-api-body-parsers.ts'));
     assert.equal(result.scope, 'full', event);
     assert.deepEqual(result.specs, []);
     assert.equal(result.total, specs.length);
   }
+});
+
+test('a pull request whose affected paths would not fit in one shell command takes every spec', () => {
+  const change = modified('apps/api/src/common/register-api-body-parsers.ts');
+  const affected = plan('pull_request', change);
+  assert.equal(affected.scope, 'affected', affected.reason);
+  // A checkout path long enough that the same specs' absolute paths pass the cap.
+  const longRoot = `/${'x'.repeat(Math.ceil(MAX_JEST_ARG_BYTES / affected.specs.length))}`;
+  assert.ok(jestArgs(affected, longRoot).join(' ').length > MAX_JEST_ARG_BYTES);
+  const result = planUnitSpecs({ event: 'pull_request', changed: change, repoRoot: longRoot, specs, graph, hasModuleFile });
+  assert.equal(result.scope, 'full');
+  assert.deepEqual(result.specs, []);
+  assert.match(result.reason, /too many paths for one command/);
+  // The cap stays under Linux's 128 KiB limit on one argument.
+  assert.ok(MAX_JEST_ARG_BYTES < 128 * 1024);
 });
 
 test('a pull request whose change cannot be read takes every spec', () => {
@@ -33,12 +48,12 @@ test('a pull request whose change cannot be read takes every spec', () => {
 });
 
 test('a pull request that changes one source file runs that module folder and its importers, not the whole suite', () => {
-  const result = plan('pull_request', modified('apps/api/src/common/escape-regex.ts'));
+  const result = plan('pull_request', modified('apps/api/src/common/register-api-body-parsers.ts'));
   assert.equal(result.scope, 'affected', result.reason);
-  assert.ok(result.specs.includes('src/common/escape-regex.spec.ts'), 'the file\'s own spec');
-  // An importer outside the module folder: this spec imports ../common/escape-regex.
-  assert.match(read('apps/api/src/catalog/commerce-security.spec.ts'), /from '\.\.\/common\/escape-regex'/);
-  assert.ok(result.specs.includes('src/catalog/commerce-security.spec.ts'), 'a spec that imports the changed file');
+  assert.ok(result.specs.includes('src/common/register-api-body-parsers.spec.ts'), 'the file\'s own spec');
+  // An importer outside the module folder: this spec imports ../../common/register-api-body-parsers.
+  assert.match(read('apps/api/src/email/resend-webhook/resend-webhook.http.spec.ts'), /from '\.\.\/\.\.\/common\/register-api-body-parsers'/);
+  assert.ok(result.specs.includes('src/email/resend-webhook/resend-webhook.http.spec.ts'), 'a spec that imports the changed file');
   assert.ok(result.specs.length >= SHARDS && result.specs.length < specs.length * FULL_SHARE, `${result.specs.length} of ${specs.length}`);
   assert.ok(result.specs.every((spec) => spec.startsWith('src/') && spec.endsWith('.spec.ts')));
   assert.equal(new Set(result.specs).size, result.specs.length, 'no spec twice');
@@ -46,21 +61,21 @@ test('a pull request that changes one source file runs that module folder and it
 });
 
 test('a changed spec runs, and a change outside apps/api that nothing names runs no extra spec', () => {
-  const alone = plan('pull_request', modified('apps/api/src/common/escape-regex.spec.ts'));
-  const withDocs = plan('pull_request', modified('apps/api/src/common/escape-regex.spec.ts', 'docs/some-note-nobody-reads.md'));
+  const alone = plan('pull_request', modified('apps/api/src/common/register-api-body-parsers.spec.ts'));
+  const withDocs = plan('pull_request', modified('apps/api/src/common/register-api-body-parsers.spec.ts', 'docs/some-note-nobody-reads.md'));
   assert.equal(alone.scope, 'affected');
-  assert.ok(alone.specs.includes('src/common/escape-regex.spec.ts'));
+  assert.ok(alone.specs.includes('src/common/register-api-body-parsers.spec.ts'));
   assert.deepEqual(withDocs.specs, alone.specs);
 });
 
 test('a deletion or rename under apps/api takes every spec: a spec that still imports the old path has no edge', () => {
   for (const status of ['D', 'R100']) {
-    const result = plan('pull_request', [{ status, file: 'apps/api/src/common/escape-regex.ts' }]);
+    const result = plan('pull_request', [{ status, file: 'apps/api/src/common/register-api-body-parsers.ts' }]);
     assert.equal(result.scope, 'full', status);
     assert.match(result.reason, /is deleted or renamed$/);
   }
   // A deletion outside apps/api does not.
-  assert.equal(plan('pull_request', [{ status: 'D', file: 'docs/gone.md' }, ...modified('apps/api/src/common/escape-regex.ts')]).scope, 'affected');
+  assert.equal(plan('pull_request', [{ status: 'D', file: 'docs/gone.md' }, ...modified('apps/api/src/common/register-api-body-parsers.ts')]).scope, 'affected');
 });
 
 test('the api test pipeline, the install files, apps/api outside src and test, and a jest-loaded file take every spec', () => {
@@ -73,7 +88,7 @@ test('the api test pipeline, the install files, apps/api outside src and test, a
     'apps/api/tsconfig.json',
     'apps/api/src/test-support/neutralize-dotenv.ts',
   ]) {
-    const result = plan('pull_request', modified('apps/api/src/common/escape-regex.ts', file));
+    const result = plan('pull_request', modified('apps/api/src/common/register-api-body-parsers.ts', file));
     assert.equal(result.scope, 'full', file);
     assert.match(result.reason, new RegExp(file.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')), file);
   }
@@ -180,7 +195,7 @@ test('the change reader keeps every path as git stores it, a Thai name or a tab 
   assert.deepEqual(parseNameStatusZ(''), []);
   assert.throws(() => parseNameStatusZ('M\0'), /odd number of fields/);
   // So a deleted Thai-named file under apps/api takes every spec.
-  const result = plan('pull_request', [...parseNameStatusZ(`D\0${thai}\0`), ...modified('apps/api/src/common/escape-regex.ts')]);
+  const result = plan('pull_request', [...parseNameStatusZ(`D\0${thai}\0`), ...modified('apps/api/src/common/register-api-body-parsers.ts')]);
   assert.equal(result.scope, 'full');
   assert.match(result.reason, /is deleted or renamed$/);
 });
