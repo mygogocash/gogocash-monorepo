@@ -17,9 +17,17 @@ import { parseTarget } from "./neon-tcp-probe.mjs";
 import {
   DEFAULT_RUNTIME_ROLES,
   PG_IDENTIFIER_REGEX,
+  ROLE_NAMES,
   verifyConnectionTlsAndChannelBinding,
   verifyRolePrivileges,
 } from "./postgres-roles.mjs";
+
+/** Roles of the model that never run the app, so never a runtime role. */
+const FIXED_ROLES = new Map([
+  [ROLE_NAMES.migrator, "the migrator"],
+  [ROLE_NAMES.apiRwGroup, "the app group"],
+  [ROLE_NAMES.readonly, "the read-only role"],
+]);
 
 const DEFAULT_REPO_ROOT = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -249,6 +257,12 @@ function parseRuntimeRoles(raw) {
   if (!roles.every((role) => PG_IDENTIFIER_REGEX.test(role))) {
     throw new Error(
       "Invalid --runtime-roles: each runtime role name must match /^[a-z][a-z0-9_]{1,40}$/",
+    );
+  }
+  const fixed = roles.find((role) => FIXED_ROLES.has(role));
+  if (fixed) {
+    throw new Error(
+      `Invalid --runtime-roles: ${fixed} is ${FIXED_ROLES.get(fixed)}, not a runtime role`,
     );
   }
   return roles;

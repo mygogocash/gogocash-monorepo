@@ -20,7 +20,7 @@ All application and CI roles are non-superuser (`NOSUPERUSER NOCREATEDB NOCREATE
 
 Provisioning (`provisionPostgresRoles`) is idempotent, revokes `PUBLIC` defaults, grants explicit DML on existing tables/sequences, and registers `ALTER DEFAULT PRIVILEGES FOR ROLE gogocash_migrator` so future migrations automatically grant DML to `gogocash_api_rw` and `SELECT` to `gogocash_readonly`.
 
-The one exception is `schema_migrations`, the migration record: the app roles keep `SELECT` on it, and of the roles above only `gogocash_migrator` may write it. Provisioning revokes `INSERT`, `UPDATE`, `DELETE` and `TRUNCATE` on it from `gogocash_api_rw` and the logins, and `verifyRolePrivileges` reports any of them that can still write it.
+The one exception is `schema_migrations`, the migration record: the app roles keep `SELECT` on it, and of the roles above only `gogocash_migrator` may write it. Provisioning revokes `INSERT`, `UPDATE`, `DELETE` and `TRUNCATE` on it from `gogocash_api_rw` and the logins, and `verifyRolePrivileges` reports any app role, `gogocash_readonly` included, that can still write it, even through a grant on one column.
 
 The cutover runbook starts the API on `gogocash_api_a` and the worker on `gogocash_worker` ([neon-production-cutover](./neon-production-cutover.md), step 13). The API's live slot changes at every rotation, so read it from the database (rotation step 1), never from a secret.
 
@@ -38,10 +38,10 @@ A changed `POSTGRES_URL` restarts the API container. The container controller fi
 
 1. **Identify active vs. standby slot:** Ask the database which login the API's connections use, not a secret: `SELECT usename, count(*) FROM pg_stat_activity WHERE usename IN ('gogocash_api_a', 'gogocash_api_b') GROUP BY usename`. An empty result means the API holds no open connection, so check its health before rotating. Suppose `gogocash_api_a` is active and `gogocash_api_b` is the target.
 2. **Prepare incoming slot (`gogocash_api_b`):** Generate a high-entropy password (`>= 24` bytes CSPRNG) without storing or printing it in shell history or logs, then run `prepareRotationRole(adminPool, { roleName: 'gogocash_api_b', password, schema: 'public' })`.
-3. **Pre-check, no table granted to only one login of the pair:** Both logins must reach the same tables. A table that only one of them can use makes the API fail with `42501` as soon as it runs as the other. With both roles in place, run this read-only query as an admin login. It must return zero rows:
+3. **Pre-check, no table or sequence that only one login of the pair can use:** Both logins must reach the same tables and sequences. A relation that only one of them can use makes the API fail with `42501` as soon as it runs as the other, whether the difference comes from a direct grant or from a role only one login belongs to. With both roles in place, run this read-only query as an admin login. It must return zero rows:
 
    ```sql
-   SELECT c.oid::regclass AS table_name,
+   SELECT c.oid::regclass AS relation,
           p.privilege,
           has_table_privilege('gogocash_api_a', c.oid, p.privilege) AS api_a,
           has_table_privilege('gogocash_api_b', c.oid, p.privilege) AS api_b
@@ -49,18 +49,30 @@ A changed `POSTGRES_URL` restarts the API container. The container controller fi
    JOIN pg_namespace AS n ON n.oid = c.relnamespace
    CROSS JOIN (VALUES ('SELECT'), ('INSERT'), ('UPDATE'), ('DELETE')) AS p(privilege)
    WHERE n.nspname = 'public'
-     AND c.relkind IN ('r', 'p')
+     AND c.relkind IN ('r', 'p', 'v', 'm', 'f')
      AND has_table_privilege('gogocash_api_a', c.oid, p.privilege)
          IS DISTINCT FROM has_table_privilege('gogocash_api_b', c.oid, p.privilege)
+   UNION ALL
+   SELECT c.oid::regclass,
+          p.privilege,
+          has_sequence_privilege('gogocash_api_a', c.oid, p.privilege),
+          has_sequence_privilege('gogocash_api_b', c.oid, p.privilege)
+   FROM pg_class AS c
+   JOIN pg_namespace AS n ON n.oid = c.relnamespace
+   CROSS JOIN (VALUES ('USAGE'), ('SELECT'), ('UPDATE')) AS p(privilege)
+   WHERE n.nspname = 'public'
+     AND c.relkind = 'S'
+     AND has_sequence_privilege('gogocash_api_a', c.oid, p.privilege)
+         IS DISTINCT FROM has_sequence_privilege('gogocash_api_b', c.oid, p.privilege)
    ORDER BY 1, 2;
    ```
 
-   A row is a table and a privilege that one login holds and the other does not, usually a `GRANT` made to a single login instead of to `gogocash_api_rw`. Move the grant to the group (`GRANT ... TO gogocash_api_rw`, then `REVOKE` it from the login) and run the query again. Do not go on while it returns a row.
+   A row is a relation and a privilege that one login holds and the other does not, usually a `GRANT` made to a single login instead of to `gogocash_api_rw`. If the group is meant to hold the privilege (`SELECT`, `INSERT`, `UPDATE` or `DELETE` on a table, `USAGE` or `SELECT` on a sequence, only `SELECT` on `schema_migrations`), move the grant to the group (`GRANT ... TO gogocash_api_rw`, then `REVOKE` it from the login). Otherwise revoke it from the login. If the login holds it through another role, remove that membership. Run the query again. Do not go on while it returns a row. `verifyRolePrivileges` (step 8) makes the same comparison, grants on single columns included, whenever both logins can log in.
 4. **Validate connection string:** Run `verifyConnectionTlsAndChannelBinding(url)` before updating the secret (must specify `sslmode=verify-full` and `channel_binding=require`, with no `uselibpqcompat`).
 5. **Switch the secret:** Set `POSTGRES_URL` on the API's Worker to the `gogocash_api_b` connection string with `wrangler secret put POSTGRES_URL`, giving the value at the hidden prompt or on stdin, never as an argument. The controller restarts the container on its next check, as described above: the new process connects as `gogocash_api_b`, and the connections opened as `gogocash_api_a` close when the old container is destroyed.
 6. **Drain check:** Confirm zero remaining connections for `gogocash_api_a` in `pg_stat_activity` (`SELECT count(*) FROM pg_stat_activity WHERE usename = 'gogocash_api_a'`).
 7. **Retire outgoing slot (`gogocash_api_a`):** Execute `retireRotationRole(adminPool, { oldRoleName: 'gogocash_api_a', schema: 'public', drop: true })`, which sets `NOLOGIN`, revokes group/schema/table/database privileges, and drops the outgoing role cleanly.
-8. **Post-rotation verification:** Run `verifyRolePrivileges(adminPool, { schema: 'public', runtimeRoles: ['gogocash_api_b', 'gogocash_worker'] })`, naming the API login now in use, and confirm it returns `ok: true` and health checks remain green. It checks each role's `LOGIN` or `NOLOGIN`, that each runtime login inherits `gogocash_api_rw`, that no table or sequence is granted to only one login of the pair (the class step 3 looks for), and that neither `gogocash_api_rw` nor a runtime login can write `schema_migrations`. The readiness check runs the same function: pass `--runtime-roles=gogocash_api_b,gogocash_worker` to it.
+8. **Post-rotation verification:** Run `verifyRolePrivileges(adminPool, { schema: 'public', runtimeRoles: ['gogocash_api_b', 'gogocash_worker'] })`, naming the API login now in use, and confirm it returns `ok: true` and health checks remain green. It checks each role's `LOGIN` or `NOLOGIN`, that each runtime login inherits `gogocash_api_rw` and belongs to no other role (so none can `SET ROLE` to `gogocash_migrator`), that no table or sequence is granted to, or owned by, only one login of the pair (the class step 3 looks for), and that no app role, `gogocash_readonly` included, can write `schema_migrations`. While both logins can still log in, it also compares the two as step 3 does. The readiness check runs the same function: pass `--runtime-roles=gogocash_api_b,gogocash_worker` to it.
 
 For `gogocash_migrator`, `gogocash_worker`, and `gogocash_readonly`, change the password with `setRolePassword` in a scheduled maintenance window, then update every secret that holds that role's connection string: `POSTGRES_URL` on the worker's own Worker for `gogocash_worker` (its container restarts the same way), and, between runs, the Depot CI secrets read by the workflows that use `gogocash_migrator` or `gogocash_readonly`.
 

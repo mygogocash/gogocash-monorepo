@@ -60,6 +60,23 @@ function answerRoleCatalog(sql, params, drift) {
   if (sql.includes("aclexplode")) {
     return { rows: drift.oneLoginGrants ?? [] };
   }
+  // The comparison of the two rotation logins, run while both can log in.
+  if (sql.includes("has_sequence_privilege")) {
+    return { rows: drift.slotGaps ?? [] };
+  }
+  if (sql.includes("'MEMBER'")) {
+    // Each app login belongs to the app group, as provisioning leaves it.
+    return {
+      rows: present(params[0])
+        .filter(
+          (role) => role !== "gogocash_api_rw" && role !== "gogocash_readonly",
+        )
+        .map((member_name) => ({
+          member_name,
+          granted_name: "gogocash_api_rw",
+        })),
+    };
+  }
   if (sql.includes("has_table_privilege")) {
     const writers = new Set(drift.migrationWriters ?? []);
     return {
@@ -70,6 +87,8 @@ function answerRoleCatalog(sql, params, drift) {
         can_update: writers.has(rolname),
         can_delete: writers.has(rolname),
         can_truncate: false,
+        can_insert_column: writers.has(rolname),
+        can_update_column: writers.has(rolname),
       })),
     };
   }
@@ -188,6 +207,20 @@ test("parses CLI flags and refuses secrets or URIs passed on argv", async () => 
     ["--runtime-roles"],
   ]) {
     assert.throws(() => mod.parseReadinessArgs(args), /runtime role/i);
+  }
+  // A fixed role of the model is never a runtime login: as one, the app
+  // group would be checked for LOGIN instead of NOLOGIN.
+  for (const [role, what] of [
+    ["gogocash_migrator", "the migrator"],
+    ["gogocash_api_rw", "the app group"],
+    ["gogocash_readonly", "the read-only role"],
+  ]) {
+    assert.throws(
+      () => mod.parseReadinessArgs([`--runtime-roles=gogocash_api_a,${role}`]),
+      {
+        message: `Invalid --runtime-roles: ${role} is ${what}, not a runtime role`,
+      },
+    );
   }
 
   const secretArgs = [
@@ -367,23 +400,35 @@ test("verifies --check-db read-only Postgres 19 version, SSL, the role model, an
   assert.equal(checkMap.get("DB_MIGRATIONS")?.status, "PASS");
 
   // The roles step is verifyRolePrivileges: it reads login flags, schema
-  // access, the rotation-pair ACLs and the schema_migrations privileges.
+  // access, memberships, the rotation-pair ACLs, the comparison of the two
+  // rotation logins (both can log in here) and the schema_migrations
+  // privileges.
   const roleCalls = healthyPool.calls.filter(({ sql }) =>
     [
       "rolcanlogin",
       "has_schema_privilege",
+      "'MEMBER'",
       "aclexplode",
+      "has_sequence_privilege",
       "has_table_privilege",
     ].some((marker) => sql.includes(marker)),
   );
-  assert.equal(roleCalls.length, 4);
+  assert.equal(roleCalls.length, 6);
   const flagsCall = roleCalls.find(({ sql }) => sql.includes("rolcanlogin"));
   for (const role of DEFAULT_RUNTIME) {
     assert.equal(flagsCall.params[0].includes(role), true, role);
   }
   assert.deepEqual(
-    roleCalls.find(({ sql }) => sql.includes("has_table_privilege")).params,
-    ["public", "schema_migrations", ["gogocash_api_rw", ...DEFAULT_RUNTIME]],
+    roleCalls.find(({ sql }) => sql.includes("has_sequence_privilege")).params,
+    ["public", ["gogocash_api_a", "gogocash_api_b"]],
+  );
+  assert.deepEqual(
+    roleCalls.find(({ params }) => params[1] === "schema_migrations").params,
+    [
+      "public",
+      "schema_migrations",
+      ["gogocash_api_rw", "gogocash_readonly", ...DEFAULT_RUNTIME],
+    ],
   );
 
   // After a rotation the API runs on slot B: --runtime-roles names it.
@@ -430,7 +475,18 @@ test("verifies --check-db read-only Postgres 19 version, SSL, the role model, an
           relname: "admin_access_requests",
           relkind: "r",
           grantee: "gogocash_api_a",
-          privileges: "DELETE, INSERT, SELECT, UPDATE",
+          owned: false,
+          privileges: ["DELETE", "INSERT", "SELECT", "UPDATE"],
+        },
+      ],
+      // The same grant seen by the comparison of the two logins: reported
+      // once, as the direct grant above.
+      slotGaps: [
+        {
+          relname: "admin_access_requests",
+          relkind: "r",
+          holder: "gogocash_api_a",
+          privileges: ["DELETE", "INSERT", "SELECT", "UPDATE"],
         },
       ],
       migrationWriters: ["gogocash_api_rw", "gogocash_api_a"],
