@@ -11,11 +11,15 @@ import {
 import { randomUUID } from 'node:crypto';
 import { Types, isValidObjectId } from 'mongoose';
 
+import { POINT_IDEMPOTENCY_KEY_CONFLICT } from 'src/point/point-ledger-idempotency';
+import type { MemberLockedCreditRefusals } from 'src/point/point-store.port';
 import { PointService } from 'src/point/point.service';
 
 import {
   RewardedAdPermitPort,
+  type PermitSettledReason,
   type StoredRewardedAdPermit,
+  type UnsettledCursor,
 } from './rewarded-ad-permit.port';
 import { bangkokDayKey } from './rewarded-ads-day';
 import {
@@ -40,6 +44,7 @@ import {
   AD_REWARD_PERMIT_TTL_MS,
   AD_REWARD_PLACEMENT_DAILY_BONUS,
   adRewardIdempotencyKey,
+  isRewardedAdsEnabled,
   parseRewardedAdUnitAllowlist,
   parseRewardedAdsDailyCap,
   parseRewardedAdsPoints,
@@ -71,7 +76,51 @@ export type RewardedAdSsvResult = {
     | 'misconfigured'
     | 'already_doubled'
     | 'grant_ineligible'
-    | 'no_permit';
+    | 'no_permit'
+    | 'member_merged'
+    | 'member_closed'
+    | 'member_missing';
+};
+
+/**
+ * One settlement run, in counts only. `final` permits are marked settled
+ * without a write (their key holds another amount, a double lacks its amount,
+ * or the member was merged into another account, closed or is gone), or
+ * after a quest double whose reversal check a merge may have undercut;
+ * `failed` ones (a write that threw, or gave no answer within the per-permit
+ * bound) stay unmarked, for a later scan to reach again; `deferred` doubles
+ * wait for the double to be on. `stopped` when the run's signal ended it
+ * early (the cron's bound): it then leaves the walk's place as it was.
+ */
+export type RewardedAdsSettlementResult = {
+  skipped?: 'disabled' | 'misconfigured';
+  stopped?: 'deadline';
+  scanned: number;
+  settled: number;
+  final: number;
+  failed: number;
+  deferred: number;
+};
+
+/**
+ * How long a consumed permit belongs to its own callback before the sweep
+ * finishes it. The callback writes the points within seconds of consuming.
+ */
+const AD_REWARD_SETTLE_GRACE_MS = 10 * 60 * 1000;
+const SETTLE_PAGE_SIZE = 100;
+const SETTLE_MAX_PAGES = 10;
+/**
+ * After this many runs in a row that resumed the walk, one run retries from
+ * the oldest and leaves the walk's place to the run after it. So the oldest
+ * unpaid permits are retried at least every sixth run (an hour at the cron's
+ * 10 minutes), even while newer permits fill every run, and however many stay
+ * unpaid, the walk still reaches the newer ones.
+ */
+const SETTLE_RESUMES_BEFORE_RETRY = 5;
+/** The sweep's cursor before its oldest permit. */
+const SETTLE_FROM_OLDEST: UnsettledCursor = {
+  updatedAt: new Date(0),
+  permitId: '',
 };
 
 /** `GET /ads/rewarded/status` `double`: `null` while the double is off. */
@@ -97,6 +146,98 @@ type PermitLike = {
   grant_key?: string;
   expires_at: Date;
 };
+
+/**
+ * The amount a consumed daily permit pays: the one fixed when it was consumed,
+ * or today's rate for a permit consumed before amounts were stored.
+ */
+function dailyRewardPoints(
+  permit: StoredRewardedAdPermit,
+  todaysRate: number,
+): number {
+  const stored = permit.reward_points;
+  return typeof stored === 'number' &&
+    Number.isSafeInteger(stored) &&
+    stored >= 1
+    ? stored
+    : todaysRate;
+}
+
+/**
+ * How long the sweep waits on one permit before it moves to the next
+ * (#9046 review). A write with no answer must not hold back the permits
+ * after it: this one counts as failed and stays unmarked, so a later run
+ * finishes it under its own key. The write is not cancelled; if it lands
+ * late, it lands under that key and adds no second row. Well inside the
+ * cron's 5-minute run bound.
+ */
+const SETTLE_PERMIT_MAX_MS = 30_000;
+
+/** The sweep stopped waiting on one permit (`SETTLE_PERMIT_MAX_MS`). */
+class SettlePermitTimedOutError extends Error {
+  override readonly name = 'SettlePermitTimedOutError';
+}
+
+/**
+ * `work`'s answer, or a rejection once `ms` pass first. `work` keeps
+ * running: the race keeps a handler on it, so a late failure is not
+ * unhandled, and its timer never outlives the answer.
+ */
+async function settleWithin<T>(work: Promise<T>, ms: number): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  const bound = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new SettlePermitTimedOutError()), ms);
+  });
+  try {
+    return await Promise.race([work, bound]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** A locked write: paid (written now or already), or the member it cannot pay. */
+type LockedCredit =
+  'paid' | 'member_merged' | 'member_closed' | 'member_missing';
+
+/**
+ * The rule (founder decision, 12 Dec 2026, recorded in #9046): no rewarded-ad
+ * points to an account that is merged away, missing or closed (anonymized, or
+ * a deletion scheduled).
+ *
+ * The SSV callback's refusals under it: a merged or missing member is paid
+ * nothing. A closed member is still paid here, as before the callback took
+ * the member lock, until #9095 applies the closed part to the callback too.
+ */
+const CALLBACK_REFUSALS: MemberLockedCreditRefusals = { closed: false };
+/**
+ * The sweep's refusals, under the same rule (founder decision, 12 Dec 2026,
+ * recorded in #9046; first approved for the sweep in #9046 brief B, 11 Dec
+ * 2026): it pays late, so it skips a merged, closed or missing member.
+ */
+const SWEEP_REFUSALS: MemberLockedCreditRefusals = { closed: true };
+
+/**
+ * The error's class and code only (a Mongo number or a Postgres SQLSTATE),
+ * never an id or the message.
+ */
+export function describeError(error: unknown): string {
+  const name = error instanceof Error ? error.name : typeof error;
+  const code = (error as { code?: unknown } | null)?.code;
+  const plainCode =
+    typeof code === 'number' ||
+    (typeof code === 'string' && /^\w{1,40}$/.test(code));
+  return `name=${name}${plainCode ? ` code=${String(code)}` : ''}`;
+}
+
+function isPointKeyConflict(error: unknown): boolean {
+  if (!(error instanceof ConflictException)) return false;
+  const response = error.getResponse();
+  return (
+    typeof response === 'object' &&
+    response !== null &&
+    (response as { code?: unknown }).code === POINT_IDEMPOTENCY_KEY_CONFLICT
+  );
+}
 
 function invalidGrant(message: string): BadRequestException {
   return new BadRequestException({
@@ -154,6 +295,20 @@ function parsePermitRequest(
 @Injectable()
 export class RewardedAdsService {
   private readonly logger = new Logger(RewardedAdsService.name);
+  /**
+   * The settlement walk's place: after the last permit a run read when it
+   * spent its page budget or was told to stop, or null (the oldest) once a
+   * run reached the end. In memory only: a restart starts from the oldest,
+   * which is safe (each write is keyed), and each worker keeps its own.
+   */
+  private settleResumeAfter: UnsettledCursor | null = null;
+  /** Runs since the last one that started from the oldest. */
+  private settleResumedRuns = 0;
+  /**
+   * Runs started, so a run told to stop can tell whether a later run has
+   * started and taken over the walk's place (#9046 round 4).
+   */
+  private settleWalkRuns = 0;
 
   constructor(
     private readonly permits: RewardedAdPermitPort,
@@ -382,13 +537,18 @@ export class RewardedAdsService {
       permit.status === 'consumed' &&
       permit.ssv_transaction_id === verified.transaction_id
     ) {
-      if (isDouble) return this.replayDouble(permit, verified.user_id);
-      await this.mint(
+      if (isDouble) return this.replayDouble(permit, verified.user_id, now);
+      const credit = await this.mintUnderMemberLock(
         verified.user_id,
-        points,
+        dailyRewardPoints(permit, points),
         AD_REWARD_ACTION,
         idempotencyKey,
+        CALLBACK_REFUSALS,
       );
+      if (credit !== 'paid') {
+        return this.refusedCallback(permit.permit_id, credit, now);
+      }
+      await this.markSettled(permit.permit_id, now);
       return { ok: true, minted: true, replay: true };
     }
     if (permit.status === 'consumed') {
@@ -415,6 +575,7 @@ export class RewardedAdsService {
       {
         ssvTransactionId: verified.transaction_id,
         pointIdempotencyKey: idempotencyKey,
+        rewardPoints: points,
       },
     );
     if (!claimed) {
@@ -423,19 +584,255 @@ export class RewardedAdsService {
         current?.status === 'consumed' &&
         current.ssv_transaction_id === verified.transaction_id
       ) {
-        await this.mint(
+        const credit = await this.mintUnderMemberLock(
           verified.user_id,
-          points,
+          dailyRewardPoints(current, points),
           AD_REWARD_ACTION,
           idempotencyKey,
+          CALLBACK_REFUSALS,
         );
+        if (credit !== 'paid') {
+          return this.refusedCallback(current.permit_id, credit, now);
+        }
+        await this.markSettled(current.permit_id, now);
         return { ok: true, minted: true, replay: true };
       }
       return { ok: true, minted: false, reason: 'permit_consumed' };
     }
 
-    await this.mint(verified.user_id, points, AD_REWARD_ACTION, idempotencyKey);
+    const credit = await this.mintUnderMemberLock(
+      verified.user_id,
+      points,
+      AD_REWARD_ACTION,
+      idempotencyKey,
+      CALLBACK_REFUSALS,
+    );
+    if (credit !== 'paid') {
+      return this.refusedCallback(permit.permit_id, credit, now);
+    }
+    await this.markSettled(permit.permit_id, now);
     return { ok: true, minted: true };
+  }
+
+  /**
+   * The callback consumed a permit whose member the locked write refused:
+   * merged into another account, or gone (closed too, if the callback ever
+   * refuses closed members). Nothing is paid, now or by the sweep: the permit
+   * is marked so the sweep leaves it, and the refusal is logged without ids.
+   */
+  private async refusedCallback(
+    permitId: string,
+    reason: Exclude<LockedCredit, 'paid'>,
+    now: Date,
+  ): Promise<RewardedAdSsvResult> {
+    await this.markSettled(permitId, now, reason);
+    this.logger.error(`rewarded_ads_ssv_unpaid reason=${reason}`);
+    return { ok: true, minted: false, reason };
+  }
+
+  /**
+   * C1: finish every permit the callback consumed but may not have paid. The
+   * callback consumes, then writes the points; a crash or a failed write in
+   * between left a consumed permit with no points. Each consumed permit with a
+   * ledger key, no settle mark and more than 10 minutes old is written again
+   * under its own key and amount (no change where the points landed), then
+   * marked. Ads off or misconfigured: nothing runs. Double off: doubles wait.
+   * An aborted `signal` (the cron's bound passed) stops the run before its
+   * next page read or permit. Unless a later run has started by then, the
+   * stopped run keeps the walk's place after the last permit it tried, as a
+   * run that spent its budget does, so the next run goes on past a slow
+   * stretch instead of starting it again. A permit with no answer within
+   * `permitMaxMs` counts as failed, and the run goes on to the next.
+   */
+  async settleUnsettledPermits(
+    now: Date = new Date(),
+    limits: {
+      pageSize?: number;
+      maxPages?: number;
+      signal?: AbortSignal;
+      permitMaxMs?: number;
+    } = {},
+  ): Promise<RewardedAdsSettlementResult> {
+    const result: RewardedAdsSettlementResult = {
+      scanned: 0,
+      settled: 0,
+      final: 0,
+      failed: 0,
+      deferred: 0,
+    };
+    if (!isRewardedAdsEnabled()) return { ...result, skipped: 'disabled' };
+    let points: number;
+    try {
+      ({ points } = this.requireMintConfig());
+    } catch {
+      return { ...result, skipped: 'misconfigured' };
+    }
+    this.settleWalkRuns += 1;
+    const walkRun = this.settleWalkRuns;
+    const pageSize = limits.pageSize ?? SETTLE_PAGE_SIZE;
+    const maxPages = limits.maxPages ?? SETTLE_MAX_PAGES;
+    const permitMaxMs = limits.permitMaxMs ?? SETTLE_PERMIT_MAX_MS;
+    const doubleOn = isRewardedAdsDoubleEnabled();
+    const before = new Date(now.getTime() - AD_REWARD_SETTLE_GRACE_MS);
+    // Resume the walk where a run spent its budget: permits that stay unpaid
+    // (a write that keeps failing, doubles while the double is off) then
+    // never hold back the ones after them. Reaching the end sends the walk
+    // back to the oldest. After SETTLE_RESUMES_BEFORE_RETRY resumed runs in a
+    // row, one run retries from the oldest and keeps the walk's place.
+    const retry =
+      this.settleResumeAfter !== null &&
+      this.settleResumedRuns >= SETTLE_RESUMES_BEFORE_RETRY;
+    const resumeFrom = retry ? null : this.settleResumeAfter;
+    let cursor = resumeFrom ?? SETTLE_FROM_OLDEST;
+    let lastTried: UnsettledCursor | null = null;
+    let reachedEnd = false;
+    let stopped = false;
+    const { signal } = limits;
+    for (let page = 0; page < maxPages; page += 1) {
+      if (signal?.aborted) {
+        stopped = true;
+        break;
+      }
+      const permits = await this.permits.findUnsettled(
+        cursor,
+        before,
+        pageSize,
+      );
+      for (const permit of permits) {
+        if (signal?.aborted) break;
+        result.scanned += 1;
+        if (permit.updatedAt instanceof Date) {
+          lastTried = {
+            updatedAt: permit.updatedAt,
+            permitId: permit.permit_id,
+          };
+        }
+        if (
+          permit.placement_id === AD_REWARD_PLACEMENT_DOUBLE_REWARD &&
+          !doubleOn
+        ) {
+          result.deferred += 1;
+          continue;
+        }
+        try {
+          result[
+            await settleWithin(
+              this.settlePermit(permit, points, now),
+              permitMaxMs,
+            )
+          ] += 1;
+        } catch (error) {
+          result.failed += 1;
+          this.logger.warn(
+            `rewarded_ads_settlement_failed ${describeError(error)}`,
+          );
+        }
+      }
+      if (signal?.aborted) {
+        stopped = true;
+        break;
+      }
+      const last = permits[permits.length - 1];
+      if (permits.length < pageSize || !(last?.updatedAt instanceof Date)) {
+        reachedEnd = true;
+        break;
+      }
+      cursor = { updatedAt: last.updatedAt, permitId: last.permit_id };
+    }
+    if (stopped) {
+      // The cron gave up on this run and freed its guard. Until a later run
+      // starts, this one still owns the walk's place: it keeps it after the
+      // last permit it tried (a retry run keeps it where it was) and counts
+      // itself, so a run that is always stopped never sends every next run
+      // back to the same slow stretch, and the retry from the oldest still
+      // comes round. A later run that has started owns the place, so this
+      // one leaves it alone (#9046 round 4).
+      if (walkRun === this.settleWalkRuns) {
+        if (!retry && lastTried !== null) this.settleResumeAfter = lastTried;
+        this.settleResumedRuns =
+          resumeFrom === null ? 0 : this.settleResumedRuns + 1;
+      }
+      result.stopped = 'deadline';
+      this.logger.warn(
+        `rewarded_ads_settlement_stopped scanned=${result.scanned} settled=${result.settled} final=${result.final} failed=${result.failed} deferred=${result.deferred}`,
+      );
+      return result;
+    }
+    if (reachedEnd) this.settleResumeAfter = null;
+    else if (!retry) this.settleResumeAfter = cursor;
+    this.settleResumedRuns =
+      resumeFrom === null ? 0 : this.settleResumedRuns + 1;
+    if (result.scanned > 0) {
+      this.logger.log(
+        `rewarded_ads_settlement scanned=${result.scanned} settled=${result.settled} final=${result.final} failed=${result.failed} deferred=${result.deferred}`,
+      );
+    }
+    return result;
+  }
+
+  /**
+   * One sweep permit: write its points again under its own key, then mark it.
+   * A key already bound to another amount, a double with no amount, or a
+   * member merged into another account, closed (anonymized or a deletion
+   * scheduled) or gone since the callback consumed the permit can never be
+   * paid here: marked final, logged without ids. The write takes the member
+   * lock with NOT_MERGED and refuses a closed member on the locked row, so it
+   * never lands on a merged or closed account; a key already paid still
+   * replays first. A quest double paid here whose member was merged before
+   * its reversal check could be trusted is marked final too
+   * (`double_reversal_unverified`): its points stand, logged for review.
+   */
+  private async settlePermit(
+    permit: StoredRewardedAdPermit,
+    todaysRate: number,
+    now: Date,
+  ): Promise<'settled' | 'final'> {
+    const userId = String(permit.user_id);
+    let reason: PermitSettledReason | null = null;
+    try {
+      if (permit.placement_id === AD_REWARD_PLACEMENT_DOUBLE_REWARD) {
+        const repaid = await this.repayDouble(permit, userId, SWEEP_REFUSALS);
+        if (repaid === 'incomplete') reason = 'double_incomplete';
+        else if (repaid === 'reversal_unverified') {
+          reason = 'double_reversal_unverified';
+        } else if (repaid !== 'paid') reason = repaid;
+      } else {
+        const credit = await this.mintUnderMemberLock(
+          userId,
+          dailyRewardPoints(permit, todaysRate),
+          AD_REWARD_ACTION,
+          permit.point_idempotency_key ?? '',
+          SWEEP_REFUSALS,
+        );
+        if (credit !== 'paid') reason = credit;
+      }
+    } catch (error) {
+      if (!isPointKeyConflict(error)) throw error;
+      reason = 'key_conflict';
+    }
+    await this.permits.markSettled(permit.permit_id, now, reason ?? undefined);
+    if (reason === null) return 'settled';
+    this.logger.error(`rewarded_ads_settlement_final reason=${reason}`);
+    return 'final';
+  }
+
+  /**
+   * Record that a permit's points are written (or refused, with `reason`),
+   * so the sweep leaves it. Best effort: a permit left unmarked is only
+   * written again under its own key (no change) and marked by the sweep.
+   */
+  private async markSettled(
+    permitId: string,
+    at: Date,
+    reason?: PermitSettledReason,
+  ): Promise<void> {
+    try {
+      await this.permits.markSettled(permitId, at, reason);
+    } catch (error) {
+      this.logger.warn(
+        `rewarded_ads_settle_mark_failed ${describeError(error)}`,
+      );
+    }
   }
 
   /**
@@ -497,20 +894,33 @@ export class RewardedAdsService {
         current?.status === 'consumed' &&
         current.ssv_transaction_id === verified.transaction_id
       ) {
-        return this.replayDouble(current, verified.user_id);
+        return this.replayDouble(current, verified.user_id, now);
       }
       return { ok: true, minted: false, reason: 'permit_consumed' };
     }
 
-    await this.mint(
+    const credit = await this.mintUnderMemberLock(
       verified.user_id,
       grant.rewardPoints,
       grant.action,
       grant.doubleLedgerKey,
+      CALLBACK_REFUSALS,
     );
-    if (grant.source === 'quest_task') {
-      await this.reverseDoubleAfterMint(permit.user_id, grant.identity);
+    if (credit !== 'paid') {
+      return this.refusedCallback(permit.permit_id, credit, now);
     }
+    const unverified =
+      grant.source === 'quest_task' &&
+      (await this.reverseDoubleAfterMint(permit.user_id, grant.identity)) ===
+        'unverified';
+    if (unverified) {
+      this.logger.error('rewarded_ads_double_reversal_unverified');
+    }
+    await this.markSettled(
+      permit.permit_id,
+      now,
+      unverified ? 'double_reversal_unverified' : undefined,
+    );
     return { ok: true, minted: true };
   }
 
@@ -518,7 +928,42 @@ export class RewardedAdsService {
   private async replayDouble(
     permit: StoredRewardedAdPermit,
     userId: string,
+    now: Date,
   ): Promise<RewardedAdSsvResult> {
+    const repaid = await this.repayDouble(permit, userId, CALLBACK_REFUSALS);
+    if (repaid === 'incomplete') {
+      this.logger.error('rewarded_ads_double_replay_incomplete');
+      return { ok: true, minted: false, reason: 'permit_consumed' };
+    }
+    if (repaid === 'reversal_unverified') {
+      this.logger.error('rewarded_ads_double_reversal_unverified');
+    } else if (repaid !== 'paid') {
+      return this.refusedCallback(permit.permit_id, repaid, now);
+    }
+    await this.markSettled(
+      permit.permit_id,
+      now,
+      repaid === 'reversal_unverified'
+        ? 'double_reversal_unverified'
+        : undefined,
+    );
+    return { ok: true, minted: true, replay: true };
+  }
+
+  /**
+   * Write a consumed double's points again from what its permit stored (the
+   * same row and amount), then reverse it if its quest task reward was.
+   * `incomplete` when the permit lacks the amount, key or source to do so.
+   * The write takes the member lock (`mintUnderMemberLock`), so it also
+   * answers a member it refuses, with nothing written.
+   * `reversal_unverified`: paid, but a merge landed before the reversal check
+   * could be trusted.
+   */
+  private async repayDouble(
+    permit: StoredRewardedAdPermit,
+    userId: string,
+    refusals: MemberLockedCreditRefusals,
+  ): Promise<'incomplete' | LockedCredit | 'reversal_unverified'> {
     const points = permit.reward_points;
     const key = permit.point_idempotency_key;
     const source = permit.grant_source;
@@ -528,19 +973,25 @@ export class RewardedAdsService {
       !key ||
       !isDoubleRewardSource(source)
     ) {
-      this.logger.error('rewarded_ads_double_replay_incomplete');
-      return { ok: true, minted: false, reason: 'permit_consumed' };
+      return 'incomplete';
     }
-    await this.mint(
+    const credit = await this.mintUnderMemberLock(
       userId,
       points as number,
       DOUBLE_REWARD_ACTIONS[source],
       key,
+      refusals,
     );
-    if (source === 'quest_task' && permit.grant_key) {
-      await this.reverseDoubleAfterMint(permit.user_id, permit.grant_key);
+    if (credit !== 'paid') return credit;
+    if (
+      source === 'quest_task' &&
+      permit.grant_key &&
+      (await this.reverseDoubleAfterMint(permit.user_id, permit.grant_key)) ===
+        'unverified'
+    ) {
+      return 'reversal_unverified';
     }
-    return { ok: true, minted: true, replay: true };
+    return 'paid';
   }
 
   /** Offers for the app; never able to fail the daily-bonus status. */
@@ -562,35 +1013,60 @@ export class RewardedAdsService {
     }
   }
 
-  private async mint(
+  /**
+   * Every rewarded-ad points write, the callback's and the sweep's (#9046):
+   * a key already paid replays first; a new row locks the member with
+   * NOT_MERGED and refuses any merge pointer, and a closed member when
+   * `refusals.closed`. A refused or missing member is answered, never
+   * written.
+   */
+  private async mintUnderMemberLock(
     userId: string,
     points: number,
     action: string,
     idempotencyKey: string,
-  ): Promise<void> {
-    await this.pointService.addPointsToUser(
+    refusals: MemberLockedCreditRefusals,
+  ): Promise<LockedCredit> {
+    const outcome = await this.pointService.addPointsUnderMemberLock(
       userId,
       points,
       AD_REWARD_CONVERSION_ID,
       action,
       idempotencyKey,
+      refusals,
     );
+    if (outcome === 'merged') return 'member_merged';
+    if (outcome === 'closed') return 'member_closed';
+    if (outcome === 'missing') return 'member_missing';
+    return 'paid';
   }
 
   /**
    * #4012: a double minted after its quest task reward was reversed is reversed
    * at once. Only the call that wrote the reversal row logs, and only the event
    * is logged, never an id.
+   *
+   * The check reads the award on the member the double paid. A merge that
+   * lands after the paying write moves this month's points rows, the award
+   * among them, to the kept account, and the check then finds none (#9046
+   * review). A merge pointer is set for good, so a member still unmerged after
+   * the check was unmerged during it: `checked`. Merged by then: `unverified`,
+   * for an operator to review on the kept account (the award's key names the
+   * closed account, so reading it there is the merge work's, slice B2).
    */
   private async reverseDoubleAfterMint(
     member: Types.ObjectId,
     identity: string,
-  ): Promise<void> {
+  ): Promise<'checked' | 'unverified'> {
     const { created } = await this.double.reverseDoubleIfAwardReversed(
       member,
       identity,
     );
     if (created) this.logger.warn('rewarded_ads_double_reversed_after_mint');
+    return (await this.pointService.memberMergeState(String(member))) ===
+      'merged'
+      ? 'unverified'
+      : 'checked';
   }
 
   private findOutstanding(userId: Types.ObjectId, now: Date) {

@@ -22,6 +22,28 @@ import type { RewardedAdPermitStatus } from './schemas/rewarded-ad-permit.schema
  * keeps them another way maps them in its adapter.
  */
 
+/**
+ * How long the settlement sweep's page read may run on the database (#9046
+ * review). Its index serves the read in milliseconds; this only ends a read
+ * the database never answers, well inside the cron's run bound.
+ */
+export const UNSETTLED_READ_MAX_MS = 20_000;
+
+/**
+ * Why a consumed permit was marked settled without the points it was
+ * consumed for, or (`double_reversal_unverified`) with points a person must
+ * check (#9046 review). Stored with the first settle mark, for operators to
+ * find the permit and its ledger key without any id in a log. A permit paid
+ * in full has none.
+ */
+export type PermitSettledReason =
+  | 'key_conflict'
+  | 'double_incomplete'
+  | 'member_merged'
+  | 'member_closed'
+  | 'member_missing'
+  | 'double_reversal_unverified';
+
 /** A permit as stored. */
 export type StoredRewardedAdPermit = {
   permit_id: string;
@@ -36,10 +58,28 @@ export type StoredRewardedAdPermit = {
   /** Double reward only: the grant's source and identity, fixed at issue. */
   grant_source?: string;
   grant_key?: string;
-  /** Double reward only: the points it pays, fixed at consume. */
+  /**
+   * The points the permit pays, fixed when its callback consumes it (a
+   * double's from issue too). A daily-bonus permit consumed before the
+   * amount was stored has none.
+   */
   reward_points?: number;
   createdAt?: Date;
   updatedAt?: Date;
+};
+
+/**
+ * Where the settlement sweep's read resumes: strictly after this permit in
+ * the read's (`updatedAt`, `permit_id`) order. `permit_id` is unique, so the
+ * order is total and a permit that shares its `updatedAt` with the cursor's
+ * is never skipped. A store that keeps finer times than a Date (Postgres
+ * keeps microseconds) resumes after the cursor permit's own stored time, so
+ * a read never returns that permit again. `{ updatedAt: new Date(0),
+ * permitId: '' }` starts from the oldest.
+ */
+export type UnsettledCursor = {
+  readonly updatedAt: Date;
+  readonly permitId: string;
 };
 
 /** A permit to add, as `RewardedAdsService.issuePermit` builds it. */
@@ -60,13 +100,18 @@ export type DailyBonusReceipt = {
   ssvTransactionId: string;
   /** The Point idempotency key the mint uses. */
   pointIdempotencyKey: string;
-};
-
-/** What a double's SSV callback stores on the permit it consumes. */
-export type DoubleReceipt = DailyBonusReceipt & {
-  /** The points the double pays, re-resolved at the callback. */
+  /**
+   * The points the mint writes, fixed here so a later write of this permit
+   * (a retried callback or the settlement sweep) writes the same amount.
+   */
   rewardPoints: number;
 };
+
+/**
+ * What a double's SSV callback stores on the permit it consumes; its
+ * `rewardPoints` is re-resolved at the callback.
+ */
+export type DoubleReceipt = DailyBonusReceipt;
 
 export type ConsumeDoubleResult =
   | { readonly outcome: 'consumed'; readonly permit: StoredRewardedAdPermit }
@@ -152,4 +197,35 @@ export abstract class RewardedAdPermitPort {
 
   /** The grant identities among these that a consumed permit doubles. */
   abstract consumedGrantKeys(grantKeys: string[]): Promise<string[]>;
+
+  /**
+   * Records that this consumed permit's points write finished, at `at`, with
+   * `reason` when it ended without its points or needs a person to look.
+   * Only a consumed permit with no such record changes: the first record,
+   * reason included, stays. The permit's `updatedAt` stays the consume time,
+   * the member's last grant time the status reports. No caller reads the
+   * record back: a settled permit only drops out of `findUnsettled`, and
+   * operators read the reason in the store. So only these two methods need
+   * the store to hold it (a Postgres database before migration 0067 serves
+   * every other method).
+   */
+  abstract markSettled(
+    permitId: string,
+    at: Date,
+    reason?: PermitSettledReason,
+  ): Promise<void>;
+
+  /**
+   * The settlement sweep's read: consumed permits that carry a ledger key
+   * and no settled record, with `updatedAt` strictly before `before`, in
+   * (`updatedAt`, `permit_id`) order strictly after `after`, at most `limit`
+   * of them. Bounded by the database: a read past `UNSETTLED_READ_MAX_MS`
+   * is cancelled and throws (MongoDB `maxTimeMS`, PostgreSQL
+   * `statement_timeout`), so a run never waits on it for good.
+   */
+  abstract findUnsettled(
+    after: UnsettledCursor,
+    before: Date,
+    limit: number,
+  ): Promise<StoredRewardedAdPermit[]>;
 }

@@ -1,8 +1,8 @@
 {
   "file": "point/point-store.mongo.adapter.ts",
   "module": "point",
-  "calls": 52,
-  "inTransaction": 7,
+  "calls": 58,
+  "inTransaction": 11,
   "moved": true,
   "locked": true,
   "models": [
@@ -13,18 +13,18 @@
     },
     {
       "model": "Point",
-      "calls": 11,
-      "passingSession": 2
+      "calls": 14,
+      "passingSession": 4
+    },
+    {
+      "model": "User",
+      "calls": 9,
+      "passingSession": 3
     },
     {
       "model": "SocialReward",
       "calls": 6,
       "passingSession": 0
-    },
-    {
-      "model": "User",
-      "calls": 6,
-      "passingSession": 1
     },
     {
       "model": "Conversion",

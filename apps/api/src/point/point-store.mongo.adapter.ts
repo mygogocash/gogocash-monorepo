@@ -13,7 +13,10 @@ import {
   AdminCountrySet,
   mergeMarketScope,
 } from 'src/admin/scope/admin-geo-scope';
-import { MEMBER_CREDIT_STATE_PROJECTION } from 'src/admin/wallets/frozen-wallet-refusal';
+import {
+  isAccountClosed,
+  MEMBER_CREDIT_STATE_PROJECTION,
+} from 'src/admin/wallets/frozen-wallet-refusal';
 import { Brand } from 'src/brand/schemas/brand.schema';
 import { approvedConversionStatusMongoMatch } from 'src/common/conversion-status';
 import { resolveDataStoreConfig } from 'src/config/data-store.config';
@@ -26,12 +29,17 @@ import {
   loadLinkedBrandNames,
 } from 'src/offer/customer-offer-names';
 import { Offer } from 'src/offer/schemas/offer.schema';
-import { NOT_MERGED, refuseIfMerged } from 'src/user/merged-account-lock';
+import {
+  NOT_MERGED,
+  hasMergePointer,
+  refuseIfMerged,
+} from 'src/user/merged-account-lock';
 import { User } from 'src/user/schemas/user.schema';
 import { buildApprovedUserConversionsFilter } from 'src/withdraw/conversion-user-id.util';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 
 import { isPointLedgerDuplicateKeyError } from './admin-point-grant';
+import { pointLedgerKeyFilter } from './point-ledger-idempotency';
 import {
   acceptExistingAdminPointGrant,
   assertLockedAdminPointRecipientOpen,
@@ -40,6 +48,9 @@ import {
   DeeplinkSummaryRow,
   InsertPointNoKeyInput,
   LegacyQuestExtraOffer,
+  MemberLockedCreditRefusals,
+  MemberLockedPointCreditResult,
+  MemberMergeState,
   LegacyQuestRankParts,
   MirrorActiveQuestExtraPointsInput,
   PointStorePort,
@@ -66,6 +77,17 @@ const ACTIVE_OFFER_FILTER = {
   status: { $nin: ['pending_review', 'rejected'] },
   ...CASHBACK_ALLOWED_CLAUSE,
 };
+
+/**
+ * Thrown inside `creditPointsUnderMemberLock`'s transaction to abort it when
+ * the locked member holds a merge pointer or is closed, and answered as that
+ * outcome once it has aborted, so the refusal leaves no lock bump.
+ */
+class MemberCreditRefused extends Error {
+  constructor(readonly outcome: 'merged' | 'closed') {
+    super(`member_credit_refused_${outcome}`);
+  }
+}
 
 const QUEST_TASK_OFFER_SELECT =
   'offer_id merchant_id offer_name offer_name_display logo logo_circle logo_mobile logo_desktop tracking_link preview_url disabled status extra_point countries_iso countries';
@@ -139,6 +161,104 @@ export class MongoPointStoreAdapter extends PointStorePort {
     }
   }
 
+  async creditPointsUnderMemberLock(
+    input: UpsertIdempotentPointInput,
+    refusals: MemberLockedCreditRefusals,
+  ): Promise<MemberLockedPointCreditResult> {
+    const memberId = new Types.ObjectId(input.userId);
+    const pointEntry = {
+      user_id: memberId,
+      point: input.point,
+      conversion_id: input.conversion_id,
+      type: input.type,
+      action: input.action,
+      idempotency_key: input.idempotency_key,
+    };
+    const keyFilter = pointLedgerKeyFilter(input.idempotency_key);
+    const session = await this.pointModel.db.startSession();
+    let result: MemberLockedPointCreditResult | undefined;
+    try {
+      await session.withTransaction(async () => {
+        result = undefined;
+        const spent = await this.pointModel
+          .findOne(keyFilter)
+          .session(session)
+          .lean()
+          .exec();
+        if (spent) {
+          result = {
+            outcome: 'replayed',
+            value: spent as unknown as Record<string, unknown>,
+          };
+          return;
+        }
+        const member = await this.userModel
+          .findOneAndUpdate(
+            { _id: memberId, ...NOT_MERGED },
+            { $inc: { withdraw_lock_seq: 1 } },
+            {
+              returnDocument: 'after',
+              session,
+              projection: {
+                ...MEMBER_CREDIT_STATE_PROJECTION,
+                merged_into_user_id: 1,
+              },
+            },
+          )
+          .lean()
+          .exec();
+        if (!member) {
+          // Read lean in the lock's own transaction: a malformed pointer
+          // still reads as merged (fails closed).
+          const row = await this.userModel
+            .findOne({ _id: memberId })
+            .select({ merged_into_user_id: 1 })
+            .session(session)
+            .lean()
+            .exec();
+          result = {
+            outcome: row && hasMergePointer(row) ? 'merged' : 'missing',
+          };
+          return;
+        }
+        // NOT_MERGED's null also matches a malformed pointer such as [null],
+        // so any stored pointer is refused on the locked row too (#9046
+        // review). Then closed, when refused: the house order. The throw
+        // aborts the transaction, so the refusal leaves no lock bump.
+        if (hasMergePointer(member)) throw new MemberCreditRefused('merged');
+        if (refusals.closed && isAccountClosed(member)) {
+          throw new MemberCreditRefused('closed');
+        }
+        const [created] = await this.pointModel.create([pointEntry], {
+          session,
+        });
+        result = {
+          outcome: 'inserted',
+          value: (
+            created as unknown as { toObject(): Record<string, unknown> }
+          ).toObject(),
+        };
+      });
+    } catch (error) {
+      if (error instanceof MemberCreditRefused) {
+        return { outcome: error.outcome };
+      }
+      if (!isPointLedgerDuplicateKeyError(error)) throw error;
+      const winner = await this.pointModel.findOne(keyFilter).lean().exec();
+      if (!winner) throw error;
+      return {
+        outcome: 'replayed',
+        value: winner as unknown as Record<string, unknown>,
+      };
+    } finally {
+      await session.endSession();
+    }
+    if (!result) {
+      throw new Error('point_credit_under_member_lock_without_outcome');
+    }
+    return result;
+  }
+
   async insertPointIfNoLegacyDuplicate(
     input: InsertPointNoKeyInput,
   ): Promise<{ row: Record<string, unknown>; inserted: boolean }> {
@@ -175,6 +295,17 @@ export class MongoPointStoreAdapter extends PointStorePort {
   async findUserIdById(id: string): Promise<string | null> {
     const byId = await this.userModel.findById(id).select('_id').lean().exec();
     return byId ? String((byId as { _id: unknown })._id) : null;
+  }
+
+  async memberMergeState(userId: string): Promise<MemberMergeState> {
+    // Lean, so a malformed pointer Mongoose cannot cast still reads as merged.
+    const row = await this.userModel
+      .findOne({ _id: new Types.ObjectId(userId) })
+      .select({ merged_into_user_id: 1 })
+      .lean()
+      .exec();
+    if (!row) return 'missing';
+    return hasMergePointer(row) ? 'merged' : 'open';
   }
 
   async findUsersByFieldIn(

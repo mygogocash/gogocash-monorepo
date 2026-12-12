@@ -51,9 +51,30 @@ export class RewardedAdPermit {
   @Prop({ type: String, required: false })
   grant_key?: string;
 
-  /** Points the double pays; re-resolved and fixed when the SSV consumes it. */
+  /**
+   * Points the permit pays, fixed when its SSV callback consumes it (a
+   * double's is re-resolved then). A daily-bonus permit consumed before the
+   * amount was stored has none.
+   */
   @Prop({ type: Number, required: false })
   reward_points?: number;
+
+  /**
+   * When the consumed permit's points write was found finished. A consumed
+   * permit without it may still owe its points: the settlement sweep
+   * (`RewardedAdsService.settleUnsettledPermits`) finishes it under the
+   * permit's ledger key.
+   */
+  @Prop({ type: Date, required: false })
+  points_settled_at?: Date;
+
+  /**
+   * Why a settled permit ended without its points, or with points a person
+   * must check (`PermitSettledReason`). Written with the first settle mark;
+   * absent on a permit paid in full.
+   */
+  @Prop({ type: String, required: false })
+  points_settled_reason?: string;
 
   createdAt?: Date;
   updatedAt?: Date;
@@ -88,6 +109,17 @@ RewardedAdPermitSchema.index(
 );
 
 RewardedAdPermitSchema.index({ user_id: 1, day_key: 1, status: 1 });
+
+/**
+ * The settlement sweep's page read (`findUnsettled`, #9046 review): the
+ * equality fields, then its sort, so a page reads only unsettled consumed
+ * permits in order, however much settled history the collection keeps.
+ * Postgres has the same read's partial index (migration 0067).
+ */
+RewardedAdPermitSchema.index(
+  { status: 1, points_settled_at: 1, updatedAt: 1, permit_id: 1 },
+  { name: 'idx_rewarded_ad_permit_unsettled' },
+);
 
 /**
  * One consumed permit per doubled grant: the fence that stops two permits for
