@@ -42,6 +42,38 @@ relation users_seq kind S
 relation withdraw_fee_coupon_redemptions_seq kind S
 relation withdraw_fee_coupons_seq kind S
 relation withdraws_seq kind S
+table admin_access_requests
+  column id text COLLATE "C" NOT NULL
+  column email text NOT NULL
+  column display_name text
+  column purpose text NOT NULL
+  column requested_role text NOT NULL DEFAULT 'viewer'::text
+  column requested_markets text[] NOT NULL DEFAULT ARRAY[]::text[]
+  column status text NOT NULL DEFAULT 'pending'::text
+  column reviewed_by_id text
+  column reviewed_by_label text
+  column reviewed_at timestamp with time zone
+  column review_note text
+  column granted_role text
+  column granted_scope_kind text
+  column granted_scope_region_ids text[]
+  column granted_scope_country_codes text[]
+  column created_at timestamp with time zone NOT NULL DEFAULT now()
+  column updated_at timestamp with time zone NOT NULL DEFAULT now()
+  constraint admin_access_requests_created_at_not_null NOT NULL created_at
+  constraint admin_access_requests_email_not_null NOT NULL email
+  constraint admin_access_requests_id_not_null NOT NULL id
+  constraint admin_access_requests_pkey PRIMARY KEY (id)
+  constraint admin_access_requests_purpose_not_null NOT NULL purpose
+  constraint admin_access_requests_requested_markets_not_null NOT NULL requested_markets
+  constraint admin_access_requests_requested_role_not_null NOT NULL requested_role
+  constraint admin_access_requests_status_check CHECK (status = ANY (ARRAY['pending'::text, 'approved'::text, 'rejected'::text]))
+  constraint admin_access_requests_status_not_null NOT NULL status
+  constraint admin_access_requests_updated_at_not_null NOT NULL updated_at
+  index admin_access_requests_email_created_idx CREATE INDEX admin_access_requests_email_created_idx ON <schema>.admin_access_requests USING btree (lower(email), created_at DESC)
+  index admin_access_requests_pending_email_uidx CREATE UNIQUE INDEX admin_access_requests_pending_email_uidx ON <schema>.admin_access_requests USING btree (lower(email)) WHERE (status = 'pending'::text)
+  index admin_access_requests_pkey CREATE UNIQUE INDEX admin_access_requests_pkey ON <schema>.admin_access_requests USING btree (id)
+  index admin_access_requests_status_created_idx CREATE INDEX admin_access_requests_status_created_idx ON <schema>.admin_access_requests USING btree (status, created_at DESC)
 table admin_activity_events
   column id text COLLATE "C" NOT NULL
   column occurred_at timestamp with time zone NOT NULL
