@@ -281,6 +281,13 @@ reviews:
         - Real-Mongo specs for transactions, unique indexes and races. Mocks
           return the real API's shape.
         - Synthetic data only. No real secrets, members or production data.
+        - A fake credential still trips GitHub secret scanning when it looks
+          real. Flag a new literal connection string with a user and password
+          (mongodb://, mongodb+srv://, postgres://), a literal Basic or Bearer
+          header value, or a key in a provider's format (sk_live_, sk_test_).
+          Build these from parts at run time, for example
+          `['postgres://', 'user', ':', 'pass', '@db.invalid/app'].join('')`,
+          so no whole credential appears in the file.
 
     - path: "apps/app/**"
       instructions: |

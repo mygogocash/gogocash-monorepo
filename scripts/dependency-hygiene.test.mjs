@@ -1239,8 +1239,8 @@ test("lockfile > unzipper > every copy is >= 0.12.5 and exceljs override pins 0.
 // kept its own nested 7.8.0 while the api already used 7.9.1. The
 // mongoose@9.12.3 override moves mongoose onto that same 7.9.1 copy.
 test("lockfile > mongodb > every copy is >= 7.9.0 and the mongoose override pins 7.9.1 (Dependabot #267, GHSA-c5cf-gf4q-92vj)", () => {
-  const stale = lockEntriesFor("mongodb").filter(
-    ({ version }) => compareVersions(version, "7.9.0") < 0,
+  const stale = lockEntriesFor("mongodb").filter(({ version }) =>
+    isBelowStableRelease(version, "7.9.0"),
   );
   assert.deepEqual(
     stale,
