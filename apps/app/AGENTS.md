@@ -6,7 +6,7 @@ Concise guidance for AI coding agents and contributors working in `apps/app/`. *
 
 ## Project
 
-- **Stack:** Expo SDK 58 (`~58.0.7`) + React Native `0.88.0-rc.4` + **react-native-web 0.21.4**, React 19.3.0, TypeScript (strict). No `react-native-reanimated` — use the `Animated` API + `src/theme/motion.ts` + `src/theme/animatedMotion.ts`. **120 Hz motion:** animate `transform` and `opacity` only; avoid CSS transitions on `box-shadow`, `background-color`, or layout properties (`MotionPressable`, `motion.cssTransition`).
+- **Stack:** Expo SDK 58 (`~58.0.23`) + React Native `0.88.1` + **react-native-web ~0.21.4**, React 19.3.0, expo-router `~58.0.30`, TypeScript (strict). Android `compileSdkVersion` 37 / `targetSdkVersion` 36. Web is served by the Cloudflare Worker `gogocash-customer-web`; the API runs on Cloudflare Containers backed by Neon PostgreSQL 19 (checked 2026-12-12). No `react-native-reanimated` — use the `Animated` API + `src/theme/motion.ts` + `src/theme/animatedMotion.ts`. **120 Hz motion:** animate `transform` and `opacity` only; avoid CSS transitions on `box-shadow`, `background-color`, or layout properties (`MotionPressable`, `motion.cssTransition`).
 - **Routing:** **expo-router** ~58.0.17 (file-based, `app/`). Auth gating via `Stack.Protected` in `app/_layout.tsx`, driven by `useAuthGuardSession` (synchronous-on-first-render so the guard is correct on first paint).
 - **i18n:** `tc()` from `src/i18n/useCopy.ts` — a **text-based reverse-lookup** into the reused web ICU catalogs, falling back to the English in `src/design/webDesignParity.ts`. Render copy inline as `tc("English string")`; do not invent new keys.
 - **Design tokens:** `src/theme/colorPalettes.ts` (`lightColors` / `darkColors`) via `ThemeProvider` + `useTheme()` / `useThemeColors()` / `useThemedStyles()`; `src/theme/tokens.ts` holds `radii`, `spacing`, `typography` and a **legacy** static `colors` (= `lightColors`); icons `src/theme/icons.tsx` (phosphor adapters), motion `src/theme/motion.ts`. See [docs/dark-mode.md](./docs/dark-mode.md).
@@ -51,7 +51,7 @@ npm --prefix apps/app run typecheck      # tsc --noEmit
 
 Guarded by `src/__tests__/web-style-deprecation-parity.test.ts` and `src/__tests__/input-focus-parity.test.ts`:
 
-- **Deprecated style props → cross-platform form** (RN 0.86 + rnw 0.21):
+- **Deprecated style props → cross-platform form** (RN 0.86+ and rnw 0.21; still true on RN 0.88):
   - `...shadows.card` → `boxShadow: shadows.cardCss`
   - `textShadow*` → `Platform.select({ web: { textShadow: "…" }, default: { textShadowColor/Offset/Radius } })`
   - `pointerEvents="none"` (prop) → `style={{ pointerEvents: "none" }}`

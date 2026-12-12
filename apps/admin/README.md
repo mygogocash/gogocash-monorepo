@@ -1,10 +1,11 @@
-# GoGoCash Admin Dashboard (Internal — Mock only)
+# GoGoCash Admin Dashboard (Internal)
 
-> **Internal use only.** This build uses **mock data only**. All data is from `/api/mock` (550+ users, offers, withdrawals, conversions, coupons). No real API is used.  
-> **Framework**: Next.js 16.2.9 · React 19 · TypeScript  
+> **Internal use only.** Uses the real API when `NEXT_PUBLIC_API_URL` is set, and the in-memory `/api/mock` (550+ users, offers, withdrawals, conversions, coupons) otherwise.  
+> **Framework**: Next.js 16.4.6 · React 19.3 · TypeScript 7  
 > **UI**: Tailwind CSS 4 + Material-UI 9 · ApexCharts · FullCalendar  
-> **Auth**: NextAuth v4 (Credentials → JWT); mock sign-in: `admin@gogocash.co` / `1234`  
-> **Branch:** Push to **staging** only: `git push origin main:staging` (or your branch → `origin/staging`).
+> **Hosting**: Cloudflare Workers via OpenNext (`gogocash-admin` on `admin.gogocash.co`, `gogocash-admin-preview` on `admin-preview.gogocash.co`), behind Cloudflare Access  
+> **Auth**: Cloudflare Access (Google Workspace / passkey) at the edge, re-verified at the origin, then NextAuth v4 with the API; mock sign-in (mock mode only): `admin@gogocash.co` / `1234`  
+> **Branch:** Changes reach `main` by pull request; `preview` and `production` are deploy lanes (see [deploy lanes](../../knowledge/delivery/deploy-lanes.md)).
 
 Admin dashboard for managing GoGoCash operations — users, offers, withdrawals, conversions, fee settings, banners, coupons, and KPI monitoring.
 
@@ -251,7 +252,7 @@ npm start
 
 Run `npm run setup:local` to create `.env.local` with a generated `NEXTAUTH_SECRET`, or copy `.env.example` manually.
 
-This build is **internal-only** and uses **mock data only**. The app always calls `/api/mock`; no real backend or `NEXT_PUBLIC_API_URL` is used.
+This build is **internal-only**. Without `NEXT_PUBLIC_API_URL` the app calls the in-memory `/api/mock`. With it set, the browser calls the `/api/backend` proxy and the server calls the real API (`resolveAdminApiBaseURL` in `src/lib/backendProxy.ts`), so writes are real.
 
 ```bash
 # ─── Required ───
@@ -393,7 +394,7 @@ interface Session {
 
 ### ApiClient Singleton (`src/lib/api.ts`)
 
-Base URL: **`/api/mock`** only (internal build; all data is mock).
+Base URL: **`/api/backend`** in the browser (proxied to `NEXT_PUBLIC_API_URL`) when a real API URL is set, otherwise **`/api/mock`**.
 
 All requests include `Authorization: Bearer {token}` from the NextAuth session.
 
@@ -635,14 +636,27 @@ interface Pagination { page, limit, total, totalPages }
 
 ## Deployment
 
-This app lives in a monorepo (`apps/admin`). The wired-up paths are a Docker image
-for Cloud Run and Firebase (App Hosting or static export). See the dedicated guides
-for step-by-step instructions:
+**Live (since December 2026):** Cloudflare Workers through OpenNext.
+`npm run build:cloudflare -w gogocash-admin` builds the Worker; it needs
+`NEXT_PUBLIC_API_URL` exported in the shell as an `https://` API address
+(`scripts/write-env-manifest.mjs` reads the process environment, not
+`.env.local`). `npm run preview:cloudflare -w gogocash-admin` runs it locally
+with `wrangler dev`. On the Worker runtime the origin enforces Cloudflare
+Access: without `CF_ACCESS_AUD` (absent from the checked-in `wrangler.jsonc`)
+`/signin` answers 503, and with it every request needs a valid Access token,
+so the local preview is mainly a build check. Deploys run only in `.depot/workflows/cloudflare-workers.yml`, on
+pushes to `preview` / `production` or by a manual run (`workflow_dispatch`
+with a lane and the `admin` target), which writes a temporary wrangler config
+(the checked-in `wrangler.jsonc` stays route-free and secret-free). See
+[production cutover status](../../knowledge/delivery/production-cutover-status.md).
+
+The Docker / Cloud Run and Firebase paths below are older routes kept for
+reference; Cloud Run is parked. See the dedicated guides:
 
 - [`DEPLOY_FIREBASE.md`](./DEPLOY_FIREBASE.md) — Firebase App Hosting (frontend + mock API) or static export.
 - [`DEPLOYMENT.md`](./DEPLOYMENT.md) — general Google Cloud notes.
 
-### Docker → Cloud Run
+### Docker → Cloud Run (parked)
 
 The repo ships a multi-stage [`Dockerfile`](./Dockerfile) that builds the Next.js
 **standalone** output. Key facts:
