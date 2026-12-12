@@ -12,6 +12,7 @@ import {
   POSTGRES_POOL_MISSING_MESSAGE,
 } from 'src/data-access/transaction.mongo.adapter';
 import type { TransactionToken } from 'src/data-access/transaction.port';
+import type { InviterRow } from 'src/user/referral-chain';
 import { User } from 'src/user/schemas/user.schema';
 import { Withdraw } from 'src/withdraw/schemas/withdraw.schema';
 import { Membership } from '../membership/schemas/membership.schema';
@@ -212,6 +213,21 @@ export class MongoMemberMergeWriteAdapter extends MemberMergeWritePort {
       .session(mongoSessionOf(tx))
       .lean()
       .exec()) as unknown as MemberMergeUserRow[];
+    return row ?? null;
+  }
+
+  /** Main: `mergedReferredByReader` in the record movers, the hop's row read. */
+  async inviterRowIn(
+    tx: TransactionToken,
+    memberId: string,
+  ): Promise<InviterRow | null> {
+    const [row] = (await this.userModel
+      .find({ _id: new Types.ObjectId(memberId) })
+      .select({ _id: 1, referred_by: 1, merged_into_user_id: 1 })
+      .limit(1)
+      .session(mongoSessionOf(tx))
+      .lean()
+      .exec()) as unknown as InviterRow[];
     return row ?? null;
   }
 

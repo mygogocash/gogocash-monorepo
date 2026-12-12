@@ -276,6 +276,23 @@ describe('MongoMemberMergeWriteAdapter: the calls main sends', () => {
     ]);
   });
 
+  it('inviterRowIn sends one lean find of the id with the loop-check fields and one row, in the run', async () => {
+    expect(
+      await callsOf((adapter, tx) => adapter.inviterRowIn(tx, KEPT_HEX)),
+    ).toEqual([
+      json({
+        model: 'User',
+        method: 'find',
+        chain: ['select', 'limit', 'session', 'lean', 'exec'],
+        filter: { _id: KEPT },
+        select: { _id: 1, referred_by: 1, merged_into_user_id: 1 },
+        limit: 1,
+        session: true,
+        keys: { filter: ['_id'] },
+      }),
+    ]);
+  });
+
   it('pointClosedAtKept sends one updateOne guarded by the unset pointer, with the run session', async () => {
     expect(
       await callsOf((adapter, tx) =>
@@ -399,15 +416,17 @@ describe('MongoMemberMergeWriteAdapter: the calls main sends', () => {
       await adapter.replayScopeRows(KEPT_HEX, CLOSED_HEX);
       await adapter.lockMember(tx, KEPT_HEX);
       await adapter.keptNameRowIn(tx, KEPT_HEX);
+      await adapter.inviterRowIn(tx, KEPT_HEX);
       await adapter.pointClosedAtKept(tx, KEPT_HEX, CLOSED_HEX, NOW);
       await adapter.listClosedOnKept(tx, KEPT_HEX, CLOSED_HEX);
       await adapter.finishRecord(tx, RECORD_HEX, {} as never);
     });
-    const [replay, lock, name, point, list, finish] = models.calls;
+    const [replay, lock, name, hop, point, list, finish] = models.calls;
     const ids = [
       ...(replay.filter!._id as { $in: unknown[] }).$in,
       lock.filter!._id,
       ...(name.filter!._id as { $in: unknown[] }).$in,
+      hop.filter!._id,
       point.filter!._id,
       (point.update!.$set as Record<string, unknown>).merged_into_user_id,
       list.filter!._id,

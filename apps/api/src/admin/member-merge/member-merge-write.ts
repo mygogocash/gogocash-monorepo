@@ -540,6 +540,9 @@ async function mergeInTransaction(
           mergeId: input.mergeId,
           now,
           models: deps.moverModels,
+          // The loop check reads each hop through the port, in this run (#9101).
+          inviterRow: (memberId) =>
+            deps.writePort.inviterRowIn(tx, memberId.toHexString()),
           trail,
         });
         // #5199 review L5: each `moved` key has one owner. A second mover
