@@ -97,17 +97,31 @@ test("the keychain service is the one the setup documents", () => {
   assert.equal(KEYCHAIN_SERVICE, "gogocash-preview-test-member");
 });
 
-test("only sign-in writes reach the preview API", () => {
+test("only sign-in and balance-read POSTs reach the preview API", () => {
   const api = (method, path) => decideRequest({ method, url: `${PREVIEW_API_ORIGIN}${path}` });
+  // reads
   assert.equal(api("GET", "/offer"), "allow");
   assert.equal(api("OPTIONS", "/notifications/updates/read"), "allow");
+  // the terms sheet and the sign-in itself
+  assert.equal(api("POST", "/pdpa/consent"), "allow");
   assert.equal(api("POST", "/auth/log-in"), "allow");
   assert.equal(api("POST", "/auth/log-in/"), "allow");
+  assert.equal(api("POST", "/auth/refresh"), "allow");
+  // POSTs that only read the balance
   assert.equal(api("POST", "/withdraw/check"), "allow");
+  assert.equal(api("POST", "/withdraw/list-check"), "allow");
+  assert.equal(api("POST", "/withdraw/check-my-cashback"), "allow");
+  // every other write is aborted, including the ones a page fires on load
+  assert.equal(api("POST", "/pdpa/consent/account-link"), "block");
+  assert.equal(api("PATCH", "/user/locale"), "block");
   assert.equal(api("POST", "/notifications/updates/read"), "block");
   assert.equal(api("PATCH", "/user/profile"), "block");
   assert.equal(api("DELETE", "/offer/favorite/1"), "block");
+  assert.equal(api("POST", "/withdraw/signature"), "block");
+  // exact paths only: a longer path that starts with an allowed one stays blocked
   assert.equal(api("POST", "/auth/log-in-other"), "block");
+  assert.equal(api("POST", "/withdraw/check-my-cashback-admin/1"), "block");
+  assert.equal(api("POST", "/withdraw/check/extra"), "block");
   // not the preview API: telemetry and Firebase sign-in pass
   assert.equal(decideRequest({ method: "POST", url: "https://preview.gogocash.co/ingest/i/v1/logs" }), "allow");
   assert.equal(decideRequest({ method: "POST", url: "https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword" }), "allow");

@@ -76,16 +76,27 @@ export function isProductionHost(host) {
 }
 
 /**
- * Writes the capture may send to the preview API. Everything else that is not
- * a read is aborted, so a screen that fires a write on load (for example a
- * "mark as read" cursor) cannot change the member's data. `/withdraw/check`
- * is a POST that only reads the balance.
+ * Non-read requests the capture may send to the preview API. Everything else
+ * that is not a read is aborted, so a screen that fires a write on load (a
+ * "mark as read" cursor, the locale sync, the consent-to-member link) cannot
+ * change the member's data. Nothing visible depends on those, so they stay
+ * blocked.
+ *
+ * - `/pdpa/consent`: the terms and age sheet a fresh browser must accept
+ *   before it signs in. Blocked, the app never reaches `/auth/log-in`.
+ * - `/auth/log-in`, `/auth/refresh`: the sign-in and its token refresh.
+ * - `/withdraw/check`, `/withdraw/list-check`, `/withdraw/check-my-cashback`:
+ *   POSTs that only read the balance (see the "a balance read" comments on
+ *   their controller routes). Blocked, the home and wallet balances fail to
+ *   load.
  */
 export const ALLOWED_API_WRITES = Object.freeze([
+  "/pdpa/consent",
   "/auth/log-in",
   "/auth/refresh",
-  "/pdpa/consent/account-link",
   "/withdraw/check",
+  "/withdraw/list-check",
+  "/withdraw/check-my-cashback",
 ]);
 
 const READ_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);

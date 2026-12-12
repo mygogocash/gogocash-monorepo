@@ -497,8 +497,11 @@ node .claude/skills/gogocash-preview-check/scripts/preview-member-capture.mjs \
 ```
 
 `--page` repeats (default `/`); `--width` and `--height` set the viewport
-(default 430x932). Only sign-in writes reach the preview API; any other
-write is aborted and printed as `blocked`.
+(default 430x932). The only non-read requests that reach the preview API are
+the terms sheet, the sign-in and three balance-read POSTs
+(`ALLOWED_API_WRITES` in `preview-member-lib.mjs`). Any other write, such as
+the locale sync the app fires on every page load, is aborted and printed as
+`blocked`; the screens still load without it.
 
 Behind a TLS-inspecting proxy, add `NODE_USE_ENV_PROXY=1`. It prints saved
 file paths and a few status lines, never the password.
@@ -520,10 +523,23 @@ file paths and a few status lines, never the password.
   browser (`resolveCurrentWebPushDevice` awaits `serviceWorker.ready`, which
   never resolves with no service worker). The script waits 10 seconds, then
   wipes its own browser context and checks that `/profile` goes to `/login`.
+  That ends the browser's session only; it does not revoke the server-side one.
+- **The wallet shows an error (12 Dec 2026).** `/wallet` renders "Withdrawals
+  are temporarily unavailable" for every member, this one included:
+  `POST /withdraw/check` and `/withdraw/list-check` answer 400 with that
+  message, the API's answer when the preview database has no fee-rate
+  document. It is preview data, not the script, the allowlist or the member,
+  and it should clear once a fee rate exists in the preview database. The home
+  and profile screens still load; their balance fields show a dash.
 - **Do not loop.** A refused sign-in means the keychain or the account is
   wrong. Fix that, do not retry.
-- **Delete the member** (preview only): sign in as it on the preview app and
-  use the account-deletion page (`/account-deletion`), delete the Firebase
-  user in project `gogocash-staging` (Authentication → Users), then
+- **Delete the member** (preview only). Signed in as the member, Profile →
+  Account Setting → Request account deletion (type DELETE) schedules the
+  30-day anonymizing purge, which also removes the Firebase login. The preview
+  isolation attestation reports cron off, so the purge may never run; to
+  remove the login now, delete the user in the Firebase console, project
+  `gogocash-staging` (Authentication → Users), a console action to ask the
+  founder for. Then drop the keychain item:
   `security delete-generic-password -s gogocash-preview-test-member -a pixel-test-member@example.com`.
+  (`/account-deletion` on the web is an information page, not the action.)
 - **Tests:** `node --test .claude/skills/gogocash-preview-check/scripts/preview-member-lib.test.mjs`

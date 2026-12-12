@@ -15,7 +15,8 @@
  *   (service gogocash-preview-test-member, account = the member email) and goes
  *   only into the sign-in form. Never argv, logs, files, URLs or screenshots.
  * - Requests to production hosts are aborted in the browser, and so is every
- *   write to the preview API except the sign-in ones (ALLOWED_API_WRITES).
+ *   write to the preview API except the terms sheet, the sign-in and three
+ *   balance-read POSTs (ALLOWED_API_WRITES).
  * - Read-only: it signs in, looks, and signs out.
  *
  * Needs Playwright from the repo's node_modules and a Chromium/Chrome.
@@ -118,15 +119,9 @@ async function main() {
       return route.continue();
     });
     const page = await ctx.newPage();
-    const status = {};
     if (process.env.PREVIEW_MEMBER_DEBUG === "1") {
       page.on("requestfailed", (r) => say(`failed ${r.method()} ${new URL(r.url()).host}${new URL(r.url()).pathname} ${r.failure()?.errorText}`));
     }
-    page.on("response", (r) => {
-      if (r.request().method() === "POST" && r.url() === `${PREVIEW_API_ORIGIN}/auth/log-in`) {
-        status.logIn = r.status();
-      }
-    });
 
     await page.goto(`${base}/login`, { waitUntil: "networkidle", timeout: 60_000 });
     await page.getByText(ACCEPT_COOKIES).click({ timeout: 5_000 }).catch(() => {});
@@ -134,16 +129,23 @@ async function main() {
     await page.getByText(USE_EMAIL).click();
     await page.locator("input[type=email]").fill(email);
     await page.locator("input[type=password]").fill(secret);
+    // Listen before the click: the answer arrives after the consent sheet, so
+    // reading a status right after the click would race it and refuse a good
+    // sign-in. A timeout resolves to null here and is refused below.
+    const logInAnswer = page
+      .waitForResponse((r) => r.request().method() === "POST" && r.url() === `${PREVIEW_API_ORIGIN}/auth/log-in`, { timeout: 45_000 })
+      .catch(() => null);
     await page.getByRole("button", { name: SIGN_IN_TAB, exact: true }).click();
     // A fresh browser profile is asked to accept the terms and the age
     // attestation again before it signs in.
     await page.getByText(ACCEPT_ALL, { exact: true }).click({ timeout: 10_000 }).catch(() => {});
     await page.getByText(ACCEPT_AND_SIGN_IN, { exact: true }).click({ timeout: 5_000 }).catch(() => {});
-    if (status.logIn !== 201 && process.env.PREVIEW_MEMBER_DEBUG === "1") {
-      await page.screenshot({ path: resolve(out, "debug-sign-in-failed.png") });
-    }
-    if (status.logIn !== 201) {
-      throw new RefusedError(`sign-in refused (POST /auth/log-in -> ${status.logIn ?? "none"}); not retrying`);
+    const logInStatus = (await logInAnswer)?.status();
+    if (logInStatus !== 201) {
+      if (process.env.PREVIEW_MEMBER_DEBUG === "1") {
+        await page.screenshot({ path: resolve(out, "debug-sign-in-failed.png") });
+      }
+      throw new RefusedError(`sign-in refused (POST /auth/log-in -> ${logInStatus ?? "none"}); not retrying`);
     }
     // The API said yes; the app must also have stored the session and left
     // /login. If it did not, saved screens would be logged-out ones.
