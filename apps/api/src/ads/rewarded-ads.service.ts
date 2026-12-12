@@ -90,12 +90,16 @@ export type RewardedAdSsvResult = {
  * One settlement run, in counts only. `final` permits are marked settled
  * without a write (their key holds another amount, a double lacks its amount,
  * or the member was merged into another account, closed or is gone), or
- * after a quest double whose reversal check a merge may have undercut;
- * `failed` ones (a write that threw, gave no answer within the per-permit
- * bound, or answered after its attempt was stopped) stay unmarked, for a
- * later scan to reach again; `deferred` doubles
- * wait for the double to be on. `stopped` when the run's signal ended it
- * early (the cron's bound): it then leaves the walk's place as it was.
+ * after a quest double whose reversal check a merge may have undercut.
+ * `failed` ones are those the run could not see through: a write that threw,
+ * gave no answer within the per-permit bound, or answered after its attempt
+ * was stopped. A failed permit is not one known unpaid: a write that landed
+ * late, or whose answer was lost, may have committed the points with their
+ * paid mark, or a closed member's refusal (logged as final), and no later
+ * scan reaches it then. One left unmarked is reached again by a later scan.
+ * Its points row and mark say which (#9164 review). `deferred` doubles wait
+ * for the double to be on. `stopped` when the run's signal ended it early
+ * (the cron's bound): it then leaves the walk's place as it was.
  */
 export type RewardedAdsSettlementResult = {
   skipped?: 'disabled' | 'misconfigured';
@@ -1081,7 +1085,9 @@ export class RewardedAdsService {
    * key and runs its check. A closed member's refusal that a write under way
    * stored after the bound passed is final all the same, and no later run
    * picks the permit up: the run still counts it failed, but logs it as
-   * final with `late=true`, so it is found for review (#9164 review).
+   * final with `late=true`, so it is found for review (#9164 review). So
+   * does a write that threw after its refusal committed, its answer lost
+   * (`logRefusalOfAWriteThatThrew`).
    */
   private async settlePermit(
     permit: StoredRewardedAdPermit,
@@ -1126,7 +1132,14 @@ export class RewardedAdsService {
         if (credit !== 'paid') reason = credit;
       }
     } catch (error) {
-      if (!isPointKeyConflict(error)) throw error;
+      if (!isPointKeyConflict(error)) {
+        await this.logRefusalOfAWriteThatThrew(
+          permit.permit_id,
+          record,
+          attempt,
+        );
+        throw error;
+      }
       reason = 'key_conflict';
     }
     if (attempt?.aborted && reason !== null && record.settled(reason)) {
@@ -1141,6 +1154,42 @@ export class RewardedAdsService {
     if (reason === null) return 'settled';
     this.logger.error(`rewarded_ads_settlement_final reason=${reason}`);
     return 'final';
+  }
+
+  /**
+   * A write that threw may still have committed: its COMMIT reply can be
+   * lost after the database took it. A closed member's refusal it stored is
+   * then final, and no later run reads the permit again, so nothing else
+   * would log it (#9164 review). After a write that threw having stored that
+   * refusal in its own transaction, the permit's stored reason is read back,
+   * and the refusal is logged as final only when the store holds it, with
+   * `late=true` once the attempt was stopped, as a write that answered would
+   * log it. What the attempt stored proves nothing alone: it may have rolled
+   * back. The run still counts the permit failed, and nothing is written or
+   * tried again. A read back that fails too is logged without ids, and the
+   * refusal then goes unlogged; the store still holds it.
+   */
+  private async logRefusalOfAWriteThatThrew(
+    permitId: string,
+    record: PermitCreditRecord,
+    attempt: AbortSignal | undefined,
+  ): Promise<void> {
+    if (!record.settled('member_closed')) return;
+    let stored: PermitSettledReason | null;
+    try {
+      stored = await this.permits.findSettledReason(permitId);
+    } catch (error) {
+      this.logger.warn(
+        `rewarded_ads_settlement_state_unread ${describeError(error)}`,
+      );
+      return;
+    }
+    if (stored !== 'member_closed') return;
+    this.logger.error(
+      `rewarded_ads_settlement_final reason=${stored}${
+        attempt?.aborted ? ' late=true' : ''
+      }`,
+    );
   }
 
   /**

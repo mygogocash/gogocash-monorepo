@@ -185,8 +185,12 @@ consumed permit that paid nothing, and Google's retry was answered
   callback's unpaid answers and its unverified doubles, so a person finds
   them in the store (below), not in a log.
 - A failed write logs `rewarded_ads_settlement_failed` with the error class
-  and code only, and the permit stays unmarked: the walk retries it when a
-  later scan reaches it, under the resume rules above. A write with no answer
+  and code only, and the run counts the permit failed. That says only that
+  the run could not see the write through, not that nothing was paid: a
+  permit left unmarked is retried when a later scan reaches it, under the
+  resume rules above, and one a late write marked is not. Before acting on a
+  failed count, read the permit's mark and the ledger row under its key
+  (#9164 review). A write with no answer
   within 30 seconds (`SETTLE_PERMIT_MAX_MS`) counts as failed too
   (`name=SettlePermitTimedOutError`), so one stalled permit never holds back
   the permits after it. That write is not cancelled; if it lands, it lands
@@ -201,7 +205,13 @@ consumed permit that paid nothing, and Google's retry was answered
   stores a closed member's refusal after the 30 seconds stays final, and no
   later run reads the permit again: the run still counts it failed, but
   logs `rewarded_ads_settlement_final reason=member_closed late=true`, so a
-  person finds it as any final permit (#9164 review).
+  person finds it as any final permit (#9164 review). A write that throws
+  after it committed, its COMMIT reply lost, counts as failed too. When it
+  had stored a closed member's refusal, the sweep reads the permit's stored
+  reason back and logs the same final line, with `late=true` once the 30
+  seconds had passed, only if the store holds the refusal. If that read
+  fails too, it logs `rewarded_ads_settlement_state_unread` and the refusal
+  goes unlogged; the count by reason below still finds it (#9164 review).
 - A run that the database never answers is given up after 5 minutes
   (`SETTLEMENT_RUN_BOUND_MS`): it logs
   `rewarded_ads_settlement_run_timed_out bound_ms=300000`, and the next tick

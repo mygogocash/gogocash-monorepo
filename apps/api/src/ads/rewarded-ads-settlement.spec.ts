@@ -1724,6 +1724,238 @@ describe('rewarded-ad points settlement (C1)', () => {
       });
     });
 
+    describe('a write whose answer was lost after it committed (#9164 review)', () => {
+      const lostReply = () =>
+        Object.assign(new Error('connection closed'), {
+          name: 'MongoNetworkError',
+        });
+
+      /**
+       * Runs the write under this key, `ms` late when given, then throws as
+       * a write whose COMMIT reply never came back does: what it stored
+       * stays, unless `rolledBack` (a COMMIT the database never took).
+       */
+      function loseTheAnswer(
+        h: ReturnType<typeof makeHarness>,
+        key: string,
+        options: { ms?: number; rolledBack?: boolean } = {},
+      ) {
+        const write = h.store.pointService.addPointsUnderMemberLock;
+        const ledger = write.getMockImplementation();
+        if (!ledger) throw new Error('the fake ledger writes for itself');
+        let landed: Promise<unknown> = Promise.resolve();
+        write.mockImplementation(async (...args) => {
+          if (args[4] !== key) return ledger(...args);
+          const lost = (async () => {
+            if (options.ms) {
+              await new Promise((resolve) => setTimeout(resolve, options.ms));
+            }
+            await ledger(...args);
+            const row = permitRow(h.store, 'p1');
+            if (options.rolledBack && row) {
+              delete row.points_settled_at;
+              delete row.points_settled_reason;
+            }
+            throw lostReply();
+          })();
+          landed = lost.catch(() => undefined);
+          return lost;
+        });
+        return {
+          landed: () => landed,
+          restore: () => write.mockImplementation(ledger),
+        };
+      }
+
+      it("logs as final a closed member's refusal that committed though its write's answer was lost, read back from the store, and keeps the permit counted failed", async () => {
+        const error = jest
+          .spyOn(Logger.prototype, 'error')
+          .mockImplementation(() => undefined);
+        const warn = jest
+          .spyOn(Logger.prototype, 'warn')
+          .mockImplementation(() => undefined);
+        const h = makeHarness();
+        seedConsumedDaily(h.store, {
+          id: 'p1',
+          tx: 'tx-1',
+          at: ago(40),
+          points: 3,
+        });
+        h.store.members.closed.add(USER);
+        loseTheAnswer(h, 'ssv:tx-1');
+        const markSettled = jest.spyOn(h.permits, 'markSettled');
+
+        await expect(h.service.settleUnsettledPermits(NOW)).resolves.toEqual({
+          ...NONE,
+          scanned: 1,
+          failed: 1,
+        });
+        expect(adRows(h.store)).toEqual([]);
+        // The refusal, stored by the write itself; nothing written after it.
+        expect(markSettled.mock.calls).toEqual([
+          ['p1', NOW, 'member_closed', null],
+        ]);
+        expect(permitRow(h.store, 'p1')).toMatchObject({
+          points_settled_at: NOW,
+          points_settled_reason: 'member_closed',
+        });
+        expect(warn).toHaveBeenCalledWith(
+          'rewarded_ads_settlement_failed name=MongoNetworkError',
+        );
+        expect(error.mock.calls).toEqual([
+          ['rewarded_ads_settlement_final reason=member_closed'],
+        ]);
+
+        // No later run reads the permit again.
+        await expect(h.service.settleUnsettledPermits(NOW)).resolves.toEqual(
+          NONE,
+        );
+        expect(error).toHaveBeenCalledTimes(1);
+      });
+
+      it("logs it with late=true when the answer was lost after the permit's bound passed", async () => {
+        const error = jest
+          .spyOn(Logger.prototype, 'error')
+          .mockImplementation(() => undefined);
+        const warn = jest
+          .spyOn(Logger.prototype, 'warn')
+          .mockImplementation(() => undefined);
+        const h = makeHarness();
+        seedConsumedDaily(h.store, {
+          id: 'p1',
+          tx: 'tx-1',
+          at: ago(40),
+          points: 3,
+        });
+        h.store.members.closed.add(USER);
+        const { landed } = loseTheAnswer(h, 'ssv:tx-1', { ms: 60 });
+
+        await expect(
+          h.service.settleUnsettledPermits(NOW, { permitMaxMs: 20 }),
+        ).resolves.toEqual({ ...NONE, scanned: 1, failed: 1 });
+        expect(error).not.toHaveBeenCalled();
+        await landed();
+        // Let the attempt's own steps after the write run.
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        expect(permitRow(h.store, 'p1')).toMatchObject({
+          points_settled_at: NOW,
+          points_settled_reason: 'member_closed',
+        });
+        expect(warn).toHaveBeenCalledWith(
+          'rewarded_ads_settlement_failed name=SettlePermitTimedOutError',
+        );
+        expect(error.mock.calls).toEqual([
+          ['rewarded_ads_settlement_final reason=member_closed late=true'],
+        ]);
+      });
+
+      it('logs nothing as final when the refusal the write stored rolled back: the permit stays unmarked, and the next run decides it and logs it once', async () => {
+        const error = jest
+          .spyOn(Logger.prototype, 'error')
+          .mockImplementation(() => undefined);
+        jest
+          .spyOn(Logger.prototype, 'warn')
+          .mockImplementation(() => undefined);
+        const h = makeHarness();
+        seedConsumedDaily(h.store, {
+          id: 'p1',
+          tx: 'tx-1',
+          at: ago(40),
+          points: 3,
+        });
+        h.store.members.closed.add(USER);
+        const { restore } = loseTheAnswer(h, 'ssv:tx-1', { rolledBack: true });
+
+        await expect(h.service.settleUnsettledPermits(NOW)).resolves.toEqual({
+          ...NONE,
+          scanned: 1,
+          failed: 1,
+        });
+        expect(permitRow(h.store, 'p1')?.points_settled_at).toBeUndefined();
+        expect(error).not.toHaveBeenCalled();
+
+        restore();
+        await expect(h.service.settleUnsettledPermits(NOW)).resolves.toEqual({
+          ...NONE,
+          scanned: 1,
+          final: 1,
+        });
+        expect(error.mock.calls).toEqual([
+          ['rewarded_ads_settlement_final reason=member_closed'],
+        ]);
+      });
+
+      it('logs a read back that fails too without ids, and leaves the failure as it was', async () => {
+        const error = jest
+          .spyOn(Logger.prototype, 'error')
+          .mockImplementation(() => undefined);
+        const warn = jest
+          .spyOn(Logger.prototype, 'warn')
+          .mockImplementation(() => undefined);
+        const h = makeHarness();
+        seedConsumedDaily(h.store, {
+          id: 'p1',
+          tx: 'tx-1',
+          at: ago(40),
+          points: 3,
+        });
+        h.store.members.closed.add(USER);
+        loseTheAnswer(h, 'ssv:tx-1');
+        const read = h.permits.findSettledReason.bind(h.permits);
+        jest
+          .spyOn(h.permits, 'findSettledReason')
+          .mockImplementationOnce(read)
+          .mockRejectedValueOnce(lostReply());
+
+        await expect(h.service.settleUnsettledPermits(NOW)).resolves.toEqual({
+          ...NONE,
+          scanned: 1,
+          failed: 1,
+        });
+        expect(warn.mock.calls).toEqual([
+          ['rewarded_ads_settlement_state_unread name=MongoNetworkError'],
+          ['rewarded_ads_settlement_failed name=MongoNetworkError'],
+        ]);
+        expect(error).not.toHaveBeenCalled();
+      });
+
+      it('reads nothing back after a paid write whose answer was lost: its points and paid mark committed, nothing is final, and the next run finds nothing to do', async () => {
+        const error = jest
+          .spyOn(Logger.prototype, 'error')
+          .mockImplementation(() => undefined);
+        jest
+          .spyOn(Logger.prototype, 'warn')
+          .mockImplementation(() => undefined);
+        const h = makeHarness();
+        seedConsumedDaily(h.store, {
+          id: 'p1',
+          tx: 'tx-1',
+          at: ago(40),
+          points: 3,
+        });
+        loseTheAnswer(h, 'ssv:tx-1');
+        const read = jest.spyOn(h.permits, 'findSettledReason');
+
+        await expect(h.service.settleUnsettledPermits(NOW)).resolves.toEqual({
+          ...NONE,
+          scanned: 1,
+          failed: 1,
+        });
+        // Only the attempt's own first read.
+        expect(read).toHaveBeenCalledTimes(1);
+        expect(adRows(h.store)).toEqual([
+          expect.objectContaining({ point: 3, idempotency_key: 'ssv:tx-1' }),
+        ]);
+        expect(permitRow(h.store, 'p1')?.points_settled_at).toEqual(NOW);
+        expect(error).not.toHaveBeenCalled();
+
+        await expect(h.service.settleUnsettledPermits(NOW)).resolves.toEqual(
+          NONE,
+        );
+        expect(adRows(h.store)).toHaveLength(1);
+      });
+    });
+
     describe('a permit its own write settled (#9164 review)', () => {
       /**
        * Fails every permit mark made outside the locked write, as a mark
