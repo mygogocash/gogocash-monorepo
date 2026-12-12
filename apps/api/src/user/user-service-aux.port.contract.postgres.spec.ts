@@ -391,6 +391,171 @@ describePostgres('PostgresUserServiceAuxAdapter on PostgreSQL', () => {
     expect(queued.rows[0]?.n).toBe(0);
   });
 
+  /*
+   * #9098: since the move to PostgreSQL, a friend naming their inviter was
+   * credited with no claim row, and every credit queued join points whatever
+   * its evidence. MongoDB's `creditReferralClaimNow` (referral-claim-settle.ts)
+   * leaves an approved, automatic row for every credit, and queues join points
+   * only for evidence somebody can vouch for (owner decision D1, #2819). The
+   * whole row is compared with MongoDB's in
+   * referral-credit-claim.recorded.postgres.spec.ts.
+   */
+  describe('creditReferralClaimNow leaves the claim trail MongoDB leaves (#9098)', () => {
+    const DECIDED_AT = new Date('2026-12-10T04:59:00.000Z');
+
+    async function seedFriendAndInviter(
+      inviterOfInviter: string | null = null,
+    ) {
+      const friend = new Types.ObjectId();
+      const inviter = new Types.ObjectId();
+      await pool.query(
+        `INSERT INTO "${schema}".users (id, id_firebase, referred_by)
+         VALUES ($1, $2, NULL), ($3, $4, $5)`,
+        [
+          friend.toHexString(),
+          `fb-${friend.toHexString()}`,
+          inviter.toHexString(),
+          `fb-${inviter.toHexString()}`,
+          inviterOfInviter,
+        ],
+      );
+      return { friend, inviter };
+    }
+
+    async function trail() {
+      const claims = await pool.query<Record<string, unknown>>(
+        `SELECT evidence, named_by, masked, status, decided_by, decided_at
+           FROM "${schema}".referralclaims`,
+      );
+      const queued = await pool.query<{ n: number }>(
+        `SELECT count(*)::int AS n FROM "${schema}".quest_outbox`,
+      );
+      return { claims: claims.rows, joinPoints: queued.rows[0]?.n };
+    }
+
+    it.each<[string | undefined, number]>([
+      ['friend_named', 1],
+      ['route', 1],
+      ['typed_code', 1],
+      ['inviter_reported', 0],
+      ['none', 0],
+      ['', 0],
+      [undefined, 0],
+    ])(
+      'evidence %p: records an approved automatic claim, and queues %p join points row',
+      async (evidence, joinPoints) => {
+        const { friend, inviter } = await seedFriendAndInviter();
+        const result = await adapter.creditReferralClaimNow({
+          evidence,
+          friendId: friend,
+          inviterId: inviter.toHexString(),
+          masked: 'f***@example.test',
+          namedBy: 'email',
+          now: DECIDED_AT,
+        });
+
+        expect(result).toEqual({ credited: true });
+        expect(await trail()).toEqual({
+          claims: [
+            {
+              evidence: evidence || null,
+              named_by: 'email',
+              masked: 'f***@example.test',
+              status: 'approved',
+              decided_by: 'auto',
+              decided_at: DECIDED_AT,
+            },
+          ],
+          joinPoints,
+        });
+      },
+    );
+
+    it('records nothing for a credit it refuses', async () => {
+      const taken = await seedFriendAndInviter();
+      await pool.query(
+        `UPDATE "${schema}".users SET referred_by = $1 WHERE id = $2`,
+        [new Types.ObjectId().toHexString(), taken.friend.toHexString()],
+      );
+      const loop = await seedFriendAndInviter();
+      await pool.query(
+        `UPDATE "${schema}".users SET referred_by = $1 WHERE id = $2`,
+        [loop.friend.toHexString(), loop.inviter.toHexString()],
+      );
+
+      for (const { friend, inviter } of [taken, loop]) {
+        await adapter.creditReferralClaimNow({
+          evidence: 'friend_named',
+          friendId: friend,
+          inviterId: inviter.toHexString(),
+          masked: '',
+          namedBy: '',
+          now: DECIDED_AT,
+        });
+      }
+
+      expect(await trail()).toEqual({ claims: [], joinPoints: 0 });
+    });
+
+    /*
+     * Both writes after the credit are best-effort, as on MongoDB: the inviter
+     * is already recorded, and a retry would read "already referred". A
+     * refused write is reported with each member's log reference and the
+     * SQLSTATE only, never the database's message, which here carries the
+     * friend's whole id (P-L3, #5862).
+     */
+    it('keeps the credit when the store refuses both rows, and logs no whole id', async () => {
+      const { friend, inviter } = await seedFriendAndInviter();
+      const warn = jest.fn();
+      try {
+        await pool.query(
+          `CREATE FUNCTION "${schema}".refuse_row() RETURNS trigger
+           LANGUAGE plpgsql AS $$
+           BEGIN
+             RAISE EXCEPTION 'refused a row for %', '${friend.toHexString()}'
+               USING ERRCODE = '23514';
+           END $$`,
+        );
+        for (const table of ['quest_outbox', 'referralclaims']) {
+          await pool.query(
+            `CREATE TRIGGER refuse_row BEFORE INSERT ON "${schema}".${table}
+             FOR EACH ROW EXECUTE FUNCTION "${schema}".refuse_row()`,
+          );
+        }
+        await expect(
+          adapter.creditReferralClaimNow(
+            {
+              evidence: 'friend_named',
+              friendId: friend,
+              inviterId: inviter.toHexString(),
+              masked: '',
+              namedBy: '',
+              now: DECIDED_AT,
+            },
+            warn,
+          ),
+        ).resolves.toEqual({ credited: true });
+      } finally {
+        for (const table of ['quest_outbox', 'referralclaims']) {
+          await pool.query(
+            `DROP TRIGGER IF EXISTS refuse_row ON "${schema}".${table}`,
+          );
+        }
+        await pool.query(`DROP FUNCTION IF EXISTS "${schema}".refuse_row()`);
+      }
+
+      expect(await adapter.readReferredBy(friend.toHexString())).toBe(
+        inviter.toHexString(),
+      );
+      expect(await trail()).toEqual({ claims: [], joinPoints: 0 });
+      const refs = `friendRef=${friend.toHexString().slice(-6)} inviterRef=${inviter.toHexString().slice(-6)}`;
+      expect(warn.mock.calls).toEqual([
+        [`Referral join points not queued for ${refs}: SQLSTATE 23514`],
+        [`referral_claim_audit_write_failed ${refs}: SQLSTATE 23514`],
+      ]);
+    });
+  });
+
   it('executes all 8 delete*ForUser erasure helpers against real tables', async () => {
     const userId = new Types.ObjectId();
     const hex = userId.toHexString();
