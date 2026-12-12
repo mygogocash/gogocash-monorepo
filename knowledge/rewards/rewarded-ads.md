@@ -22,7 +22,9 @@ the text holds a `%XX` escape, it is checked over the percent-decoded text
 checks: Tink's `RewardedAdsVerifier` reads `java.net.URI.getQuery()`.
 `rewarded_ads_ssv_verified form=raw|decoded` logs which text verified. The
 fields are split on the text as it arrived, each name and value then
-percent-decoded the same way. Each field refusal is a 400 with its own code:
+percent-decoded the same way. A field refusal answers the same 400 as a bad
+signature (`code: REWARDED_ADS_SSV_INVALID`, no field name); its own code
+and the field are only in the log line (below):
 
 - `ambiguous_field`: the decoded text verified, and a decoded name or value
   holds an `&` or an `=`, so the decoded text would split into other fields.
