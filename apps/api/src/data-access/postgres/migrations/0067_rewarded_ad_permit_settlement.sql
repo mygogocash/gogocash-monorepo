@@ -10,7 +10,8 @@
 --
 -- No backfill: a consumed permit without the mark is replayed once under its
 -- ledger key, which writes nothing where the points already exist, and is
--- then marked. The column is nullable with no default (Stage 2 table rule).
+-- then marked. Both columns are nullable with no default (Stage 2 table
+-- rule).
 -- The table is small and the index partial, so the plain CREATE INDEX holds
 -- its lock for well under the 4s timeouts.
 
@@ -19,6 +20,14 @@ SET LOCAL statement_timeout = '4s';
 
 ALTER TABLE rewarded_ad_permits
   ADD COLUMN IF NOT EXISTS points_settled_at timestamptz;
+
+-- Why a permit was marked without its points, or with points a person must
+-- check (key_conflict, double_incomplete, member_merged, member_closed,
+-- member_missing, double_reversal_unverified), written with the first mark.
+-- NULL on a permit paid in full, so operators find every one by this column
+-- and no log carries a permit or member id.
+ALTER TABLE rewarded_ad_permits
+  ADD COLUMN IF NOT EXISTS points_settled_reason text COLLATE "C";
 
 -- The sweep's read: consumed, not yet settled, oldest consume first, ties in
 -- permit_id order (unique, so the sweep's cursor never skips a tied permit).

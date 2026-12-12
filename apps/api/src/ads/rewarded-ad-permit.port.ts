@@ -29,6 +29,21 @@ import type { RewardedAdPermitStatus } from './schemas/rewarded-ad-permit.schema
  */
 export const UNSETTLED_READ_MAX_MS = 20_000;
 
+/**
+ * Why a consumed permit was marked settled without the points it was
+ * consumed for, or (`double_reversal_unverified`) with points a person must
+ * check (#9046 review). Stored with the first settle mark, for operators to
+ * find the permit and its ledger key without any id in a log. A permit paid
+ * in full has none.
+ */
+export type PermitSettledReason =
+  | 'key_conflict'
+  | 'double_incomplete'
+  | 'member_merged'
+  | 'member_closed'
+  | 'member_missing'
+  | 'double_reversal_unverified';
+
 /** A permit as stored. */
 export type StoredRewardedAdPermit = {
   permit_id: string;
@@ -184,15 +199,21 @@ export abstract class RewardedAdPermitPort {
   abstract consumedGrantKeys(grantKeys: string[]): Promise<string[]>;
 
   /**
-   * Records that this consumed permit's points write finished, at `at`. Only
-   * a consumed permit with no such record changes: the first record stays.
-   * The permit's `updatedAt` stays the consume time, the member's last grant
-   * time the status reports. No caller reads the record back: a settled
-   * permit only drops out of `findUnsettled`. So only these two methods need
+   * Records that this consumed permit's points write finished, at `at`, with
+   * `reason` when it ended without its points or needs a person to look.
+   * Only a consumed permit with no such record changes: the first record,
+   * reason included, stays. The permit's `updatedAt` stays the consume time,
+   * the member's last grant time the status reports. No caller reads the
+   * record back: a settled permit only drops out of `findUnsettled`, and
+   * operators read the reason in the store. So only these two methods need
    * the store to hold it (a Postgres database before migration 0067 serves
    * every other method).
    */
-  abstract markSettled(permitId: string, at: Date): Promise<void>;
+  abstract markSettled(
+    permitId: string,
+    at: Date,
+    reason?: PermitSettledReason,
+  ): Promise<void>;
 
   /**
    * The settlement sweep's read: consumed permits that carry a ledger key

@@ -1017,9 +1017,11 @@ describe('rewarded-ad double reward', () => {
       expect(logged(error)).not.toMatch(
         new RegExp(`${USER}|${permit.permitId}`),
       );
-      expect(permitRow(h.store, permit.permitId)?.points_settled_at).toEqual(
-        NOW,
-      );
+      // Stored with the mark, so an operator can find it (#9046 review).
+      expect(permitRow(h.store, permit.permitId)).toMatchObject({
+        points_settled_at: NOW,
+        points_settled_reason: 'double_reversal_unverified',
+      });
     });
 
     it('logs it again on a Google retry once the member is merged, and answers the replay', async () => {
@@ -1048,6 +1050,51 @@ describe('rewarded-ad double reward', () => {
       expect(error).toHaveBeenCalledWith(
         'rewarded_ads_double_reversal_unverified',
       );
+      // The first callback's check was trusted and its mark stays: the
+      // retry's log is the only trace, and no reason is stored.
+      expect(permitRow(h.store, permit.permitId)?.points_settled_at).toEqual(
+        NOW,
+      );
+      expect(permitRow(h.store, permit.permitId)).not.toHaveProperty(
+        'points_settled_reason',
+      );
+    });
+
+    it('stores the reason when a Google retry is the first to mark a double whose reversal check it cannot trust', async () => {
+      jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+      jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+      const h = makeHarness();
+      seedQuestTask(h.store, 30);
+      const permit = await h.service.issuePermit(
+        USER,
+        'double_reward',
+        NOW,
+        QUEST_REF,
+      );
+      // The first callback pays, but its settle mark fails.
+      const mark = jest
+        .spyOn(h.store.permitModel, 'updateOne')
+        .mockImplementation(() => {
+          throw new Error('mark failed');
+        });
+      await expect(
+        h.ssv({ permitId: permit.permitId, tx: 'tx-1' }),
+      ).resolves.toEqual({ ok: true, minted: true });
+      expect(
+        permitRow(h.store, permit.permitId)?.points_settled_at,
+      ).toBeUndefined();
+      mark.mockRestore();
+
+      h.store.members.merged.add(USER);
+      await expect(
+        h.ssv({ permitId: permit.permitId, tx: 'tx-1' }),
+      ).resolves.toEqual({ ok: true, minted: true, replay: true });
+
+      expect(doubles(h.store)).toEqual([QUEST_DOUBLE]);
+      expect(permitRow(h.store, permit.permitId)).toMatchObject({
+        points_settled_at: NOW,
+        points_settled_reason: 'double_reversal_unverified',
+      });
     });
 
     it('marks a sweep repayment final when the member was merged before its check, and keeps the double', async () => {
@@ -1084,9 +1131,10 @@ describe('rewarded-ad double reward', () => {
       expect(error).toHaveBeenCalledWith(
         'rewarded_ads_settlement_final reason=double_reversal_unverified',
       );
-      expect(permitRow(h.store, permit.permitId)?.points_settled_at).toEqual(
-        later,
-      );
+      expect(permitRow(h.store, permit.permitId)).toMatchObject({
+        points_settled_at: later,
+        points_settled_reason: 'double_reversal_unverified',
+      });
     });
   });
 

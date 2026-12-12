@@ -5790,6 +5790,7 @@ table rewarded_ad_permits
   column created_at timestamp with time zone
   column updated_at timestamp with time zone
   column points_settled_at timestamp with time zone
+  column points_settled_reason text COLLATE "C"
   constraint rewarded_ad_permits_day_key_not_null NOT NULL day_key
   constraint rewarded_ad_permits_expires_at_not_null NOT NULL expires_at
   constraint rewarded_ad_permits_id_not_null NOT NULL id

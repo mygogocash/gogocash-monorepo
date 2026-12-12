@@ -656,6 +656,12 @@ export class PointService {
     if (!key || key.length > 512) {
       throw new BadRequestException('idempotencyKey must be a nonempty string');
     }
+    // Points are whole (#9046 review). Both stores keep the amount as a
+    // float (Postgres `double precision`) and would store a fraction as
+    // given, so it is refused here, as on the take-back below.
+    if (!Number.isSafeInteger(points) || points < 0) {
+      throw new BadRequestException('points must be a non-negative integer');
+    }
     const credit = await this.store().creditPointsUnderMemberLock(
       {
         userId,

@@ -611,6 +611,37 @@ export function describeRewardedAdPermitPortContract(
       expect(await h.stored()).toEqual(first);
     });
 
+    it("markSettled stores a final's reason with the first mark, keeps it, and stores none for a paid permit", async () => {
+      await h.store(
+        row({
+          permit_id: 'refused',
+          point_idempotency_key: 'ssv:tx-8',
+          updatedAt: LATER(-5 * MINUTE),
+        }),
+        row({
+          permit_id: 'paid',
+          point_idempotency_key: 'ssv:tx-9',
+          updatedAt: LATER(-5 * MINUTE),
+        }),
+      );
+      const port = h.port();
+      await port.markSettled('refused', NOW, 'member_merged');
+      await port.markSettled('paid', NOW);
+      const first = await h.stored();
+      expect(first.map((stored) => stored.points_settled_reason)).toEqual([
+        'member_merged',
+        undefined,
+      ]);
+      expect(first.map((stored) => stored.points_settled_at)).toEqual([
+        NOW,
+        NOW,
+      ]);
+      // A later mark, with or without a reason, changes neither.
+      await port.markSettled('refused', LATER(MINUTE), 'key_conflict');
+      await port.markSettled('paid', LATER(MINUTE), 'double_incomplete');
+      expect(await h.stored()).toEqual(first);
+    });
+
     it('markSettled changes nothing on an issued, an expired or an unknown permit', async () => {
       await h.store(
         row({ permit_id: 'live', status: 'issued' }),

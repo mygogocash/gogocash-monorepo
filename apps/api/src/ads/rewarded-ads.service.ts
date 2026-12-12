@@ -17,6 +17,7 @@ import { PointService } from 'src/point/point.service';
 
 import {
   RewardedAdPermitPort,
+  type PermitSettledReason,
   type StoredRewardedAdPermit,
   type UnsettledCursor,
 } from './rewarded-ad-permit.port';
@@ -86,9 +87,10 @@ export type RewardedAdSsvResult = {
  * without a write (their key holds another amount, a double lacks its amount,
  * or the member was merged into another account, closed or is gone), or
  * after a quest double whose reversal check a merge may have undercut;
- * `failed` ones wait for the next run; `deferred` doubles wait for the double
- * to be on. `stopped` when the run's signal ended it early (the cron's bound):
- * it then leaves the walk's place as it was.
+ * `failed` ones (a write that threw, or gave no answer within the per-permit
+ * bound) stay unmarked, for a later scan to reach again; `deferred` doubles
+ * wait for the double to be on. `stopped` when the run's signal ended it
+ * early (the cron's bound): it then leaves the walk's place as it was.
  */
 export type RewardedAdsSettlementResult = {
   skipped?: 'disabled' | 'misconfigured';
@@ -162,17 +164,36 @@ function dailyRewardPoints(
 }
 
 /**
- * Why the sweep marked a permit final: it wrote no points (the first five),
- * or it paid a quest double but a merge landed before its reversal check
- * could be trusted (`double_reversal_unverified`, for an operator to review).
+ * How long the sweep waits on one permit before it moves to the next
+ * (#9046 review). A write with no answer must not hold back the permits
+ * after it: this one counts as failed and stays unmarked, so a later run
+ * finishes it under its own key. The write is not cancelled; if it lands
+ * late, it lands under that key and adds no second row. Well inside the
+ * cron's 5-minute run bound.
  */
-type SettlementFinalReason =
-  | 'key_conflict'
-  | 'double_incomplete'
-  | 'member_merged'
-  | 'member_closed'
-  | 'member_missing'
-  | 'double_reversal_unverified';
+const SETTLE_PERMIT_MAX_MS = 30_000;
+
+/** The sweep stopped waiting on one permit (`SETTLE_PERMIT_MAX_MS`). */
+class SettlePermitTimedOutError extends Error {
+  override readonly name = 'SettlePermitTimedOutError';
+}
+
+/**
+ * `work`'s answer, or a rejection once `ms` pass first. `work` keeps
+ * running: the race keeps a handler on it, so a late failure is not
+ * unhandled, and its timer never outlives the answer.
+ */
+async function settleWithin<T>(work: Promise<T>, ms: number): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  const bound = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new SettlePermitTimedOutError()), ms);
+  });
+  try {
+    return await Promise.race([work, bound]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 /** A locked write: paid (written now or already), or the member it cannot pay. */
 type LockedCredit =
@@ -595,7 +616,7 @@ export class RewardedAdsService {
     reason: Exclude<LockedCredit, 'paid'>,
     now: Date,
   ): Promise<RewardedAdSsvResult> {
-    await this.markSettled(permitId, now);
+    await this.markSettled(permitId, now, reason);
     this.logger.error(`rewarded_ads_ssv_unpaid reason=${reason}`);
     return { ok: true, minted: false, reason };
   }
@@ -608,11 +629,18 @@ export class RewardedAdsService {
    * under its own key and amount (no change where the points landed), then
    * marked. Ads off or misconfigured: nothing runs. Double off: doubles wait.
    * An aborted `signal` (the cron's bound passed) stops the run before its
-   * next page read or permit, and leaves the walk's place as it was.
+   * next page read or permit, and leaves the walk's place as it was. A
+   * permit with no answer within `permitMaxMs` counts as failed, and the
+   * run goes on to the next.
    */
   async settleUnsettledPermits(
     now: Date = new Date(),
-    limits: { pageSize?: number; maxPages?: number; signal?: AbortSignal } = {},
+    limits: {
+      pageSize?: number;
+      maxPages?: number;
+      signal?: AbortSignal;
+      permitMaxMs?: number;
+    } = {},
   ): Promise<RewardedAdsSettlementResult> {
     const result: RewardedAdsSettlementResult = {
       scanned: 0,
@@ -630,6 +658,7 @@ export class RewardedAdsService {
     }
     const pageSize = limits.pageSize ?? SETTLE_PAGE_SIZE;
     const maxPages = limits.maxPages ?? SETTLE_MAX_PAGES;
+    const permitMaxMs = limits.permitMaxMs ?? SETTLE_PERMIT_MAX_MS;
     const doubleOn = isRewardedAdsDoubleEnabled();
     const before = new Date(now.getTime() - AD_REWARD_SETTLE_GRACE_MS);
     // Resume the walk where a run spent its budget: permits that stay unpaid
@@ -666,7 +695,12 @@ export class RewardedAdsService {
           continue;
         }
         try {
-          result[await this.settlePermit(permit, points, now)] += 1;
+          result[
+            await settleWithin(
+              this.settlePermit(permit, points, now),
+              permitMaxMs,
+            )
+          ] += 1;
         } catch (error) {
           result.failed += 1;
           this.logger.warn(
@@ -724,7 +758,7 @@ export class RewardedAdsService {
     now: Date,
   ): Promise<'settled' | 'final'> {
     const userId = String(permit.user_id);
-    let reason: SettlementFinalReason | null = null;
+    let reason: PermitSettledReason | null = null;
     try {
       if (permit.placement_id === AD_REWARD_PLACEMENT_DOUBLE_REWARD) {
         const repaid = await this.repayDouble(permit, userId, SWEEP_REFUSALS);
@@ -746,20 +780,24 @@ export class RewardedAdsService {
       if (!isPointKeyConflict(error)) throw error;
       reason = 'key_conflict';
     }
-    await this.permits.markSettled(permit.permit_id, now);
+    await this.permits.markSettled(permit.permit_id, now, reason ?? undefined);
     if (reason === null) return 'settled';
     this.logger.error(`rewarded_ads_settlement_final reason=${reason}`);
     return 'final';
   }
 
   /**
-   * Record that a permit's points are written, so the sweep leaves it. Best
-   * effort: the points are already paid, and a permit left unmarked is only
+   * Record that a permit's points are written (or refused, with `reason`),
+   * so the sweep leaves it. Best effort: a permit left unmarked is only
    * written again under its own key (no change) and marked by the sweep.
    */
-  private async markSettled(permitId: string, at: Date): Promise<void> {
+  private async markSettled(
+    permitId: string,
+    at: Date,
+    reason?: PermitSettledReason,
+  ): Promise<void> {
     try {
-      await this.permits.markSettled(permitId, at);
+      await this.permits.markSettled(permitId, at, reason);
     } catch (error) {
       this.logger.warn(
         `rewarded_ads_settle_mark_failed ${describeError(error)}`,
@@ -841,14 +879,18 @@ export class RewardedAdsService {
     if (credit !== 'paid') {
       return this.refusedCallback(permit.permit_id, credit, now);
     }
-    if (
+    const unverified =
       grant.source === 'quest_task' &&
       (await this.reverseDoubleAfterMint(permit.user_id, grant.identity)) ===
-        'unverified'
-    ) {
+        'unverified';
+    if (unverified) {
       this.logger.error('rewarded_ads_double_reversal_unverified');
     }
-    await this.markSettled(permit.permit_id, now);
+    await this.markSettled(
+      permit.permit_id,
+      now,
+      unverified ? 'double_reversal_unverified' : undefined,
+    );
     return { ok: true, minted: true };
   }
 
@@ -868,7 +910,13 @@ export class RewardedAdsService {
     } else if (repaid !== 'paid') {
       return this.refusedCallback(permit.permit_id, repaid, now);
     }
-    await this.markSettled(permit.permit_id, now);
+    await this.markSettled(
+      permit.permit_id,
+      now,
+      repaid === 'reversal_unverified'
+        ? 'double_reversal_unverified'
+        : undefined,
+    );
     return { ok: true, minted: true, replay: true };
   }
 

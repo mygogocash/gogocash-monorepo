@@ -18,6 +18,7 @@ import {
   type DailyBonusReceipt,
   type DoubleReceipt,
   type NewRewardedAdPermit,
+  type PermitSettledReason,
   type StoredRewardedAdPermit,
   type UnsettledCursor,
   UNSETTLED_READ_MAX_MS,
@@ -43,9 +44,9 @@ type PermitSqlRow = {
 
 /**
  * Every column a `PermitSqlRow` reads, in one place. Never
- * `points_settled_at`: only `markSettled` and `findUnsettled` touch it, so
- * every other method (the SSV callback's included) runs on a database that
- * migration 0067 has not reached yet.
+ * `points_settled_at` or `points_settled_reason`: only `markSettled` and
+ * `findUnsettled` touch them, so every other method (the SSV callback's
+ * included) runs on a database that migration 0067 has not reached yet.
  */
 const PERMIT_COLUMNS = pgRaw(
   `id, permit_id, user_id, placement_id, status, day_key, expires_at,
@@ -288,11 +289,16 @@ export class PostgresRewardedAdPermitAdapter extends RewardedAdPermitPort {
     return rows.map((row) => String(row.grant_key));
   }
 
-  async markSettled(permitId: string, at: Date): Promise<void> {
+  async markSettled(
+    permitId: string,
+    at: Date,
+    reason?: PermitSettledReason,
+  ): Promise<void> {
     // updated_at stays the consume time, the member's last grant time.
     await this.db.execute(
       pgSql`UPDATE ${this.table}
-            SET points_settled_at = ${at.toISOString()}::timestamptz
+            SET points_settled_at = ${at.toISOString()}::timestamptz,
+                points_settled_reason = ${reason ?? null}::text
             WHERE permit_id = ${permitId}
               AND status = 'consumed'
               AND points_settled_at IS NULL`,

@@ -7507,6 +7507,7 @@ const REWARDED_AD_PERMITS_COLS = [
   col("grant_key", "text"),
   col("reward_points", "exact_decimal"),
   col("points_settled_at", "timestamptz"),
+  col("points_settled_reason", "text"),
   col("seq", "bigint", "_id", { notNull: true, identity: true }),
   ...tsCols(),
 ];

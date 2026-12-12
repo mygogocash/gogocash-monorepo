@@ -629,10 +629,11 @@ function pointService(collection: FakeCollection, members: FakeAdsMembers) {
     ),
     /**
      * The real order: the key is trimmed and must be 1 to 512 characters
-     * (400), a row already under it replays first (and must hold this
-     * effect, or 409), then a merged or missing member writes nothing, then
-     * a closed member, when the caller refuses one, is refused on the locked
-     * row (its lock rolled back), then the row is inserted.
+     * (400), the points must be a whole number of at least 0 (400), a row
+     * already under it replays first (and must hold this effect, or 409),
+     * then a merged or missing member writes nothing, then a closed member,
+     * when the caller refuses one, is refused on the locked row (its lock
+     * rolled back), then the row is inserted.
      */
     addPointsUnderMemberLock: jest.fn(
       async (
@@ -647,6 +648,11 @@ function pointService(collection: FakeCollection, members: FakeAdsMembers) {
         if (!key || key.length > 512) {
           throw new BadRequestException(
             'idempotencyKey must be a nonempty string',
+          );
+        }
+        if (!Number.isSafeInteger(points) || points < 0) {
+          throw new BadRequestException(
+            'points must be a non-negative integer',
           );
         }
         await yieldTurn();

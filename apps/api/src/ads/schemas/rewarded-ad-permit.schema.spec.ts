@@ -39,6 +39,28 @@ describe('RewardedAdPermitSchema', () => {
     });
   });
 
+  it("declares the settlement sweep's page-read index: its equality fields, then its sort (#9046 review)", () => {
+    const unsettled = RewardedAdPermitSchema.indexes().find(
+      ([, options]) =>
+        (options as { name?: string }).name ===
+        'idx_rewarded_ad_permit_unsettled',
+    );
+    expect(unsettled).toBeDefined();
+    const [fields, options] = unsettled as [
+      Record<string, unknown>,
+      { unique?: boolean; partialFilterExpression?: unknown },
+    ];
+    // Key order matters: equality first, then the sort the page reads by.
+    expect(Object.entries(fields)).toEqual([
+      ['status', 1],
+      ['points_settled_at', 1],
+      ['updatedAt', 1],
+      ['permit_id', 1],
+    ]);
+    expect(options.unique).toBeUndefined();
+    expect(options.partialFilterExpression).toBeUndefined();
+  });
+
   it('allows at most one consumed permit per doubled grant', () => {
     const indexes = RewardedAdPermitSchema.indexes();
     const consumedGrant = indexes.find(

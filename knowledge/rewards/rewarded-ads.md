@@ -65,7 +65,10 @@ consumed permit that paid nothing, and Google's retry was answered
   between cannot bind the key to a second amount. A daily permit consumed
   before amounts were stored pays today's `REWARDED_ADS_POINTS`.
 - After the points are written the permit gets `points_settled_at`. The mark
-  never moves `updated_at`, which stays the member's last grant time.
+  never moves `updated_at`, which stays the member's last grant time. A
+  permit marked without its points, or with points a person must check,
+  also gets `points_settled_reason` in the same write (below); a permit paid
+  in full has none. A later mark changes neither.
 - `RewardedAdsSettlementCron` runs every 10 minutes, at second 25, only where
   crons run: `CRON_ENABLED` not `false` (the API container pins it off, so
   `gogocash-worker` runs it), and with `SCHEDULER_LOCK_ENABLED=1` only on the
@@ -117,10 +120,17 @@ consumed permit that paid nothing, and Google's retry was answered
   merged before the check that reverses a double of a reversed quest reward
   could be trusted (the merge moves the reward's row to the kept account).
   Its points stand, for a person to check on the kept account; the callback
-  logs `rewarded_ads_double_reversal_unverified` in the same case. A failed
-  write logs
-  `rewarded_ads_settlement_failed` with the error class and code only, and is
-  tried again on the next run.
+  logs `rewarded_ads_double_reversal_unverified` in the same case. Each of
+  these is stored as the permit's `points_settled_reason`, as are the
+  callback's unpaid answers and its unverified doubles, so a person finds
+  them in the store (below), not in a log.
+- A failed write logs `rewarded_ads_settlement_failed` with the error class
+  and code only, and the permit stays unmarked: the walk retries it when a
+  later scan reaches it, under the resume rules above. A write with no answer
+  within 30 seconds (`SETTLE_PERMIT_MAX_MS`) counts as failed too
+  (`name=SettlePermitTimedOutError`), so one stalled permit never holds back
+  the permits after it. That write is not cancelled; if it lands, it lands
+  under its key, and the next scan adds no row.
 - A run that the database never answers is given up after 5 minutes
   (`SETTLEMENT_RUN_BOUND_MS`): it logs
   `rewarded_ads_settlement_run_timed_out bound_ms=300000`, and the next tick
@@ -149,25 +159,18 @@ WHERE status = 'consumed'
   AND point_idempotency_key <> '';
 ```
 
-The store does not keep a final's reason, so a final reads as settled. Count
-the marked permits with no points row under their key (read-only, Postgres):
-the `member_merged`, `member_missing`, `member_closed` and
-`double_incomplete` finals, and the callbacks answered unpaid for a merged or
-missing member.
-`key_conflict` finals have a row under their key, at another amount or on
-another account, and are not counted:
+Count the marked permits a person has to look at, by reason (read-only,
+Postgres). Each row's `user_id` and `point_idempotency_key` lead to the
+member and to the ledger row under that key, if any (`key_conflict`: a row
+at another amount or on another account):
 
 ```sql
-SELECT count(*) AS settled_without_points
-FROM rewarded_ad_permits AS permit
-WHERE permit.status = 'consumed'
-  AND permit.points_settled_at IS NOT NULL
-  AND permit.point_idempotency_key <> ''
-  AND NOT EXISTS (
-    SELECT 1
-    FROM points
-    WHERE points.idempotency_key = permit.point_idempotency_key
-  );
+SELECT points_settled_reason AS reason, count(*) AS permits
+FROM rewarded_ad_permits
+WHERE status = 'consumed'
+  AND points_settled_reason IS NOT NULL
+GROUP BY points_settled_reason
+ORDER BY points_settled_reason;
 ```
 
 The first run after the deploy also replays every permit consumed before the
@@ -177,11 +180,15 @@ pays them. An old daily permit has no stored amount and pays today's rate. If
 its key already holds the amount paid then, so it ends `final` and nothing new
 is written. A larger backlog than 1,000 is worked through over the next runs.
 
-Migration 0067 adds `points_settled_at`. Only the mark and the sweep's read
-use it, so the code may reach a database before the migration: callbacks
-still pay (each logs `rewarded_ads_settle_mark_failed`) and every sweep run
-fails with `rewarded_ads_settlement_run_failed` until 0067 is applied. The
-first run after it replays the permits consumed in between, as above.
+Migration 0067 adds `points_settled_at`, `points_settled_reason` and the
+sweep's partial index. Only the mark and the sweep's read use them, so the
+code may reach a database before the migration: callbacks still pay (each
+logs `rewarded_ads_settle_mark_failed`) and every sweep run fails with
+`rewarded_ads_settlement_run_failed` until 0067 is applied. The first run
+after it replays the permits consumed in between, as above. On MongoDB the
+permit schema declares the same read's index
+(`idx_rewarded_ad_permit_unsettled`: status, settle time, then the read's
+order), which Mongoose builds at boot.
 
 ## Never a quest score (AdMob policy)
 

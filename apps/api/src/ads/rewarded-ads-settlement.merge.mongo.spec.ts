@@ -177,40 +177,49 @@ describeLocalMongo(
      * What the server answered the next member-row lock (`findAndModify` on
      * users) the driver sends: `ok`, or the refusal's code. Read from the
      * driver's command events, so a test waits on the server, not on a timer
-     * (#9046 review).
+     * (#9046 review). `stop` removes the listeners whether or not an answer
+     * came, so a test that gives up on it leaves none behind.
      */
-    function nextUsersLockAnswer(): Promise<'ok' | { code: unknown }> {
+    function nextUsersLockAnswer(): {
+      answer: Promise<'ok' | { code: unknown }>;
+      stop: () => void;
+    } {
       const client = connection.getClient();
       const usersName = users.collection.collectionName;
       let requestId: number | undefined;
-      return new Promise((resolve) => {
-        function settle(answer: 'ok' | { code: unknown }) {
-          client.off('commandStarted', started);
-          client.off('commandSucceeded', succeeded);
-          client.off('commandFailed', failed);
-          resolve(answer);
-        }
-        function started(event: CommandStartedEvent) {
-          if (
-            requestId === undefined &&
-            event.commandName === 'findAndModify' &&
-            event.command.findAndModify === usersName
-          ) {
-            requestId = event.requestId;
-          }
-        }
-        function succeeded(event: CommandSucceededEvent) {
-          if (event.requestId === requestId) settle('ok');
-        }
-        function failed(event: CommandFailedEvent) {
-          if (event.requestId === requestId) {
-            settle({ code: (event.failure as { code?: unknown }).code });
-          }
-        }
-        client.on('commandStarted', started);
-        client.on('commandSucceeded', succeeded);
-        client.on('commandFailed', failed);
+      const stop = () => {
+        client.off('commandStarted', started);
+        client.off('commandSucceeded', succeeded);
+        client.off('commandFailed', failed);
+      };
+      let settle: (answer: 'ok' | { code: unknown }) => void = () => undefined;
+      const answer = new Promise<'ok' | { code: unknown }>((resolve) => {
+        settle = (value) => {
+          stop();
+          resolve(value);
+        };
       });
+      function started(event: CommandStartedEvent) {
+        if (
+          requestId === undefined &&
+          event.commandName === 'findAndModify' &&
+          event.command.findAndModify === usersName
+        ) {
+          requestId = event.requestId;
+        }
+      }
+      function succeeded(event: CommandSucceededEvent) {
+        if (event.requestId === requestId) settle('ok');
+      }
+      function failed(event: CommandFailedEvent) {
+        if (event.requestId === requestId) {
+          settle({ code: (event.failure as { code?: unknown }).code });
+        }
+      }
+      client.on('commandStarted', started);
+      client.on('commandSucceeded', succeeded);
+      client.on('commandFailed', failed);
+      return { answer, stop };
     }
 
     const creditUnderLock = (
@@ -384,6 +393,36 @@ describeLocalMongo(
       expect(await lockSeqOf(member)).toBe(1);
     });
 
+    it('rolls the lock back with a point insert that fails after it is written, and the same key then pays once (#9046 review)', async () => {
+      const member = new Types.ObjectId();
+      await users.collection.insertOne({ _id: member, withdraw_lock_seq: 3 });
+      const create = points.create.bind(points) as (
+        ...args: unknown[]
+      ) => Promise<unknown>;
+      // The insert lands in the transaction, then the write fails.
+      const failAfterInsert = jest
+        .spyOn(points, 'create')
+        .mockImplementation((async (...args: unknown[]) => {
+          await create(...args);
+          throw new Error('failed after the insert');
+        }) as never);
+
+      await expect(creditUnderLock(member, 'ssv:tx-rollback')).rejects.toThrow(
+        'failed after the insert',
+      );
+      expect(failAfterInsert).toHaveBeenCalledTimes(1);
+      // Neither the row nor the lock bump stays.
+      expect(await points.countDocuments({})).toBe(0);
+      expect(await lockSeqOf(member)).toBe(3);
+
+      failAfterInsert.mockRestore();
+      await expect(creditUnderLock(member, 'ssv:tx-rollback')).resolves.toBe(
+        'inserted',
+      );
+      expect(await points.countDocuments({})).toBe(1);
+      expect(await lockSeqOf(member)).toBe(4);
+    });
+
     it('waits out a merge that holds the member row, then writes nothing', async () => {
       const member = new Types.ObjectId();
       const kept = new Types.ObjectId();
@@ -392,6 +431,9 @@ describeLocalMongo(
         { _id: kept, withdraw_lock_seq: 0 },
       ]);
       const merge = await connection.startSession();
+      // The credit's answer, whatever it is, so the test never waits on a
+      // promise that cannot settle, and never leaves the credit running.
+      let credit: Promise<{ value: unknown } | { error: unknown }> | undefined;
       try {
         merge.startTransaction();
         // The merge holds the member row: its pointer and lock bump are not
@@ -405,15 +447,29 @@ describeLocalMongo(
           { session: merge },
         );
         const firstTry = nextUsersLockAnswer();
-        const credit = creditUnderLock(member, 'ssv:tx-held');
-        // The lock's first try meets the row the merge holds: a write
-        // conflict (112), which the transaction retries until the merge ends.
-        await expect(firstTry).resolves.toEqual({ code: 112 });
+        credit = creditUnderLock(member, 'ssv:tx-held').then(
+          (value) => ({ value }),
+          (error: unknown) => ({ error }),
+        );
+        try {
+          // The lock's first try meets the row the merge holds: a write
+          // conflict (112), which the transaction retries until the merge
+          // ends. A credit that answers first never met the held row.
+          await expect(
+            Promise.race([
+              firstTry.answer,
+              credit.then((early) => ({ answeredFirst: early })),
+            ]),
+          ).resolves.toEqual({ code: 112 });
+        } finally {
+          firstTry.stop();
+        }
         await merge.commitTransaction();
 
-        await expect(credit).resolves.toBe('merged');
+        await expect(credit).resolves.toEqual({ value: 'merged' });
       } finally {
         await merge.endSession();
+        await credit;
       }
       expect(await points.countDocuments({})).toBe(0);
       // Only the merge's own bump: the refused write left no lock behind.
@@ -543,6 +599,118 @@ describeLocalMongo(
       expect(reads.map((read) => read.command.maxTimeMS)).toEqual([
         UNSETTLED_READ_MAX_MS,
       ]);
+    });
+
+    it('reads a page through its index, in index order, however much settled history the collection keeps (#9046 review)', async () => {
+      const permitsName = permitModel.collection.collectionName;
+      const old = new Date(Date.now() - 60 * MINUTE);
+      const permitDoc = (
+        id: string,
+        status: string,
+        extra: Record<string, unknown>,
+      ) => ({
+        permit_id: id,
+        user_id: new Types.ObjectId(),
+        placement_id: 'daily_bonus',
+        status,
+        day_key: '2026-12-12',
+        expires_at: old,
+        createdAt: old,
+        updatedAt: old,
+        ...extra,
+      });
+      const history = [
+        ...Array.from({ length: 300 }, (_, n) =>
+          permitDoc(`settled-${n}`, 'consumed', {
+            ssv_transaction_id: `tx-settled-${n}`,
+            point_idempotency_key: `ssv:tx-settled-${n}`,
+            points_settled_at: old,
+            updatedAt: new Date(old.getTime() + n),
+          }),
+        ),
+        ...Array.from({ length: 30 }, (_, n) =>
+          permitDoc(`issued-${n}`, 'issued', {}),
+        ),
+        ...Array.from({ length: 3 }, (_, n) =>
+          permitDoc(`unsettled-${n}`, 'consumed', {
+            ssv_transaction_id: `tx-unsettled-${n}`,
+            point_idempotency_key: `ssv:tx-unsettled-${n}`,
+            updatedAt: new Date(old.getTime() + 500 + n),
+          }),
+        ),
+      ];
+      await permitModel.collection.insertMany(history);
+
+      const reads: CommandStartedEvent[] = [];
+      const record = (event: CommandStartedEvent) => {
+        if (
+          event.commandName === 'find' &&
+          event.command.find === permitsName
+        ) {
+          reads.push(event);
+        }
+      };
+      const client = connection.getClient();
+      client.on('commandStarted', record);
+      let page: Awaited<ReturnType<typeof permits.findUnsettled>>;
+      try {
+        page = await permits.findUnsettled(
+          { updatedAt: new Date(0), permitId: '' },
+          new Date(),
+          100,
+        );
+      } finally {
+        client.off('commandStarted', record);
+      }
+      expect(page.map((permit) => permit.permit_id)).toEqual([
+        'unsettled-0',
+        'unsettled-1',
+        'unsettled-2',
+      ]);
+      expect(reads).toHaveLength(1);
+
+      // Explain the very command the adapter sent.
+      const { find, filter, sort, limit } = reads[0].command;
+      const explained = await connection.db!.command({
+        explain: { find, filter, sort, limit },
+        verbosity: 'executionStats',
+      });
+      const stages: Array<{ stage: string; indexName?: string }> = [];
+      const walk = (node: unknown): void => {
+        if (Array.isArray(node)) {
+          node.forEach(walk);
+          return;
+        }
+        if (node === null || typeof node !== 'object') return;
+        const plan = node as Record<string, unknown>;
+        if (typeof plan.stage === 'string') {
+          stages.push({
+            stage: plan.stage,
+            indexName:
+              typeof plan.indexName === 'string' ? plan.indexName : undefined,
+          });
+        }
+        Object.values(plan).forEach(walk);
+      };
+      walk((explained.queryPlanner as { winningPlan: unknown }).winningPlan);
+      const scans = stages.filter((stage) => stage.stage === 'IXSCAN');
+      expect(scans.length).toBeGreaterThan(0);
+      expect(
+        scans.every(
+          (scan) => scan.indexName === 'idx_rewarded_ad_permit_unsettled',
+        ),
+      ).toBe(true);
+      // The index gives the order: no sort in memory.
+      expect(stages.map((stage) => stage.stage)).not.toContain('SORT');
+      const stats = explained.executionStats as {
+        nReturned: number;
+        totalDocsExamined: number;
+        totalKeysExamined: number;
+      };
+      expect(stats.nReturned).toBe(3);
+      // Only the unsettled permits are read, not the 330 others.
+      expect(stats.totalDocsExamined).toBeLessThanOrEqual(5);
+      expect(stats.totalKeysExamined).toBeLessThanOrEqual(10);
     });
   },
 );

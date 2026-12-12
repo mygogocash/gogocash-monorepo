@@ -67,10 +67,12 @@ function createHarness(
         grant_key: string | null;
         reward_points: string | null;
         points_settled_at: Date | null;
+        points_settled_reason: string | null;
       }>(
         `SELECT permit_id, user_id, placement_id, status, day_key, expires_at,
                 ssv_transaction_id, point_idempotency_key, grant_source,
-                grant_key, reward_points, points_settled_at
+                grant_key, reward_points, points_settled_at,
+                points_settled_reason
          FROM "${schema}".rewarded_ad_permits
          ORDER BY seq ASC`,
       );
@@ -101,6 +103,9 @@ function createHarness(
         if (row.points_settled_at !== null) {
           out.points_settled_at = row.points_settled_at;
         }
+        if (row.points_settled_reason !== null) {
+          out.points_settled_reason = row.points_settled_reason;
+        }
         return out;
       });
     },
@@ -114,10 +119,11 @@ function createHarness(
           `INSERT INTO "${schema}".rewarded_ad_permits (
              id, permit_id, user_id, placement_id, status, day_key, expires_at,
              ssv_transaction_id, point_idempotency_key, grant_source,
-             grant_key, reward_points, points_settled_at, created_at,
-             updated_at
+             grant_key, reward_points, points_settled_at,
+             points_settled_reason, created_at, updated_at
            ) VALUES (
-             $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15
+             $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15,
+             $16
            )`,
           [
             new Types.ObjectId().toHexString(),
@@ -136,6 +142,9 @@ function createHarness(
               : null,
             permit.points_settled_at instanceof Date
               ? permit.points_settled_at
+              : null,
+            typeof permit.points_settled_reason === 'string'
+              ? permit.points_settled_reason
               : null,
             createdAt,
             updatedAt,
@@ -186,14 +195,16 @@ describePostgres('PostgresRewardedAdPermitAdapter on PostgreSQL 19', () => {
   // C1 ships in either order with migration 0067: until it is applied, the
   // SSV callback still issues, reads and consumes permits (its settle mark
   // fails and is only logged), and only the settlement sweep's read fails.
-  describe('before migration 0067 adds points_settled_at', () => {
+  describe('before migration 0067 adds the settle columns', () => {
     let pre0067: string;
 
     beforeAll(async () => {
       pre0067 = await server.createSchema('rewardedadpermitspre0067');
       await applyAllMigrations(pool, pre0067);
       await pool.query(
-        `ALTER TABLE "${pre0067}".rewarded_ad_permits DROP COLUMN points_settled_at`,
+        `ALTER TABLE "${pre0067}".rewarded_ad_permits
+           DROP COLUMN points_settled_at,
+           DROP COLUMN points_settled_reason`,
       );
     });
 
@@ -265,6 +276,9 @@ describePostgres('PostgresRewardedAdPermitAdapter on PostgreSQL 19', () => {
       await expect(port.markSettled('daily', now)).rejects.toMatchObject(
         undefinedColumn,
       );
+      await expect(
+        port.markSettled('daily', now, 'member_merged'),
+      ).rejects.toMatchObject(undefinedColumn);
       await expect(
         port.findUnsettled({ updatedAt: new Date(0), permitId: '' }, now, 10),
       ).rejects.toMatchObject(undefinedColumn);

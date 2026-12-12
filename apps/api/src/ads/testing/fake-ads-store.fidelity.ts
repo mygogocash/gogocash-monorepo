@@ -68,7 +68,8 @@ type Step =
     }
   /**
    * Mongoose `updateOne`. Answers each stored row as
-   * [permit_id, updatedAt, points_settled_at] (see `settleSummary`).
+   * [permit_id, updatedAt, points_settled_at, points_settled_reason]
+   * (see `settleSummary`).
    */
   | {
       readonly kind: 'updateOne';
@@ -149,6 +150,13 @@ const settleP = {
   filter: { permit_id: 'p', status: 'consumed', points_settled_at: null },
   update: { $set: { points_settled_at: NOW } },
   options: { timestamps: false },
+} as const;
+/** The settle mark of permit `p` with a final's reason (#9046 review). */
+const settlePWithReason = {
+  ...settleP,
+  update: {
+    $set: { points_settled_at: NOW, points_settled_reason: 'member_merged' },
+  },
 } as const;
 const SWEEP_ROWS: readonly Row[] = [
   row({
@@ -1015,8 +1023,8 @@ const FIDELITY_CASES: readonly FidelityCase[] = [
     ],
     step: settleP,
     expected: [
-      ['p', at(-5 * MINUTE).toISOString(), NOW.toISOString()],
-      ['q', at(-6 * MINUTE).toISOString(), 'missing'],
+      ['p', at(-5 * MINUTE).toISOString(), NOW.toISOString(), 'missing'],
+      ['q', at(-6 * MINUTE).toISOString(), 'missing', 'missing'],
     ],
   },
   {
@@ -1030,7 +1038,9 @@ const FIDELITY_CASES: readonly FidelityCase[] = [
       }),
     ],
     step: settleP,
-    expected: [['p', at(-5 * MINUTE).toISOString(), at(-1).toISOString()]],
+    expected: [
+      ['p', at(-5 * MINUTE).toISOString(), at(-1).toISOString(), 'missing'],
+    ],
   },
   {
     id: 'ST7',
@@ -1039,7 +1049,7 @@ const FIDELITY_CASES: readonly FidelityCase[] = [
       row({ permit_id: 'p', status: 'issued', updatedAt: at(-5 * MINUTE) }),
     ],
     step: settleP,
-    expected: [['p', at(-5 * MINUTE).toISOString(), 'missing']],
+    expected: [['p', at(-5 * MINUTE).toISOString(), 'missing', 'missing']],
   },
   {
     id: 'ST8',
@@ -1081,6 +1091,36 @@ const FIDELITY_CASES: readonly FidelityCase[] = [
     },
     expected: ['t-c', 'a-later'],
   },
+  {
+    id: 'ST9',
+    what: "markSettled shape with a final's reason: both are set in one write, and updatedAt stays",
+    rows: [row({ permit_id: 'p', updatedAt: at(-5 * MINUTE) })],
+    step: settlePWithReason,
+    expected: [
+      ['p', at(-5 * MINUTE).toISOString(), NOW.toISOString(), 'member_merged'],
+    ],
+  },
+  {
+    id: 'ST10',
+    what: 'markSettled shape with a reason: a permit already marked keeps its first time and reason',
+    rows: [
+      row({
+        permit_id: 'p',
+        points_settled_at: at(-1),
+        points_settled_reason: 'key_conflict',
+        updatedAt: at(-5 * MINUTE),
+      }),
+    ],
+    step: settlePWithReason,
+    expected: [
+      [
+        'p',
+        at(-5 * MINUTE).toISOString(),
+        at(-1).toISOString(),
+        'key_conflict',
+      ],
+    ],
+  },
 ];
 
 const RETURNED_FIELDS = ['permit_id', 'status', 'ssv_transaction_id'];
@@ -1102,9 +1142,17 @@ function stamp(value: unknown): unknown {
   return value === undefined ? 'missing' : value;
 }
 
-/** A stored row after a settle mark: [permit_id, updatedAt, settle time]. */
+/**
+ * A stored row after a settle mark: [permit_id, updatedAt, settle time,
+ * reason].
+ */
 function settleSummary(doc: Row): unknown[] {
-  return [doc.permit_id, stamp(doc.updatedAt), stamp(doc.points_settled_at)];
+  return [
+    doc.permit_id,
+    stamp(doc.updatedAt),
+    stamp(doc.points_settled_at),
+    stamp(doc.points_settled_reason),
+  ];
 }
 
 /** A stored row as the table compares it: [permit_id, status, ssv?]. */

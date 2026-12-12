@@ -382,6 +382,7 @@ describe('rewarded-ad points settlement (C1)', () => {
         expect(permitRow(h.store, permitId)).toMatchObject({
           status: 'consumed',
           points_settled_at: NOW,
+          points_settled_reason: 'member_merged',
         });
         expect(error).toHaveBeenCalledWith(
           'rewarded_ads_ssv_unpaid reason=member_merged',
@@ -417,7 +418,10 @@ describe('rewarded-ad points settlement (C1)', () => {
           reason: 'member_missing',
         });
         expect(adRows(h.store)).toEqual([]);
-        expect(permitRow(h.store, permitId)?.points_settled_at).toEqual(NOW);
+        expect(permitRow(h.store, permitId)).toMatchObject({
+          points_settled_at: NOW,
+          points_settled_reason: 'member_missing',
+        });
       });
 
       it('still pays a member whose account is closed, under the member lock: the callback refuses no closed member', async () => {
@@ -439,6 +443,10 @@ describe('rewarded-ad points settlement (C1)', () => {
         ]);
         expect(h.store.members.lockSeq.get(USER)).toBe(1);
         expect(permitRow(h.store, permitId)?.points_settled_at).toEqual(NOW);
+        // Paid in full: no reason is stored.
+        expect(permitRow(h.store, permitId)).not.toHaveProperty(
+          'points_settled_reason',
+        );
       });
 
       it('pays a double to a merged member nothing, on the first callback and on its retry, and marks the permit', async () => {
@@ -461,7 +469,10 @@ describe('rewarded-ad points settlement (C1)', () => {
         await expect(h.ssv(permitId, 'tx-1')).resolves.toEqual(unpaid);
         expect(doubleRows(h.store)).toEqual([]);
         expect(h.store.members.lockSeq.get(USER)).toBeUndefined();
-        expect(permitRow(h.store, permitId)?.points_settled_at).toEqual(NOW);
+        expect(permitRow(h.store, permitId)).toMatchObject({
+          points_settled_at: NOW,
+          points_settled_reason: 'member_merged',
+        });
       });
     });
   });
@@ -547,6 +558,8 @@ describe('rewarded-ad points settlement (C1)', () => {
         at: ago(30),
         key: '',
       });
+      // Each carries a ledger key of its own, so only the status filter can
+      // keep it out of the sweep (#9046 review).
       for (const status of ['issued', 'expired']) {
         h.store.permits.insert({
           permit_id: status,
@@ -555,6 +568,7 @@ describe('rewarded-ad points settlement (C1)', () => {
           status,
           day_key: DAY,
           expires_at: ago(15),
+          point_idempotency_key: `ssv:tx-${status}`,
           createdAt: ago(31),
           updatedAt: ago(30),
         });
@@ -624,7 +638,10 @@ describe('rewarded-ad points settlement (C1)', () => {
       expect(adRows(h.store)).toEqual([
         expect.objectContaining({ point: 1, idempotency_key: 'ssv:tx-1' }),
       ]);
-      expect(permitRow(h.store, 'p1')?.points_settled_at).toEqual(NOW);
+      expect(permitRow(h.store, 'p1')).toMatchObject({
+        points_settled_at: NOW,
+        points_settled_reason: 'key_conflict',
+      });
       expect(error).toHaveBeenCalledWith(
         'rewarded_ads_settlement_final reason=key_conflict',
       );
@@ -672,6 +689,57 @@ describe('rewarded-ad points settlement (C1)', () => {
       );
       expect(logged(warn)).not.toMatch(new RegExp(`${USER}|p1|tx-1`));
 
+      await expect(h.service.settleUnsettledPermits(NOW)).resolves.toEqual({
+        ...NONE,
+        scanned: 1,
+        settled: 1,
+      });
+      expect(adRows(h.store)).toHaveLength(2);
+    });
+
+    it('stops waiting on a permit whose write gives no answer within its bound, and goes on with the rest (#9046 review)', async () => {
+      const warn = jest
+        .spyOn(Logger.prototype, 'warn')
+        .mockImplementation(() => undefined);
+      const h = makeHarness();
+      seedConsumedDaily(h.store, {
+        id: 'p1',
+        tx: 'tx-1',
+        at: ago(40),
+        points: 3,
+      });
+      seedConsumedDaily(h.store, {
+        id: 'p2',
+        tx: 'tx-2',
+        at: ago(30),
+        points: 3,
+      });
+      // The first write never answers, as a lock wait with no bound would.
+      h.store.pointService.addPointsUnderMemberLock.mockImplementationOnce(
+        () => new Promise<never>(() => undefined),
+      );
+
+      // Without the bound the run would never end: give it 2 s.
+      let sentinel: NodeJS.Timeout | undefined;
+      const run = await Promise.race([
+        h.service.settleUnsettledPermits(NOW, { permitMaxMs: 20 }),
+        new Promise<'hung'>((resolve) => {
+          sentinel = setTimeout(() => resolve('hung'), 2_000);
+        }),
+      ]).finally(() => clearTimeout(sentinel));
+
+      expect(run).toEqual({ ...NONE, scanned: 2, settled: 1, failed: 1 });
+      expect(permitRow(h.store, 'p1')?.points_settled_at).toBeUndefined();
+      expect(permitRow(h.store, 'p2')?.points_settled_at).toEqual(NOW);
+      expect(adRows(h.store)).toEqual([
+        expect.objectContaining({ point: 3, idempotency_key: 'ssv:tx-2' }),
+      ]);
+      expect(warn).toHaveBeenCalledWith(
+        'rewarded_ads_settlement_failed name=SettlePermitTimedOutError',
+      );
+      expect(logged(warn)).not.toMatch(new RegExp(`${USER}|p1|tx-1`));
+
+      // The next run finishes it under its own key.
       await expect(h.service.settleUnsettledPermits(NOW)).resolves.toEqual({
         ...NONE,
         scanned: 1,
@@ -742,7 +810,10 @@ describe('rewarded-ad points settlement (C1)', () => {
         final: 1,
       });
       expect(doubleRows(h.store)).toEqual([]);
-      expect(permitRow(h.store, 'double-1')?.points_settled_at).toEqual(NOW);
+      expect(permitRow(h.store, 'double-1')).toMatchObject({
+        points_settled_at: NOW,
+        points_settled_reason: 'double_incomplete',
+      });
       expect(error).toHaveBeenCalledWith(
         'rewarded_ads_settlement_final reason=double_incomplete',
       );
@@ -788,8 +859,14 @@ describe('rewarded-ad points settlement (C1)', () => {
         // The merged member's row was never locked; the open one's was.
         expect(h.store.members.lockSeq.get(USER)).toBeUndefined();
         expect(h.store.members.lockSeq.get(OTHER)).toBe(1);
-        expect(permitRow(h.store, 'p1')?.points_settled_at).toEqual(NOW);
+        expect(permitRow(h.store, 'p1')).toMatchObject({
+          points_settled_at: NOW,
+          points_settled_reason: 'member_merged',
+        });
         expect(permitRow(h.store, 'p2')?.points_settled_at).toEqual(NOW);
+        expect(permitRow(h.store, 'p2')).not.toHaveProperty(
+          'points_settled_reason',
+        );
         expect(error).toHaveBeenCalledWith(
           'rewarded_ads_settlement_final reason=member_merged',
         );

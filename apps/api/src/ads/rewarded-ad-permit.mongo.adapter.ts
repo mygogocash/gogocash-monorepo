@@ -8,6 +8,7 @@ import {
   type DailyBonusReceipt,
   type DoubleReceipt,
   type NewRewardedAdPermit,
+  type PermitSettledReason,
   type StoredRewardedAdPermit,
   type UnsettledCursor,
   UNSETTLED_READ_MAX_MS,
@@ -200,11 +201,19 @@ export class MongoRewardedAdPermitAdapter extends RewardedAdPermitPort {
     return consumed.map((permit) => String(permit.grant_key));
   }
 
-  async markSettled(permitId: string, at: Date): Promise<void> {
+  async markSettled(
+    permitId: string,
+    at: Date,
+    reason?: PermitSettledReason,
+  ): Promise<void> {
     await this.permitModel
       .updateOne(
         { permit_id: permitId, status: 'consumed', points_settled_at: null },
-        { $set: { points_settled_at: at } },
+        {
+          $set: reason
+            ? { points_settled_at: at, points_settled_reason: reason }
+            : { points_settled_at: at },
+        },
         // updatedAt stays the consume time, the member's last grant time.
         { timestamps: false },
       )

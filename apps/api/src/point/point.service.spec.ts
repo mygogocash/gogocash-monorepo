@@ -827,6 +827,41 @@ describe('PointService', () => {
     });
   });
 
+  describe('addPointsUnderMemberLock (#9046 review)', () => {
+    it.each([1.5, -1, Number.NaN, Number.POSITIVE_INFINITY, 2 ** 53])(
+      'given %p points > refuses with 400 before the store is touched',
+      async (points) => {
+        const touched = jest.fn(() => {
+          throw new Error('the store must not be touched');
+        });
+        const service = buildPointService({
+          findOneAndUpdate: touched,
+          findOne: touched,
+          find: touched,
+          collection: { findOne: touched },
+        });
+        const refusal = await service
+          .addPointsUnderMemberLock(
+            '68bf99fed9667685c1637607',
+            points,
+            0,
+            'ad_reward',
+            'ssv:tx-1',
+            { closed: false },
+          )
+          .catch((error: unknown) => error);
+        expect(refusal).toBeInstanceOf(HttpException);
+        expect((refusal as HttpException).getStatus()).toBe(
+          HttpStatus.BAD_REQUEST,
+        );
+        expect((refusal as HttpException).message).toBe(
+          'points must be a non-negative integer',
+        );
+        expect(touched).not.toHaveBeenCalled();
+      },
+    );
+  });
+
   describe('hasOtherPurchaseCredit (#3100)', () => {
     const MEMBER = '507f1f77bcf86cd799439011';
 
