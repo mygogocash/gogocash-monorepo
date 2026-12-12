@@ -2,7 +2,7 @@ import type { ClientSession, Types } from 'mongoose';
 
 import type { AdminV2MemberMergeMoved } from '@gogocash/contracts';
 
-import type { InviterRow } from 'src/user/referral-chain';
+import type { InviterRowRead } from 'src/user/referral-chain';
 import { MEMBER_MERGE_MOVE_FIELDS } from './member-merge-collection-inventory';
 import {
   MEMBER_MERGE_RECORD_MOVERS,
@@ -27,7 +27,7 @@ export type MemberMergeMoveContext = Readonly<{
    * the walk sees the run's writes on either store. Absent in frame-only
    * specs.
    */
-  inviterRow?: (memberId: Types.ObjectId) => Promise<InviterRow | null>;
+  inviterRow?: InviterRowRead;
   /**
    * What each mover moved and left, for the merge record and the activity
    * entry, not the 201 answer (#4336 slice B2 review L3, privacy review

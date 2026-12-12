@@ -16,7 +16,10 @@ import {
   resolveMergedUserId,
   type MergeLinkRow,
 } from 'src/user/merged-account';
-import { inviterChainReaches, referredByReader } from 'src/user/referral-chain';
+import {
+  inviterChainReaches,
+  referredByReaderFrom,
+} from 'src/user/referral-chain';
 import {
   affSub1ForUserId,
   mergedConversionAttribution,
@@ -1293,13 +1296,14 @@ const socialRewardMover: MemberMergeMover = {
 /* ---------- 6. Friends invited (AC 10) ---------- */
 
 /**
- * #5862 X5: the inviter-chain read of the referral doors
- * (`referredByReader`), inside the merge's transaction, with the closed
- * account already pointing at the kept one. The merge writes that pointer
- * after the movers, so the walk sees the chains as they will be once it
- * commits. Each hop is read through `MemberMergeWritePort.inviterRowIn` in
- * the merge's own run (#9101), on MongoDB and PostgreSQL alike, so the walk
- * sees every write the merge made before it.
+ * #5862 X5: the inviter-chain walk of the referral doors
+ * (`referredByReaderFrom`, the shared walker), inside the merge's
+ * transaction, with the closed account already pointing at the kept one.
+ * The merge writes that pointer after the movers, so the walk sees the
+ * chains as they will be once it commits. Each hop is read through
+ * `MemberMergeWritePort.inviterRowIn` in the merge's own run (#9101), on
+ * MongoDB and PostgreSQL alike, so the walk sees every write the merge made
+ * before it.
  */
 export function mergedReferredByReader(
   context: Pick<MemberMergeMoveContext, 'keptId' | 'closedId' | 'inviterRow'>,
@@ -1308,19 +1312,11 @@ export function mergedReferredByReader(
   if (!inviterRow) {
     throw new Error('member merge: the loop check needs its inviter read');
   }
-  return referredByReader({
-    findById: (id) => ({
-      select: () => ({
-        lean: () => ({
-          exec: async () => {
-            const row = await inviterRow(id as Types.ObjectId);
-            return row && context.closedId.equals(String(row._id))
-              ? { ...row, merged_into_user_id: context.keptId }
-              : row;
-          },
-        }),
-      }),
-    }),
+  return referredByReaderFrom(async (id) => {
+    const row = await inviterRow(id);
+    return row && context.closedId.equals(String(row._id))
+      ? { ...row, merged_into_user_id: context.keptId }
+      : row;
   });
 }
 
