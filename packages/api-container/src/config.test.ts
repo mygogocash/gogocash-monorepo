@@ -408,3 +408,51 @@ test("worker container role clamps pool size to 1, forwards production keys, and
     "API container must drop PRIVATE_KEY_WITHDRAW when WITHDRAWAL_SETTLEMENTS_ENABLED=false",
   );
 });
+
+// #8973: the API reads these, but neither container received them, so the
+// order alerts could not fire after the move to Cloudflare, and the rewarded-ad
+// settings fell back to the API's defaults.
+test("the order alerts, the no-click pull switch and the rewarded-ad settings reach both container roles", () => {
+  const settings = {
+    // #3133 order-notice health
+    INVOLVE_NOTICE_SILENCE_ALERT_ENABLED: "1",
+    OVERDUE_CONFIRMATION_ALERT_ENABLED: "1",
+    CONVERSION_SAVE_FAILURE_ALERT_ENABLED: "1",
+    // the other opt-in ops alerts in the same block of apps/api/.env.example
+    UNTAGGED_ORDER_ALERT_ENABLED: "1",
+    UNTAGGED_ORDER_WEEKLY_THRESHOLD: "7",
+    PROGRAMME_RULES_ALERT_ENABLED: "1",
+    // Involve pulls
+    PULL_ACCEPTS_NO_CLICK_ORDERS_ENABLED: "1",
+    // rewarded ads, beside REWARDED_ADS_ENABLED
+    REWARDED_ADS_POINTS: "3",
+    REWARDED_ADS_DAILY_CAP: "4",
+    REWARDED_ADS_DOUBLE_ENABLED: "1",
+    REWARDED_ADS_DOUBLE_MAX_POINTS: "6",
+  } as const;
+  const core = {
+    DATA_STORE: "postgres",
+    POSTGRES_URL: "stub-postgres-url",
+    JWT_SECRET: "stub-jwt-secret",
+    JWT_ADMIN_SECRET: "stub-admin-jwt-secret",
+  };
+  for (const role of ["api", "worker"] as const) {
+    const forwarded = buildContainerEnv({
+      ...core,
+      ...settings,
+      API_CONTAINER_ROLE: role,
+    });
+    for (const [key, value] of Object.entries(settings)) {
+      assert.equal(
+        forwarded[key],
+        value,
+        `${key} must reach the ${role} container`,
+      );
+    }
+  }
+  // A key the Worker does not set stays unset, so the API's default applies.
+  const unset = buildContainerEnv(core);
+  for (const key of Object.keys(settings)) {
+    assert.equal(key in unset, false, `${key} must stay unset when not set`);
+  }
+});
