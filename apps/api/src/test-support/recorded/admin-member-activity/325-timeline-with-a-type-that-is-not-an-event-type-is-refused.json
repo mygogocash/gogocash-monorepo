@@ -6,14 +6,14 @@
   "response": {
     "status": 400,
     "headers": {
-      "content-length": "435",
+      "content-length": "639",
       "content-type": "application/json; charset=utf-8",
-      "etag": "W/\"1b3-jrHgbA4Z4iqUwL24wqjKlD2BEbE\"",
+      "etag": "W/\"27f-DdfweTTUDEKCZ1S+XqC4YJIugjQ\"",
       "x-powered-by": "Express"
     },
     "body": {
       "statusCode": 400,
-      "message": "each value in type must be one of the following values: withdrawal_requested, withdrawal_approved, withdrawal_paid, withdrawal_rejected, withdrawal_returned, cashback_tracked, cashback_approved, reward, invite_reward, wallet_credit, wallet_debit, points_earned, points_removed, invite_joined",
+      "message": "each value in type must be one of the following values: withdrawal_requested, withdrawal_approved, withdrawal_paid, withdrawal_rejected, withdrawal_returned, cashback_tracked, cashback_approved, reward, invite_reward, wallet_credit, wallet_debit, points_earned, points_removed, invite_joined, gogopass_initial, gogopass_renewal, gogopass_product_change, gogopass_cancel, gogopass_uncancel, gogopass_billing_issue, gogopass_expiration, gogopass_refund, gogopass_refund_reversed, gogopass_transfer",
       "timestamp": "2026-11-15T05:00:00.000Z",
       "path": "/admin/members/64024b010000000000000001/activity?type=[redacted]"
     }

@@ -1,0 +1,69 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/members/64024b010000000000000001/activity?type=gogopass_product_change"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "427",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"1ab-2OTLSDSajUQuCS/xrnClKM9eAcA\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [
+        {
+          "id": "gogopass_billing:64024b080000000000000005:product_change",
+          "type": "gogopass_product_change",
+          "title": "GoGoPass plan changed",
+          "amount": null,
+          "currency": null,
+          "status": null,
+          "related_type": "gogopass_billing",
+          "related_id": "64024b080000000000000005",
+          "detail": "App Store · synthetic_plan_monthly → synthetic_plan_yearly",
+          "occurred_at": "2026-11-07T05:00:00.000Z"
+        }
+      ],
+      "meta": {
+        "total": 1,
+        "page": 1,
+        "limit": 20,
+        "totalPages": 1
+      }
+    }
+  },
+  "effects": {
+    "activity": [
+      {
+        "occurred_at": "2026-11-15T05:00:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "member.activity_viewed",
+        "entity_type": "user",
+        "entity_id": "64024b010000000000000001",
+        "summary": "Viewed member activity timeline",
+        "metadata": {
+          "result_count": 1,
+          "page": 1,
+          "limit": 20,
+          "query_kind": "empty",
+          "query_len": 0,
+          "subject_ids": []
+        },
+        "access_kind": "read",
+        "expire_at": "occurred_at + 365 days"
+      }
+    ],
+    "logs": [],
+    "failedCalls": [],
+    "commands": [
+      "aggregate gogopass_billing_events {\"aggregate\":\"gogopass_billing_events\",\"pipeline\":[{\"$match\":{\"$and\":[{\"$and\":[{\"$or\":[{\"user_id\":{\"$oid\":\"64024b010000000000000001\"}}]},{\"user_id\":{\"$in\":[null,{\"$oid\":\"64024b010000000000000001\"}]}}]},{\"event_type\":{\"$in\":[\"product_change\"]}},{\"observed_at\":{\"$type\":\"date\"}}]}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "find gogopass_billing_events {\"find\":\"gogopass_billing_events\",\"filter\":{\"$and\":[{\"$and\":[{\"$or\":[{\"user_id\":{\"$oid\":\"64024b010000000000000001\"}}]},{\"user_id\":{\"$in\":[null,{\"$oid\":\"64024b010000000000000001\"}]}}]},{\"event_type\":{\"$in\":[\"product_change\"]}},{\"observed_at\":{\"$type\":\"date\"}}]},\"sort\":{\"observed_at\":-1,\"_id\":-1},\"projection\":{\"_id\":1,\"event_type\":1,\"observed_at\":1,\"product_id\":1,\"new_product_id\":1,\"period_type\":1,\"store\":1,\"environment\":1,\"price_minor\":1,\"currency\":1,\"reason\":1,\"is_family_share\":1,\"purchased_at\":1,\"expires_at\":1},\"limit\":20}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64024b010000000000000001\"}},\"projection\":{\"_id\":1,\"market\":1},\"limit\":1,\"singleBatch\":true}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64024b010000000000000001\"}},\"projection\":{\"_id\":1,\"revenuecat_app_user_id\":1,\"anonymized_at\":1},\"limit\":1,\"singleBatch\":true}"
+    ]
+  }
+}
