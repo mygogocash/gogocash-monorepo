@@ -334,7 +334,10 @@ on that SHA from the accepted apps is completed and successful, all attempts
 included, with at least one present. A run still in progress blocks it, and so
 does one failed attempt. Then it pushes `refs/remotes/origin/preview` to
 `refs/heads/production`: a fast-forward, never forced. If production already
-equals the SHA it exits 0.
+equals the SHA it exits 0 straight after the preview check, before the
+ancestor, readiness and Pre-deploy verify checks, so that green run proves none
+of them. Run `node scripts/release-readiness.mjs --strict --commit <sha>` and
+read the Pre-deploy verify rows yourself ("Status") before step 4.
 
 After dispatching, prove each step yourself:
 
@@ -411,8 +414,10 @@ in "Prove what runs" for the API, the worker (after its first keep-warm tick) an
 the web Worker, and read the result of Pre-deploy verify and
 `production-smoke.yml` on the production SHA.
 Report each check as PASS, FAIL or SKIPPED, with the command, as in the repo's
-handoff format. A worker process version that cannot be proved from outside
-("Prove what runs") is SKIPPED, with that reason, never PASS.
+handoff format. The worker status read proves the Worker version and a started
+container, not worker health or the process version: report those two as
+SKIPPED, with that reason, unless the founder supplies the read described in
+"Prove what runs". Never PASS them from the status alone.
 
 ### Dispatching container deploys
 
@@ -451,8 +456,9 @@ The one workflow, `cloudflare-api-container.yml`, covers all three lanes.
   `/offer/deployment-proof` (200 on preview, 503 on production). The worker
   must report `role: worker` and `running: true`, and refuse public HTTP with
   `404 WORKER_HTTP_DISABLED`. A failed check rolls back to the recorded version
-  (only when one existed). The worker check can pass before the old worker
-  process is replaced ("Prove what runs").
+  (only when one existed). The worker check reads only those fields, so it can
+  pass before the old worker process is replaced, and for a worker whose
+  process is not healthy ("Prove what runs").
 - **A missing secret** stops the first step with `Missing required Cloudflare
   secret: ... (scoped to cloudflare-api-container.yml)`. It is a Depot setting
   and the founder's: do not work around it.
@@ -491,7 +497,7 @@ workflow is not proof, the live response is. `<sha>` is the full 40-hex SHA.
 | --- | --- | --- |
 | Production API container | header `x-gogocash-container-worker-commit` on `https://api.gogocash.co/health` | `<sha>` |
 | Preview API container | the same header on `https://api-preview.gogocash.co/health`, and `revision` on `https://api-cf-preview.gogocash.co/offer/deployment-proof` | both the preview SHA, after step 1 |
-| Worker container | `GET https://worker-cf-prod.gogocash.co/__container/status`, read after the first keep-warm tick that follows the deploy (below) | `role` `worker`, `running` true and `workerCommit` `<sha>`, which prove the Worker version only; the process is proved as described below |
+| Worker container | `GET https://worker-cf-prod.gogocash.co/__container/status`, read after the first keep-warm tick that follows the deploy (below) | `role` `worker`, `running` true and `workerCommit` `<sha>`: a started container on the deployed Worker version, not proof of health or of the process (below) |
 | Customer web Worker | header `x-gogocash-worker-commit` on `https://app.gogocash.co/`, and `commit` in `/env-manifest.json` | the tip, or an older commit with no watched path changed |
 | Admin Worker | `commit` in `/env-manifest.json`; from outside it is a 302 to Cloudflare Access | read it from the `cloudflare-workers.yml` run, which checks it with the Access service token |
 
@@ -520,23 +526,47 @@ curl -sS https://app.gogocash.co/env-manifest.json | jq -r .commit
     Object's storage, which survives a restart of the controller, with the new
     one, and destroys and restarts the container when they differ. After one
     successful tick the process matches the deploy. The status shows little of
-    that: `bootCount` and `lastStartedAt` live in the controller's memory, so
+    that. `bootCount` and `lastStartedAt` live in the controller's memory, so
     they read 0 and null again after any restart of the controller, which can
-    come after the tick. Until the first tick after the deploy, the status can
-    read `running: true` with the new `workerCommit` while the old process still
-    runs, and the deploy workflow's own check can pass in that window. So wait
-    for the next tick and a minute to boot, then read the status again:
+    come after the tick. And `running` only says a container exists:
+    `ensureReady` records `lastStartedAt` and stores the fingerprint before it
+    waits for the health probe, and a probe that times out leaves the container
+    running and is tried again on the next tick. So until the first tick after
+    the deploy the status can read `running: true` with the new `workerCommit`
+    while the old process still runs, and it reads the same for a worker that
+    never became healthy. The deploy workflow's own check reads only `role`,
+    `running` and `workerCommit` (and the refusal of public HTTP), so it passes
+    in both cases. Wait for the next tick and a minute to boot, then read the
+    status again:
     - `role` `worker`, `running` true and `workerCommit` `<sha>` prove the
-      Worker version and a running container, nothing more.
+      Worker version and a started container, nothing more: not that the
+      process is healthy, and not that it is the new one.
     - A `lastStartedAt` later than the end of the run's deploy step proves the
-      process was replaced after the deploy. A null or older value proves
-      nothing either way and is not a failed release. Read again after the next
-      tick. If it is still null, report that the process version is not proved
-      from outside, and ask the founder for a read that does not depend on the
-      controller's memory: Cloudflare's own record of the application's
-      instances (`wrangler containers instances <application id>`, or the
-      dashboard), checked for an instance started after the deploy. The repo
-      does not say which fields that output carries, so read what it prints.
+      process was replaced after the deploy, still not that it is healthy. A
+      null or older value proves nothing either way and is not a failed
+      release.
+    - Health and the process version, read from something other than the
+      controller, come from the worker's own heartbeat. While it owns the crons
+      the worker upserts one row of the Postgres table `scheduler_heartbeats`
+      every 30 seconds (`apps/api/src/ops-alert/scheduler-heartbeat.writer.ts`):
+      `id` is the Cloudflare service name, `beat_at` the last beat and `boot_at`
+      when this process started. The production worker runs with the scheduler
+      lock on, so a new process beats only once it holds the lock (a 60 second
+      lease): allow two minutes after it boots. A row with a `beat_at` in the
+      last two minutes and a `boot_at` later than the end of the deploy step
+      shows a replaced process that is alive and reaching Postgres. Exactly one
+      row should be beating: two would mean two services run the crons. It is a
+      read of production data, so ask the founder to run it, read-only:
+      `SELECT id, boot_at, beat_at, now() AS read_at FROM public.scheduler_heartbeats ORDER BY beat_at DESC`
+    - Cloudflare's own record of the application's instances
+      (`wrangler containers instances <application id>`, or the dashboard) is a
+      second source for "started after the deploy" and says nothing about
+      health. The repo does not say which fields it carries, so read what it
+      prints.
+    - Without the heartbeat read, report worker health as SKIPPED, with that
+      reason, never PASS. The process version needs the heartbeat, a
+      `lastStartedAt` later than the deploy step, or the Cloudflare record;
+      with none of them it is SKIPPED too.
     - Redeploying a commit that is already live replaces nothing, so there
       `lastStartedAt` may stay as it was.
   - `revision` in `/offer/deployment-proof` is the commit the API process was
@@ -549,19 +579,26 @@ curl -sS https://app.gogocash.co/env-manifest.json | jq -r .commit
   `https://api-cf-preview.gogocash.co`, serve the same status and header.
 - **Workers and the path filter.** A web or admin Worker that serves an older
   commit than the tip is correct when nothing it watches changed. It proves the
-  Worker is current when this prints nothing, with `<served>` the commit it
-  reports (the manifest gives 12 characters; git accepts them):
+  Worker is current when this exits 0 and prints no path, with `<served>` the
+  commit it reports (the manifest gives 12 characters; git accepts them):
 
   ```bash
-  git diff --name-only <served>..<tip> -- apps/admin apps/app packages \
-    scripts/deployment/common.mjs scripts/deployment/public-build-config.mjs \
-    scripts/worker-deploy-gate.mjs scripts/setup-git-hooks.mjs \
-    package.json package-lock.json .npmrc .depot/workflows/cloudflare-workers.yml
+  git cat-file -e "<served>^{commit}" \
+    && git diff --name-only <served>..<tip> -- apps/admin apps/app packages \
+      scripts/deployment/common.mjs scripts/deployment/public-build-config.mjs \
+      scripts/worker-deploy-gate.mjs scripts/setup-git-hooks.mjs \
+      package.json package-lock.json .npmrc .depot/workflows/cloudflare-workers.yml
+  echo "exit=$?"
   ```
 
-  This is the union of the admin and web lists; if it prints a path, read the
-  narrower per-Worker filters in the plan job of `cloudflare-workers.yml`
-  before you call a Worker stale.
+  A non-zero exit means the check did not run, and its empty output is not a
+  pass: `git` prints the error to stderr and lists nothing. The usual cause is a
+  checkout that lacks the served commit, typically a shallow one
+  (`git rev-parse --is-shallow-repository` prints `true`). Fetch the history
+  (`git fetch --unshallow origin main`, or `git fetch origin main` in a full
+  clone) and run it again. This is the union of the admin and web lists; if it
+  prints a path, read the narrower per-Worker filters in the plan job of
+  `cloudflare-workers.yml` before you call a Worker stale.
 - Also outside in: public offer lists carry no raw partner links, and
   `POST /admin/login` made directly is refused with `ADMIN_FORWARDER_REQUIRED`.
   The acceptance step of Pre-deploy verify probes the refusal on every push, so
