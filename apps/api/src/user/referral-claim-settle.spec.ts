@@ -1772,6 +1772,34 @@ describe('referral loops (#2608)', () => {
         expect(line).toContain(`userRef=${A.slice(-6)}`);
         for (const id of [A, B]) expect(line).not.toContain(id);
       });
+
+      /*
+       * CodeRabbit on #9169: the kept-account lookup and the loop walk share
+       * one read per member, so an inviter nobody merged is read once before
+       * the write, as before the lookup existed, and once by the write's own
+       * re-walk after it.
+       */
+      it('given an inviter nobody merged > then it is read once before the write, and once by the re-walk after it', async () => {
+        const store = memberStore({ [A]: {}, [B]: {} });
+        const { deps: d } = settleDeps(store);
+
+        await expect(settleReferralClaim(d, approve)).resolves.toEqual({
+          settled: true,
+          status: 'approved',
+        });
+        const [write] = store.updateOne.mock.invocationCallOrder;
+        const order = store.findById.mock.invocationCallOrder;
+        expect(
+          store.findById.mock.calls.map(([id], i) => [
+            String(id),
+            order[i] < write ? 'before' : 'after',
+          ]),
+        ).toEqual([
+          [B, 'before'],
+          [A, 'before'],
+          [A, 'after'],
+        ]);
+      });
     });
 
     /*

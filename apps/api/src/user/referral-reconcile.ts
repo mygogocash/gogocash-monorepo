@@ -9,8 +9,9 @@ import {
 } from './referral-attribution';
 import {
   inviterChainReaches,
+  inviterRows,
   keptInviterId,
-  referredByReader,
+  referredByReaderFrom,
 } from './referral-chain';
 import { NO_INVITER_YET, recordInviterIfUnset } from './referral-claim-settle';
 
@@ -309,13 +310,18 @@ export async function reconcileReferralAttribution(
     }
     // The owner may have been merged into another account (#9096): the kept
     // account is the inviter, so every check below and the write name it.
-    let inviterId: string;
-    try {
-      inviterId = await keptInviterId(deps.userModel, codeOwner);
-    } catch (error) {
-      if (!(error instanceof MergedAccountUnresolvedError)) throw error;
-      summary.mergeUnresolved += 1;
-      continue;
+    // The loop guard reads through the same rows: each account once. The
+    // friend's own code needs no lookup: the friend was shown unmerged above.
+    const rows = inviterRows(deps.userModel);
+    let inviterId = codeOwner;
+    if (codeOwner !== friendId.toHexString()) {
+      try {
+        inviterId = await keptInviterId(rows, codeOwner);
+      } catch (error) {
+        if (!(error instanceof MergedAccountUnresolvedError)) throw error;
+        summary.mergeUnresolved += 1;
+        continue;
+      }
     }
     /*
      * People do open their own invite link — to check it works, or straight
@@ -337,7 +343,7 @@ export async function reconcileReferralAttribution(
     let reachesFriend: boolean;
     try {
       reachesFriend = await inviterChainReaches(
-        referredByReader(deps.userModel),
+        referredByReaderFrom(rows),
         inviterId,
         friendId.toHexString(),
       );

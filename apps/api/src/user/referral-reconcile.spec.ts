@@ -1077,4 +1077,63 @@ describe('referral reconciliation > a code owner whose account was merged into a
     expect(d.claimModel.create).not.toHaveBeenCalled();
     expect(summary).toMatchObject({ creditable: 0, mergeUnresolved: 1 });
   });
+
+  /*
+   * CodeRabbit on #9169: the kept-account lookup and the loop walk read
+   * through the same rows, so each account is read once to decide, as
+   * before the lookup existed. The write's own re-walk still reads afresh.
+   * The recorded MongoDB commands of `referral-reconcile` 04 hold the same
+   * order on a real server.
+   */
+  function readsAroundTheWrite(userModel: {
+    findById: jest.Mock;
+    updateOne: jest.Mock;
+  }) {
+    const [write = Infinity] = userModel.updateOne.mock.invocationCallOrder;
+    const order = userModel.findById.mock.invocationCallOrder;
+    return userModel.findById.mock.calls.map(([id]: [unknown], i: number) => [
+      String(id),
+      order[i] < write ? 'before' : 'after',
+    ]);
+  }
+
+  it('given an owner nobody merged > then the owner is read once before the write, and once by the re-walk after it', async () => {
+    const d = deps();
+    const owner = INVITER.toHexString();
+
+    await reconcileReferralAttribution(d, { apply: true, now: NOW });
+
+    expect(readsAroundTheWrite(d.userModel)).toEqual([
+      [owner, 'before'],
+      [owner, 'after'],
+    ]);
+  });
+
+  it('given a friend who opened their own code > then it is a self-referral, and nobody is read', async () => {
+    const d = deps({
+      resolveCode: jest.fn().mockResolvedValue(FRIEND.toHexString()),
+    });
+
+    const summary = await reconcileReferralAttribution(d, {
+      apply: true,
+      now: NOW,
+    });
+
+    expect(readsAroundTheWrite(d.userModel)).toEqual([]);
+    expect(summary).toMatchObject({ creditable: 0, selfReferral: 1 });
+  });
+
+  it('given a merged owner in a dry run > then the closed and the kept account are each read once', async () => {
+    const d = ownerMerged({
+      [CLOSED]: { _id: CLOSED, merged_into_user_id: new Types.ObjectId(KEPT) },
+      [KEPT]: { _id: KEPT },
+    });
+
+    await reconcileReferralAttribution(d, { apply: false, now: NOW });
+
+    expect(readsAroundTheWrite(d.userModel)).toEqual([
+      [CLOSED, 'before'],
+      [KEPT, 'before'],
+    ]);
+  });
 });

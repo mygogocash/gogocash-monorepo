@@ -3,6 +3,7 @@ import { Types } from 'mongoose';
 import {
   REFERRAL_CHAIN_WALK_LIMIT,
   inviterChainReaches,
+  inviterRows,
   keptInviterId,
   referredByReader,
   walkInviterChain,
@@ -239,9 +240,9 @@ describe('the account an inviter id names once merges are followed (#9096)', () 
   it('given an inviter never merged > then the id comes back exactly as given', async () => {
     const model = table({ [CLOSED]: { _id: CLOSED } });
 
-    await expect(keptInviterId(model, CLOSED.toUpperCase())).resolves.toBe(
-      CLOSED.toUpperCase(),
-    );
+    await expect(
+      keptInviterId(inviterRows(model), CLOSED.toUpperCase()),
+    ).resolves.toBe(CLOSED.toUpperCase());
   });
 
   it('given an inviter merged into another account > then the kept account, read through the walk projection', async () => {
@@ -250,7 +251,7 @@ describe('the account an inviter id names once merges are followed (#9096)', () 
       [KEPT]: { _id: KEPT },
     });
 
-    await expect(keptInviterId(model, CLOSED)).resolves.toBe(KEPT);
+    await expect(keptInviterId(inviterRows(model), CLOSED)).resolves.toBe(KEPT);
     expect(model.select).toHaveBeenCalledWith(
       '_id referred_by merged_into_user_id',
     );
@@ -263,17 +264,21 @@ describe('the account an inviter id names once merges are followed (#9096)', () 
       [KEPT]: { _id: KEPT },
     });
 
-    await expect(keptInviterId(model, CLOSED)).resolves.toBe(KEPT);
+    await expect(keptInviterId(inviterRows(model), CLOSED)).resolves.toBe(KEPT);
   });
 
   it("given no account behind the id > then the id comes back unchanged, for the caller's own rule", async () => {
-    await expect(keptInviterId(table({}), CLOSED)).resolves.toBe(CLOSED);
+    await expect(keptInviterId(inviterRows(table({})), CLOSED)).resolves.toBe(
+      CLOSED,
+    );
   });
 
   it('given a value that is not an id > then it comes back unchanged and nothing is read', async () => {
     const model = table({});
 
-    await expect(keptInviterId(model, 'nope')).resolves.toBe('nope');
+    await expect(keptInviterId(inviterRows(model), 'nope')).resolves.toBe(
+      'nope',
+    );
     expect(model.findById).not.toHaveBeenCalled();
   });
 
@@ -296,7 +301,9 @@ describe('the account an inviter id names once merges are followed (#9096)', () 
   ])(
     'given %s > then it throws (fail closed, never the closed account)',
     async (_label, rows) => {
-      await expect(keptInviterId(table(rows), CLOSED)).rejects.toMatchObject({
+      await expect(
+        keptInviterId(inviterRows(table(rows)), CLOSED),
+      ).rejects.toMatchObject({
         name: 'MergedAccountUnresolvedError',
       });
     },

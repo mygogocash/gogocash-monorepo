@@ -10,8 +10,10 @@ import { hasMergePointer, mergedAccountRefusal } from './merged-account-lock';
 import {
   type ReferredByLookup,
   inviterChainReaches,
+  inviterRows,
   keptInviterId,
   referredByReader,
+  referredByReaderFrom,
 } from './referral-chain';
 
 /**
@@ -436,9 +438,11 @@ export async function settleReferralClaim(
 
     // The inviter may have been merged into another account while the claim
     // waited (#9096): the kept account is the inviter, so the self check,
-    // the walk, the write and the join points name it.
+    // the walk, the write and the join points name it. The walk reads
+    // through the same rows: each account once.
+    const rows = inviterRows(deps.userModel);
     try {
-      inviterId = await keptInviterId(deps.userModel, inviterId);
+      inviterId = await keptInviterId(rows, inviterId);
     } catch (error) {
       if (!(error instanceof MergedAccountUnresolvedError)) throw error;
       deps.warn?.(unfollowableMergeLinkNote(claim._id, error));
@@ -454,7 +458,7 @@ export async function settleReferralClaim(
     let loops: boolean;
     try {
       loops = await inviterChainReaches(
-        referredByReader(deps.userModel),
+        referredByReaderFrom(rows),
         inviterId,
         String(claimantId),
       );
