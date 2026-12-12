@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { NavigationContext } from "expo-router/react-navigation";
+import { useContext, useEffect, useState } from "react";
 
 /** The sheet a directory guide has open over its page: the sort sheet, or none. */
 export type GuideDirectorySheet = "sort" | null;
@@ -14,8 +15,18 @@ export type GuideDirectorySheetState = {
   readonly setSheet: (next: GuideDirectorySheet) => void;
 };
 
-/** Opens with no sheet, as before. */
+/**
+ * Opens with no sheet, as before. Leaving the screen closes the sheet. A tab stays
+ * mounted behind the tab in front, and a page under a page opened over it, so without
+ * this a sheet kept through a widen would be drawn again when the window narrows while
+ * the member is away, and be open when they come back.
+ */
 export function useGuideDirectorySheet(): GuideDirectorySheetState {
+  const navigation = useContext(NavigationContext);
   const [sheet, setSheet] = useState<GuideDirectorySheet>(null);
+  useEffect(
+    () => navigation?.addListener("blur", () => setSheet(null)),
+    [navigation],
+  );
   return { sheet, setSheet };
 }
