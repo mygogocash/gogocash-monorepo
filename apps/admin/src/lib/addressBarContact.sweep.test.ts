@@ -20,10 +20,10 @@ import { describe, expect, it } from "vitest";
  * (`GET /user?search=`) are out of scope — they are request logs, not the
  * page address.
  *
- * Known remaining (not auto-fixed here): classic Members / MyCashback rows
- * still put `user.email` into `/withdraw/<id>?name=` when there is no
- * username (#5887 L7). The legacy withdraw header that titles from `name`
- * alone is founder-locked; drop `name` only with that header fix.
+ * The classic Members / MyCashback rows used to put `user.email` into
+ * `/withdraw/<id>?name=` when there was no username (#5887 L7). They now
+ * carry only the ID and `?from=`, and the withdraw header takes the name from
+ * the record the page loads by that ID, so nothing may bring `name` back.
  */
 
 const ADMIN_SRC = resolve(process.cwd(), "src");
@@ -60,18 +60,12 @@ const SEARCH_INPUT_NAME_ATTR =
   /<(?:input\b[^>]*\btype=["']search["'][^>]*\bname=["'](?:q|search)["']|FormField\b[^>]*\btype=["']search["'][^>]*\bname=["'](?:q|search)["'])/;
 
 /**
- * Files that still open `/withdraw/<id>` with a `name` query that can fall
- * back to the member's email (#5887 L7). The legacy withdraw header that
- * titles from `name` alone is founder-locked; drop `name` only with that
- * header fix. Each entry must still match `putsEmailInWithdrawName` or the
- * allowlist is stale.
+ * Files allowed to open `/withdraw/<id>` with a `name` query that can fall
+ * back to the member's email (#5887 L7). None: the withdraw header takes the
+ * name from the member record, so no link needs to carry it. Each entry must
+ * still match `putsEmailInWithdrawName` or the allowlist is stale.
  */
-const EMAIL_IN_WITHDRAW_NAME_ALLOWLIST: Record<string, string> = {
-  "components/user/UsersTable.tsx":
-    "classic Members row → /withdraw/<id>?name=email (#5887 L7)",
-  "components/user/MyCashbackUsersTable.tsx":
-    "classic MyCashback row → /withdraw/<id>?name=email (#5887 L7)",
-};
+const EMAIL_IN_WITHDRAW_NAME_ALLOWLIST: Record<string, string> = {};
 
 /** True when the file pushes `/withdraw/…` and sources `name` from an email. */
 function putsEmailInWithdrawName(code: string): boolean {
@@ -191,7 +185,7 @@ describe("typed email/phone stays out of the admin page address (#5816/#5887)", 
     expect(typedAddressHits("return linkedSearchHref(query);")).toEqual([]);
   });
 
-  it("withdraw ?name=email leftovers stay on the allowlist until the locked header fix", () => {
+  it("no file opens /withdraw/<id> with an email in ?name= unless the allowlist names it", () => {
     const remaining = files
       .filter(({ code }) => putsEmailInWithdrawName(code))
       .map(({ name }) => name)
