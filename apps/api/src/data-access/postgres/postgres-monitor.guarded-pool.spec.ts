@@ -99,7 +99,11 @@ describe('PostgresAlertMonitor on the guarded pool (#6431)', () => {
       await pool.end();
       expect(pool.ending).toBe(true);
       for (let attempt = 0; attempt < 5; attempt += 1) {
-        await expect(pool.connect()).rejects.toThrow();
+        // The pool's own text ("Cannot use a pool after calling end") never
+        // gets out: the guarded pool redacts it, which is also what the monitor sees.
+        await expect(pool.connect()).rejects.toThrow(
+          /^connecting to the database failed/,
+        );
       }
       expect(events).toEqual([]);
     } finally {

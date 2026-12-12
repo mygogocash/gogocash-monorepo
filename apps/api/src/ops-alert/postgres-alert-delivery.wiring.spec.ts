@@ -281,7 +281,7 @@ describe('Postgres monitor alerts through OpsAlertService (#6431)', () => {
     harness.monitor.recordConnectionError(
       Object.assign(
         new Error(
-          'connect postgres://app:secret@ep-x.neon.tech/db?sslmode=verify-full for alice@example.org',
+          'connect postgres://app:secret@ep-x.neon.test/db?sslmode=verify-full for alice@example.org',
         ),
         { code: 'ETIMEDOUT' },
       ),
@@ -296,7 +296,7 @@ describe('Postgres monitor alerts through OpsAlertService (#6431)', () => {
     };
     for (const body of [text, subject]) {
       expect(body).not.toMatch(/postgres(ql)?:\/\//i);
-      expect(body).not.toMatch(/neon\.tech/i);
+      expect(body).not.toMatch(/neon\.test/i);
       expect(body).not.toMatch(/alice@/i);
       expect(body).not.toMatch(/secret/i);
       expect(body).not.toMatch(/\b(SELECT|INSERT|UPDATE|DELETE)\b/);

@@ -697,7 +697,9 @@ describe('PostgresAlertMonitor on a real pool: the client path (#6431)', () => {
     pool.client.queryImpl = async () => {
       throw serializationFailure();
     };
-    await expect(pool.client.query('UPDATE t SET a = 1')).rejects.toThrow();
+    await expect(pool.client.query('UPDATE t SET a = 1')).rejects.toMatchObject(
+      { code: '40001' },
+    );
     expect(monitor.getState('pg.serialization_retries')).toBe('firing');
 
     pool.client.queryImpl = async () => ({ rows: [] });
@@ -716,7 +718,9 @@ describe('PostgresAlertMonitor on a real pool: the client path (#6431)', () => {
     pool.client.queryImpl = async () => {
       throw serializationFailure();
     };
-    await expect(pool.client.query('COMMIT')).rejects.toThrow();
+    await expect(pool.client.query('COMMIT')).rejects.toMatchObject({
+      code: '40001',
+    });
     expect(monitor.getState('pg.serialization_retries')).toBe('firing');
 
     pool.client.queryImpl = async () => ({ rows: [] });
