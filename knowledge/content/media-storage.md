@@ -1,7 +1,7 @@
 ---
 type: Policy
 title: Media storage
-description: Cloudflare R2 in preview and production, a local fallback in dev, and why preview uploads fail without R2 settings.
+description: Every upload goes to Cloudflare R2 (no local write fallback), old local-media refs still stream, and uploads fail without R2 settings.
 tags: [audience:internal, content]
 timestamp: 2026-12-12T00:00:00Z
 ---
@@ -14,18 +14,24 @@ per environment: [media-buckets](../delivery/media-buckets.md). The API has no
 Google Cloud Storage client any more (checked 2026-12-12); some setting and
 prefix names still start with `GCS_` from that time.
 
-## Non-production
+## Every environment needs R2 settings
 
-When `NODE_ENV` is not `production`, uploads fall back to
-`apps/api/.local-media/` (or `MEDIA_LOCAL_STORAGE_DIR`) with `local-media:`
-refs. Admin's `pathImage()` streams them via `/admin/stored-media/stream`.
+`StoredMediaService.upload` writes to R2 in every environment, local dev
+included (checked 2026-12-12): nothing in the upload path writes to local disk
+any more. Without the R2 settings (`R2_BUCKET`, `R2_ENDPOINT`,
+`R2_PUBLIC_BASE_URL`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`) uploads fail.
 
-## Preview has no fallback
+## Old local refs
 
-The hosted preview and production APIs run with `NODE_ENV=production`, so
-**the local fallback is off**. Uploads there need the R2 settings on the API:
-`R2_BUCKET`, `R2_ENDPOINT`, `R2_PUBLIC_BASE_URL`, `R2_ACCESS_KEY_ID` and
-`R2_SECRET_ACCESS_KEY`.
+Uploads made under the old local fallback carry `local-media:` refs under
+`apps/api/.local-media/` (or `MEDIA_LOCAL_STORAGE_DIR`). Admin's `pathImage()`
+still streams them via `/admin/stored-media/stream`.
+
+## Original archive
+
+After the R2 write, the original full-resolution image of a public upload is
+archived to Google Drive (best effort). Without Drive credentials the upload
+still succeeds, the original is not archived, and a warning is logged.
 
 ## Profile avatars
 

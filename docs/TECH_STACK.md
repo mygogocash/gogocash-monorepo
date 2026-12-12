@@ -30,8 +30,8 @@ flowchart TB
     FB["Firebase Auth<br/>customer phone OTP"]
   end
 
-  subgraph Parked["Rollback / archive only"]
-    RW_MONGO["Railway MongoDB + mongo-backup<br/>read-only archive, ~7 days from 2026-12-10"]
+  subgraph Parked["Archive / parked (not a live rollback target)"]
+    RW_MONGO["Railway MongoDB + mongo-backup<br/>read-only copy as of cutover"]
     CR["GCP Cloud Run + Atlas<br/>parked"]
   end
 
@@ -110,13 +110,13 @@ gogocash-monorepo/
 | ---------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
 | Framework        | **NestJS 12** (`^12.6.0`) on **Express 5.1**                                                                                             |
 | Database         | **Neon PostgreSQL 19** through **`pg` 8.23.1**, behind the data-access ports (`apps/api/src/data-access/`). `DATA_STORE=postgres` in production and preview |
-| Rollback store   | **MongoDB** adapters via **Mongoose ^9.12** / driver **^7.9** stay in the code; `DATA_STORE` unset still means `mongo` (local dev default) |
+| Mongo adapters   | **Mongoose ^9.12** / driver **^7.9** adapters stay in the code; `DATA_STORE` unset still means `mongo` (local dev default) |
 | Migrations       | Own runner over `apps/api/src/data-access/postgres/migrations/NNNN_slug.sql` (0001–0067 on 2026-12-12); see [Neon](../knowledge/platform/neon.md) |
 | Expiry           | Postgres expiry sweep (`data-access/postgres/expiry-sweep/`) in place of Mongo TTL indexes                                               |
 | Auth             | **JWT** (`JWT_SECRET`, `JWT_ADMIN_SECRET`), **Firebase Admin 14**, Passport                                                              |
 | Validation       | **class-validator 0.15** + global **ValidationPipe**                                                                                     |
 | Security headers | **helmet 8**                                                                                                                            |
-| Scheduling       | **@nestjs/schedule 12** (cron), run only by `gogocash-worker` (`CRON_ENABLED=true`, `SCHEDULER_LOCK_ENABLED=1`)                          |
+| Scheduling       | **@nestjs/schedule 12** (cron), run only by `gogocash-worker` when deployed with `enable_crons=true` (see §6.4)                          |
 | Caching          | **cache-manager 7** (in-memory)                                                                                                          |
 | Media            | **Cloudflare R2** through the S3 SDK (`media/r2-object-storage.service.ts`)                                                              |
 | Push             | **Expo push** (`expo-server-sdk` ^8), plus email (Resend) and LINE                                                                       |
@@ -183,7 +183,7 @@ Source of truth: [production cutover status](../knowledge/delivery/production-cu
 | Customer web | `https://app.gogocash.co`, `gogocash.co`, `www`   | Cloudflare Worker `gogocash-customer-web`                                |
 | Admin        | `https://admin.gogocash.co`                       | Cloudflare Worker `gogocash-admin` (OpenNext, behind Cloudflare Access)   |
 | API          | `https://api.gogocash.co`                         | Cloudflare Container `gogocash-api` (Singapore, `CRON_ENABLED=false`)     |
-| Worker       | no public HTTP                                    | Cloudflare Container `gogocash-worker` (owns every schedule)              |
+| Worker       | no public HTTP                                    | Cloudflare Container `gogocash-worker` (owns every schedule; deploy with `enable_crons=true`) |
 | Database     | —                                                 | Neon PostgreSQL 19, branch `production` (AWS Singapore `ap-southeast-1`) |
 
 Containers use `scheduling_policy: "durable_object"` with `locationHint: "apac-se"`
@@ -219,7 +219,7 @@ See [`.depot/workflows/README.md`](../.depot/workflows/README.md) and
 ### 4.4 Rollback and archive
 
 - **Edge, API, worker:** Cloudflare Worker version rollback (`wrangler rollback`).
-- **Database:** Railway `MongoDB` + `mongo-backup` kept as a read-only 7-day archive from 2026-12-10 (eligible for deletion after about 2026-12-17, founder's call). Rolling back to it means `DATA_STORE=mongo`; see [kill switches](../knowledge/delivery/kill-switches.md).
+- **Database:** Railway `MongoDB` + `mongo-backup` kept as a read-only historical copy from 2026-12-10. It stopped at cutover, so it lacks every write made in Neon since. Do not roll back to it (`DATA_STORE=mongo`) until a founder-approved reconciliation procedure is documented. It may be deleted after about 2026-12-17, once the Neon and R2 backups have soaked cleanly (founder's call). See [production cutover status](../knowledge/delivery/production-cutover-status.md) and [kill switches](../knowledge/delivery/kill-switches.md).
 - **Parked:** GCP Cloud Run (scale to zero) and MongoDB Atlas. See [legacy GCP](../knowledge/delivery/legacy-gcp.md) and [`docs/gcp-cicd.md`](./gcp-cicd.md).
 - Never run schedulers on two stacks at once.
 
@@ -256,7 +256,7 @@ public `NEXT_PUBLIC_API_URL`. Customer uses `EXPO_PUBLIC_*` baked at build time.
 | Production  | Neon PostgreSQL 19, project `gogocash`, branch `production` | `DATA_STORE=postgres`, `POSTGRES_PRODUCTION_ENABLED=1` since the 9 Dec 2026 cutover |
 | Preview     | Neon PostgreSQL 19, branch `preview`              | Migrations auto-apply on `preview` pushes                |
 | Local       | Mongo `rs0` or local Postgres                     | Code default is `mongo` when `DATA_STORE` is unset       |
-| Archive     | Railway MongoDB (read-only)                       | Rollback copy only, see §4.4                             |
+| Archive     | Railway MongoDB (read-only)                       | Copy as of cutover, lacks Neon writes; see §4.4          |
 
 **Single logical database** — all apps read/write through the API; admin never talks to the database directly.
 Modules reach the database through ports with a Postgres and a Mongo adapter each; see
@@ -352,7 +352,7 @@ Guards: **AuthAdminGuard** (`jwt-auth-admin.guard.ts`), **RolesGuard**, **RateLi
 
 ### 6.4 Background jobs
 
-- **Cron** via `@nestjs/schedule` in `withdraw/cronjob/` and elsewhere (conversion sync, points, offer updates). Only the `gogocash-worker` container runs them (`CRON_ENABLED=true` with the scheduler lock, `SCHEDULER_LOCK_ENABLED=1`); `gogocash-api` sets `CRON_ENABLED=false`. See [kill switches](../knowledge/delivery/kill-switches.md)
+- **Cron** via `@nestjs/schedule` in `withdraw/cronjob/` and elsewhere (conversion sync, points, offer updates). Only the `gogocash-worker` container runs them. `gogocash-api` always deploys with `CRON_ENABLED=false`. `gogocash-worker` gets `CRON_ENABLED=true` only when its deploy passes `enable_crons=true`; a worker deploy with default inputs writes `CRON_ENABLED=false` and the scheduled jobs stop without an error. `.depot/workflows/cloudflare-api-container.yml` pins `SCHEDULER_LOCK_ENABLED=1` on every API container deploy. See [kill switches](../knowledge/delivery/kill-switches.md)
 - **Quest auto-close cron** (`point/quest-auto-close.cron.ts`) — runs every
   minute and stores `status: 'close'` on quests whose end date has passed,
   applying the same date-derived rule (`deriveQuestStatus`) the admin renders
@@ -561,7 +561,7 @@ See [`SECURITY_HARDENING.md`](../SECURITY_HARDENING.md) for full register.
 | BFF for admin token relay + revocation  | Open (#43)                      |
 | Quest task-v2 (transactional quest crediting) | Enabled on dev + staging 2026-07-18 — 18 required indexes + fence doc in place, conversion identity uniqueness moved to composite index, 7/7 exact-once acceptance passed, #353 closed; production NOT yet enabled. Rollback: set `QUEST_TASK_V2_ENABLED=false` (`conversion_id_1` must stay non-unique) |
 | Production cutover to Neon + Cloudflare | Done — database 9 Dec 2026, API/worker on Cloudflare Containers 10 Dec 2026 |
-| Railway Mongo archive deletion          | Founder's call, after about 2026-12-17 |
+| Railway Mongo archive deletion          | Founder's call, after about 2026-12-17 and a clean soak of the Neon + R2 backups |
 
 ---
 

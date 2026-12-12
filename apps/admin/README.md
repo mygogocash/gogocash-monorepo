@@ -637,9 +637,14 @@ interface Pagination { page, limit, total, totalPages }
 ## Deployment
 
 **Live (since December 2026):** Cloudflare Workers through OpenNext.
-`npm run build:cloudflare -w gogocash-admin` builds the Worker and
-`npm run preview:cloudflare -w gogocash-admin` runs it locally with
-`wrangler dev`. Deploys run only in `.depot/workflows/cloudflare-workers.yml` on
+`npm run build:cloudflare -w gogocash-admin` builds the Worker; it needs
+`NEXT_PUBLIC_API_URL` exported in the shell as an `https://` API address
+(`scripts/write-env-manifest.mjs` reads the process environment, not
+`.env.local`). `npm run preview:cloudflare -w gogocash-admin` runs it locally
+with `wrangler dev`. On the Worker runtime the origin enforces Cloudflare
+Access: without `CF_ACCESS_AUD` (absent from the checked-in `wrangler.jsonc`)
+`/signin` answers 503, and with it every request needs a valid Access token,
+so the local preview is mainly a build check. Deploys run only in `.depot/workflows/cloudflare-workers.yml` on
 pushes to `preview` / `production`, which writes a temporary wrangler config
 (the checked-in `wrangler.jsonc` stays route-free and secret-free). See
 [production cutover status](../../knowledge/delivery/production-cutover-status.md).

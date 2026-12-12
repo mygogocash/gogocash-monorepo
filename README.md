@@ -222,9 +222,10 @@ mint — a bad write here isn't recoverable without the offsite backup.
 
 ### ⚠️ One owner for the money crons
 
-The same API image runs twice: `gogocash-api` serves HTTP with
-`CRON_ENABLED=false`, and `gogocash-worker` runs every schedule with
-`CRON_ENABLED=true` and the scheduler lock (`SCHEDULER_LOCK_ENABLED=1`). The
+The same API image runs twice: `gogocash-api` serves HTTP, and
+`gogocash-worker` runs every schedule. `gogocash-api` always deploys with `CRON_ENABLED=false`. `gogocash-worker` gets `CRON_ENABLED=true` only when its deploy passes `enable_crons=true`; a worker deploy with default inputs writes `CRON_ENABLED=false` and the scheduled jobs stop without an error. `.depot/workflows/cloudflare-api-container.yml` pins `SCHEDULER_LOCK_ENABLED=1` on every API container deploy.
+So redeploy the worker with `enable_crons=true`, after confirming no other
+stack owns the schedules. The
 `@Cron` decorators still register against `ScheduleModule.forRoot()` in both;
 the switches decide which process runs them. Exactly one process may own the
 crons, so never run schedulers on two stacks or two workers at once (see

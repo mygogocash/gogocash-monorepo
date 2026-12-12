@@ -105,8 +105,8 @@ _Checked against the code on 2026-12-12; the full picture is in [`docs/TECH_STAC
 - **Framework**: NestJS 12 (`^12.6.0`) on Express 5
 - **Runtime**: Node.js 26 (`engines.node >= 24`; Docker image `node:26.5.1-alpine`, digest-pinned), run on Cloudflare Containers in Singapore (`gogocash-api` for HTTP, `gogocash-worker` for schedules; see `packages/api-container`)
 - **Language**: TypeScript 7
-- **DB**: Neon PostgreSQL 19 through `pg` 8.23.1 behind the data-access ports (`src/data-access/`), selected with `DATA_STORE=postgres` (production and preview since the 9 Dec 2026 cutover). The Mongo adapters (Mongoose 9) stay for rollback and local dev; `DATA_STORE` unset means `mongo`. Schema changes are numbered SQL files in `src/data-access/postgres/migrations/` (`npm run pg:migrate:dry`); see [Neon](../../knowledge/platform/neon.md)
-- **Scheduler**: `@nestjs/schedule` cron jobs, run only where `CRON_ENABLED=true` (the worker), with the scheduler lock
+- **DB**: Neon PostgreSQL 19 through `pg` 8.23.1 behind the data-access ports (`src/data-access/`), selected with `DATA_STORE=postgres` (production and preview since the 9 Dec 2026 cutover). The Mongo adapters (Mongoose 9) stay in the code for local dev; `DATA_STORE` unset means `mongo`. The Railway Mongo copy stopped at cutover and is not a rollback target without a reconciliation procedure. Schema changes are numbered SQL files in `src/data-access/postgres/migrations/` (`npm run pg:migrate:dry`); see [Neon](../../knowledge/platform/neon.md)
+- **Scheduler**: `@nestjs/schedule` cron jobs, run only where `CRON_ENABLED=true` with the scheduler lock. That is `gogocash-worker`, and only when its deploy passes `enable_crons=true`; a default worker deploy writes `CRON_ENABLED=false`
 - **Media**: Cloudflare R2 (S3 SDK)
 - **Notifications**: Expo push (`expo-server-sdk`), email (Resend) and LINE
 - **Auth**: backend JWT, Firebase Admin SDK, Telegram, LINE, email OTP, and MiniPay SIWE

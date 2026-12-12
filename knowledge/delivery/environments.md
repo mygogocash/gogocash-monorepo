@@ -76,8 +76,10 @@ emit only canonical hosts.
   Worker Routes, deployed by `.depot/workflows/cloudflare-workers.yml`.
   Rollback is a Worker version rollback.
 - **Database:** Live production database is **Neon PostgreSQL 19** (cutover
-  done 9 Dec 2026). Railway `MongoDB` + `mongo-backup` are a read-only archive
-  copy, eligible for deletion after about 2026-12-17.
+  done 9 Dec 2026). Railway `MongoDB` + `mongo-backup` are a read-only copy
+  as of cutover; they lack every write made in Neon since. They may be deleted
+  after about 2026-12-17, once the Neon PG 19 and R2 backups have soaked
+  cleanly (founder's call).
 - **API & Worker:** `https://api.gogocash.co` (`gogocash-api`) and
   `gogocash-worker` run on **Cloudflare Containers** in Singapore since 10 Dec
   2026, deployed by `.depot/workflows/cloudflare-api-container.yml`. Cloud Run
@@ -123,9 +125,12 @@ retired on 25 Nov 2026 and `api-staging` is still an alias (see Staging below).
 On 10 Dec 2026 (under the founder-approved Cloudflare migration plan), the
 Cloudflare Zone Worker Route `preview.gogocash.co/*` was attached to
 `gogocash-customer-web-preview` so all four web/admin surfaces run on
-Cloudflare Workers and emit `x-gogocash-worker-commit`. The proxied DNS CNAME
-to Railway `gogocash-app-preview` was kept for route-removal rollback during
-the 7-day soak; the cutover record says zero Railway DNS records remain.
+Cloudflare Workers and emit `x-gogocash-worker-commit`. A proxied DNS CNAME
+to Railway `gogocash-app-preview` was first kept for route-removal rollback,
+but the cutover record (2026-12-10) says zero Railway DNS records remain and
+the Railway preview services are deleted. Removing the Worker route no longer
+falls back to Railway: there is no Railway rollback target. Roll back with a
+Worker version rollback (`wrangler rollback`).
 
 ## Staging
 
@@ -194,9 +199,11 @@ The E2E harness runs a **separate** container, `gogocash-mongo-e2e` — see
 ## Replica rules
 
 > **History (Railway era).** These pins applied while Railway ran the apps. On
-> Cloudflare, one process owns the crons: `gogocash-api` sets
-> `CRON_ENABLED=false`, `gogocash-worker` sets `CRON_ENABLED=true` with
-> `SCHEDULER_LOCK_ENABLED=1`.
+> Cloudflare, one process owns the crons. `gogocash-api` sets
+> `CRON_ENABLED=false`. `gogocash-worker` gets `CRON_ENABLED=true` only when
+> its deploy passes `enable_crons=true`; a default worker deploy writes
+> `CRON_ENABLED=false`. The workflow pins `SCHEDULER_LOCK_ENABLED=1` on every
+> API container deploy.
 
 `@gogocash/mobile` on staging and production must keep
 `sleepApplication: false` and `numReplicas: 1` in `apps/app/railway.json`.

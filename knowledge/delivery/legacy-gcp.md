@@ -31,8 +31,8 @@ Project `cogent-coyote-472808-m1`, services `gogocash` / `admin` /
   `gogocash-worker` owns cron / quest-v2 / withdrawals.
 - **Do not plan a GCP Cloud SQL migration.** The live database is Neon
   PostgreSQL 19 (decided 14 Nov 2026 on #2137, production cutover 9 Dec 2026).
-  See [neon](../platform/neon.md). Railway Mongo is a short read-only archive
-  copy, and Atlas is the older rollback copy, due for deletion under #3037.
+  See [neon](../platform/neon.md). Railway Mongo is a short-lived read-only
+  copy as of cutover (it lacks Neon writes since), and Atlas is the older rollback copy, due for deletion under #3037.
 - Legacy `release-staging.yml` / `deploy-*-staging.yml` targeted Cloud Run
   rollback, not the day-to-day lane of the time. They were deleted with the rest of Actions.
 
