@@ -52,7 +52,9 @@ function bucketStartOf(timestamp: string): string {
  *
  * Delivery is fire and forget. The monitor reports from inside the pool's
  * connect and statement paths, so nothing here may throw into it or wait for
- * mail. `OpsAlertService.dispatch` never throws either; the catch below is the
+ * mail: no delivery starts before the monitor's call has returned, and the
+ * deliveries of one alert go out one after another, in the order it changed
+ * state. `OpsAlertService.dispatch` never throws either; the catch below is the
  * second guard.
  *
  * A database outage is the one alert that may not get through the first time:
@@ -76,14 +78,28 @@ export class PostgresAlertDeliveryService
   private readonly retryTimers = new Set<NodeJS.Timeout>();
   private stopped = false;
   /**
-   * The newest event this process has been handed for each alert code. A retry
-   * waits on a timer, and the alert can change state while it waits: a
-   * "firing" email that lands after its own "recovered" email says the opposite
-   * of the truth, and nothing later corrects it. So a retry of anything but the
-   * newest event for its code is dropped.
+   * The newest event this process has been handed for each alert code. A
+   * delivery waits for its turn (see `lines`) or on a retry timer, and the alert
+   * can change state while it waits: a "firing" email that lands after its own
+   * "recovered" email says the opposite of the truth, and nothing later
+   * corrects it. So when its turn comes, a delivery of anything but the newest
+   * event for its code is dropped.
    */
   private readonly newestSequence = new Map<PostgresAlertCode, number>();
   private sequence = 0;
+  /**
+   * The tail of the deliveries of each alert code. A delivery waits on the
+   * ledger, the admin lookup and the mail transport, so a "firing" delivery
+   * that has passed the check above can still be in flight when the "recovered"
+   * one behind it starts, and finish after it: the mailbox then ends on
+   * "firing" for an alert that has recovered. Deliveries of one code therefore
+   * run one after another, and the check runs when a delivery's turn comes, so
+   * an event the alert has moved past by then is dropped. A code has no more
+   * than one entry, and every step of a delivery has its own timeout (the pool's
+   * connect and statement timeouts, the mail transport's), so a turn cannot hold
+   * the line forever.
+   */
+  private readonly lines = new Map<PostgresAlertCode, Promise<void>>();
 
   constructor(
     private readonly opsAlerts: OpsAlertService,
@@ -121,7 +137,28 @@ export class PostgresAlertDeliveryService
   private accept(event: PostgresAlertEvent): void {
     this.sequence += 1;
     this.newestSequence.set(event.code, this.sequence);
-    void this.deliver(event, 0, this.sequence);
+    this.enqueue(event, 0, this.sequence);
+  }
+
+  /** Puts one delivery at the end of its code's line (see `lines`). */
+  private enqueue(
+    event: PostgresAlertEvent,
+    retriesDone: number,
+    sequence: number,
+  ): void {
+    const turn = (this.lines.get(event.code) ?? Promise.resolve()).then(() =>
+      this.deliver(event, retriesDone, sequence),
+    );
+    // `deliver` handles its own failures; this keeps the line alive, and says
+    // so, if one ever escapes.
+    this.lines.set(
+      event.code,
+      turn.catch((error: unknown) => {
+        this.logger.error(
+          `Database alert ${event.code} (${event.state}) delivery failed unexpectedly: ${error instanceof Error ? error.name : 'unknown error'}.`,
+        );
+      }),
+    );
   }
 
   private async deliver(
@@ -182,7 +219,7 @@ export class PostgresAlertDeliveryService
     }
     const timer = setTimeout(() => {
       this.retryTimers.delete(timer);
-      void this.deliver(event, retriesDone + 1, sequence);
+      this.enqueue(event, retriesDone + 1, sequence);
     }, delayMs);
     // A pending retry must not hold a shutting-down process open.
     timer.unref();

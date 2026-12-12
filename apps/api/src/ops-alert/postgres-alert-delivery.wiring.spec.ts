@@ -33,9 +33,29 @@ class MemoryLedger extends AlertLedgerPort {
   claimCalls = 0;
   /** The next N claims throw, as they do while the database is unreachable. */
   failClaims = 0;
+  private gate: Promise<void> | null = null;
+
+  /**
+   * A slow database: the next claim is taken at once, but its answer is held
+   * until the returned function is called.
+   */
+  holdNextClaim(): () => void {
+    let open!: () => void;
+    this.gate = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    return open;
+  }
 
   claim(row: AlertLedgerClaim): Promise<AlertLedgerClaimResult> {
     this.claimCalls += 1;
+    const answer = this.take(row);
+    const gate = this.gate;
+    this.gate = null;
+    return gate ? gate.then(() => answer) : answer;
+  }
+
+  private take(row: AlertLedgerClaim): Promise<AlertLedgerClaimResult> {
     if (this.failClaims > 0) {
       this.failClaims -= 1;
       return Promise.reject(new Error('the database is unreachable'));
@@ -175,6 +195,13 @@ async function until(done: () => boolean): Promise<void> {
   expect(done()).toBe(true);
 }
 
+/** Lets whatever is still in flight, and anything it sends, show itself. */
+async function settle(): Promise<void> {
+  for (let turn = 0; turn < 20; turn += 1) {
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+}
+
 interface Harness {
   readonly moduleRef: TestingModule;
   readonly monitor: PostgresAlertMonitor;
@@ -280,6 +307,10 @@ describe('Postgres monitor alerts through OpsAlertService (#6431)', () => {
   it('carries nothing a member or a query could leak: no address, host, statement or id', async () => {
     harness = await buildHarness();
 
+    // The third error is the one that fires the alert, so it is the one whose
+    // text the monitor has to keep out of the message.
+    harness.monitor.recordConnectionError();
+    harness.monitor.recordConnectionError();
     harness.monitor.recordConnectionError(
       Object.assign(
         new Error(
@@ -288,8 +319,6 @@ describe('Postgres monitor alerts through OpsAlertService (#6431)', () => {
         { code: 'ETIMEDOUT' },
       ),
     );
-    harness.monitor.recordConnectionError();
-    harness.monitor.recordConnectionError();
     await until(() => harness.sendEmail.mock.calls.length === 1);
 
     const { text, subject } = harness.sendEmail.mock.calls[0][0] as {
@@ -309,16 +338,19 @@ describe('Postgres monitor alerts through OpsAlertService (#6431)', () => {
     harness = await buildHarness();
     const alert = ALERTS[4]; // pg.compute_restart
 
+    // Each change comes from a different pool callback, so each is delivered on
+    // its own and reaches the ledger.
     alert.raise(harness.monitor);
+    await until(() => harness.ledger.claimCalls === 1);
     alert.clear(harness.monitor);
+    await until(() => harness.ledger.claimCalls === 2);
     alert.raise(harness.monitor);
+    await until(() => harness.ledger.claimCalls === 3);
     alert.clear(harness.monitor);
     await until(() => harness.ledger.claimCalls === 4);
     await until(() => harness.sendEmail.mock.calls.length === 2);
     // Give a third send, if there were one, time to show before counting.
-    for (let turn = 0; turn < 20; turn += 1) {
-      await new Promise((resolve) => setImmediate(resolve));
-    }
+    await settle();
 
     // firing, resolved, then the same two again inside the same 10 minutes.
     expect(harness.sendEmail).toHaveBeenCalledTimes(2);
@@ -424,6 +456,45 @@ describe('Postgres monitor alerts through OpsAlertService (#6431)', () => {
       await jest.advanceTimersByTimeAsync(3_600_000);
       expect(harness.ledger.claimCalls).toBe(4);
       expect(harness.sendEmail).not.toHaveBeenCalled();
+      expect(jest.getTimerCount()).toBe(0);
+    });
+
+    it('keeps delivering an alert after one of its deliveries fails in a way nobody planned for', async () => {
+      harness = await buildHarness();
+      // Giving up on an alert ends in a log line that sits outside the try
+      // block of `deliver`: make that line throw, as nothing there is meant to.
+      const error = jest
+        .spyOn(Logger.prototype, 'error')
+        .mockImplementation((message: unknown) => {
+          if (String(message).includes('was not delivered after')) {
+            throw new Error('the logger broke');
+          }
+        });
+      harness.ledger.failClaims = 99;
+
+      harness.monitor.recordComputeRestart({ reason: '57P01' });
+      await until(() => harness.ledger.claimCalls === 1);
+      await jest.advanceTimersByTimeAsync(20_000);
+      await until(() => harness.ledger.claimCalls === 2);
+      await jest.advanceTimersByTimeAsync(90_000);
+      await until(() => harness.ledger.claimCalls === 3);
+      await jest.advanceTimersByTimeAsync(300_000);
+      await until(() => harness.ledger.claimCalls === 4);
+      await until(() =>
+        error.mock.calls.some((call) =>
+          String(call[0]).includes('delivery failed unexpectedly'),
+        ),
+      );
+
+      // The ledger answers again and the alert recovers: that email goes out.
+      harness.ledger.failClaims = 0;
+      harness.monitor.recordConnectionSuccess();
+      harness.monitor.recordConnectionSuccess();
+      await until(() => harness.sendEmail.mock.calls.length === 1);
+
+      expect(
+        (harness.sendEmail.mock.calls[0][0] as { subject: string }).subject,
+      ).toContain('Database recovered');
       expect(jest.getTimerCount()).toBe(0);
     });
 
@@ -565,6 +636,72 @@ describe('Postgres monitor alerts through OpsAlertService (#6431)', () => {
       expect(harness.sendEmail).toHaveBeenCalledTimes(1);
       expect(harness.ledger.claimCalls).toBe(2);
       expect(jest.getTimerCount()).toBe(0);
+    });
+  });
+
+  describe('when one delivery is slow, as the ledger is during a database stall', () => {
+    const alert = ALERTS[4]; // pg.compute_restart
+
+    const subjectsSent = (): string[] =>
+      harness.sendEmail.mock.calls.map(
+        (call) => (call[0] as { subject: string }).subject,
+      );
+
+    it('sends a firing email before the recovered email that came after it', async () => {
+      harness = await buildHarness();
+      const answer = harness.ledger.holdNextClaim();
+
+      alert.raise(harness.monitor);
+      await until(() => harness.ledger.claimCalls === 1);
+      // The alert clears while the firing email still waits on the ledger.
+      alert.clear(harness.monitor);
+      await settle();
+      answer();
+      await until(() => harness.sendEmail.mock.calls.length === 2);
+
+      expect(subjectsSent()).toEqual([
+        expect.stringContaining('Database alert'),
+        expect.stringContaining('Database recovered'),
+      ]);
+    });
+
+    it('does not hold up another alert behind a slow one', async () => {
+      harness = await buildHarness();
+      const other = ALERTS[2]; // pg.slow_statement
+      const answer = harness.ledger.holdNextClaim();
+
+      alert.raise(harness.monitor);
+      await until(() => harness.ledger.claimCalls === 1);
+      other.raise(harness.monitor);
+      await until(() => harness.sendEmail.mock.calls.length === 1);
+
+      expect(
+        (harness.sendEmail.mock.calls[0][0] as { tags: Record<string, string> })
+          .tags.event,
+      ).toBe(other.code);
+
+      answer();
+      await until(() => harness.sendEmail.mock.calls.length === 2);
+    });
+
+    it('sends no recovered email once the alert has fired again behind it', async () => {
+      harness = await buildHarness();
+      const answer = harness.ledger.holdNextClaim();
+
+      alert.raise(harness.monitor);
+      await until(() => harness.ledger.claimCalls === 1);
+      // It clears and fires again inside the same ten minutes, so the mailbox
+      // is told it is firing, once, and nothing says it recovered.
+      alert.clear(harness.monitor);
+      alert.raise(harness.monitor);
+      await settle();
+      answer();
+      await until(() => harness.sendEmail.mock.calls.length >= 1);
+      await settle();
+
+      expect(subjectsSent()).toEqual([
+        expect.stringContaining('Database alert'),
+      ]);
     });
   });
 

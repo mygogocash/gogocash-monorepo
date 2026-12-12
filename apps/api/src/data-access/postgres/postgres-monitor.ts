@@ -935,6 +935,19 @@ export function attachPostgresPoolMonitor(
     safely(publishPoolStats);
   };
 
+  /**
+   * pg-pool emits `release` before it puts the client back on its idle list, so
+   * counting the pool inside the listener sees that client as still checked
+   * out: a pool of one would stay saturated after its only client came back.
+   * The sample is taken when the call that released the client has finished. A
+   * sample still waiting when the monitor is detached is dropped.
+   */
+  const onRelease = () => {
+    queueMicrotask(() => {
+      if (attached) onPoolChange();
+    });
+  };
+
   const onRemove = (client?: unknown) => {
     // The client is gone for good: forget it, and no restore is needed.
     if (typeof client === 'object' && client !== null) {
@@ -946,7 +959,7 @@ export function attachPostgresPoolMonitor(
   target.on('error', onError);
   target.on('connect', onConnect);
   target.on('acquire', onPoolChange);
-  target.on('release', onPoolChange);
+  target.on('release', onRelease);
   target.on('remove', onRemove);
 
   const hadOwnConnect = Object.prototype.hasOwnProperty.call(target, 'connect');
@@ -1017,7 +1030,7 @@ export function attachPostgresPoolMonitor(
     remove('error', onError);
     remove('connect', onConnect);
     remove('acquire', onPoolChange);
-    remove('release', onPoolChange);
+    remove('release', onRelease);
     remove('remove', onRemove);
 
     if (originalConnect) {
