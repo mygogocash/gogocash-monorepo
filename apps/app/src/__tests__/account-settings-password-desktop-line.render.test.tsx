@@ -9,7 +9,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  * it and a save on its way outlast a fold, an unfold or a rotation across that
  * line, in either direction. A pop-up closed and opened again still starts
  * empty, also when it is opened again while still sliding out (#9036), and
- * another account still gets no pop-up.
+ * another account still gets no pop-up. A crossing still asks Firebase again
+ * after a look that found no owner, as the page swap did, and never after one
+ * that found it.
  */
 const screenSize = vi.hoisted(() => ({ width: 390 }));
 const ACCOUNT_A = { _id: "user-a", access_token: "backend-user-a", email: "seeker@example.com" };
@@ -71,11 +73,13 @@ vi.mock("@mobile/auth/session", async () => {
 const firebase = vi.hoisted(() => ({
   changeEmailPassword: vi.fn(),
   confirmEmailPassword: vi.fn(),
+  /** False while Firebase has not restored its signed-in user (a cold start): the owner lookup finds nobody. */
+  restored: true,
 }));
 vi.mock("@mobile/auth/emailPasswordAuth", () => ({
   changeEmailPassword: (...args: unknown[]) => firebase.changeEmailPassword(...args),
   confirmEmailPassword: (...args: unknown[]) => firebase.confirmEmailPassword(...args),
-  getEmailPasswordCredentialOwner: async () => ({ email: harness.session.email, uid: "firebase-user-a" }),
+  getEmailPasswordCredentialOwner: async () => (firebase.restored ? { email: harness.session.email, uid: "firebase-user-a" } : null),
   hasEmailPasswordCredential: async () => true,
   sendEmailPasswordReset: vi.fn(async () => undefined),
 }));
@@ -158,6 +162,7 @@ beforeEach(() => {
   process.env.EXPO_PUBLIC_DESIGN_MIX = "guideAccountSettings";
   screenSize.width = 390;
   harness.session = ACCOUNT_A;
+  firebase.restored = true;
   firebase.changeEmailPassword.mockReset().mockResolvedValue(undefined);
   firebase.confirmEmailPassword.mockReset().mockResolvedValue(undefined);
   clientGet.mockReset().mockImplementation(async (path: string) => {
@@ -292,5 +297,29 @@ describe("Account Settings · the change-password pop-up across the desktop line
 
     expect(screen.getByTestId("settings-guide-screen")).toBeTruthy();
     expect(sheetOrNull()).toBeNull();
+  });
+
+  it("lookup > given Firebase had not restored its user when the phone page first looked > the wide page asks again and offers Change password", async () => {
+    firebase.restored = false;
+    const page = await renderSettings();
+    expect(screen.queryByRole("button", { name: "Change password" })).toBeNull();
+
+    firebase.restored = true;
+    await page.resizeTo(1280);
+
+    expect(await screen.findByRole("button", { name: "Change password" })).toBeTruthy();
+  });
+
+  it("lookup > given an owner found and the pop-up open with a password typed > a crossing does not ask again, so a look that would miss now cannot close it", async () => {
+    const page = await renderSettings();
+    await openPassword();
+    type("profile-info-password-current", "old-secret");
+
+    firebase.restored = false;
+    await page.resizeTo(1280);
+    await act(async () => {});
+
+    expect(sheet()).toBeTruthy();
+    expect(valueOf("profile-info-password-current")).toBe("old-secret");
   });
 });

@@ -169,9 +169,11 @@ export function CustomerAccountSettingsScreen() {
   // pages open the same change-password pop-up, so it has one owner here too:
   // its actions, whether it is open, and the pop-up, drawn after the page.
   // Crossing the desktop line swaps the page, not the pop-up, so an open
-  // pop-up, what is typed in it and a save on its way stay.
+  // pop-up, what is typed in it and a save on its way stay. The swap used to
+  // look for the password owner again, so `guide` asks the hook to, after a
+  // look that found nobody.
   const session = useMobileSessionSnapshot();
-  const changePassword = useProfileInfoPassword(session);
+  const changePassword = useProfileInfoPassword(session, guide);
   const [passwordOpen, setPasswordOpen] = useState(false);
   const openPassword = () => setPasswordOpen(true);
   const page = guide ? (
