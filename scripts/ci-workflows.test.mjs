@@ -7588,8 +7588,18 @@ test("the switch that lets ci.yml pull request jobs restore main's node_modules 
   const onHit = simulateSetup({ event: 'pull_request', cacheWrite: 'false', hits: everyKey, mainCache: 'on' });
   assert.deepEqual(onHit.filter(unpacksCache).map(stepTitle), [MAIN_NM_SWITCH]);
   assert.ok(!onHit.map(stepTitle).includes(INSTALL), 'a hit skips npm ci');
+  // ...but not npm ci's lockfile check: the key hashes the lockfile only, so a
+  // hit must still fail where a package.json no longer matches it.
+  const LOCK_CHECK = 'Check package.json files match the lockfile (main-cache hit)';
+  assert.ok(onHit.map(stepTitle).includes(LOCK_CHECK), 'a hit still checks package.json against the lockfile');
+  const lockCheck = compositeSteps(raw).find((candidate) => stepTitle(candidate) === LOCK_CHECK);
+  assert.equal(stepCondition(lockCheck), "steps.nm-main-cache.outputs.cache-hit == 'true'");
+  assert.match(lockCheck, /^\s*run: npm ci --include=dev --dry-run --ignore-scripts --no-audit --no-fund\s*$/m);
+  const names = compositeSteps(raw).map(stepTitle);
+  assert.ok(names.indexOf('Verify repository npm version') < names.indexOf(LOCK_CHECK), 'it runs with the pinned npm');
   const onMiss = simulateSetup({ event: 'pull_request', cacheWrite: 'false', hits: [], mainCache: 'on' });
   assert.ok(onMiss.map(stepTitle).includes(INSTALL), 'a miss runs npm ci');
+  assert.ok(!onMiss.map(stepTitle).includes(LOCK_CHECK), 'a miss leaves the check to npm ci itself');
   for (const event of ['push', 'schedule', 'workflow_dispatch', 'api', 'merge_group', 'pull_request_target']) {
     const ran = simulateSetup({ event, cacheWrite: 'false', hits: everyKey, mainCache: 'on' });
     assert.deepEqual(ran.filter(unpacksCache).map(stepTitle), [], `${event}: no entry unpacked`);
@@ -8262,7 +8272,9 @@ test('CI gate names the merge commit a pull request run tested, and the pull req
       writeFileSync(summary, '');
       const result = spawnSync('bash', ['-c', ciStepScript(ci, 'ci-gate', stepName)], {
         encoding: 'utf8',
-        env: { ...scrubGitEnv(), GITHUB_STEP_SUMMARY: summary, ...env },
+        // The main-cache switch is set here, never inherited: a Depot variable
+        // set to on must not change what this contract test expects.
+        env: { ...scrubGitEnv(), CI_PR_MAIN_NM_CACHE: '', GITHUB_STEP_SUMMARY: summary, ...env },
       });
       return { status: result.status, summary: readFileSync(summary, 'utf8'), out: `${result.stdout}${result.stderr}` };
     };
@@ -8271,6 +8283,13 @@ test('CI gate names the merge commit a pull request run tested, and the pull req
     assert.equal(recorded.status, 0, recorded.out);
     assert.equal(recorded.summary, `${testedCommitLine(RM)}\n`);
     assert.equal(parseTestedCommit(recorded.summary), RM);
+    // With the switch on, the run names its commit but no main push may reuse it.
+    const cached = run('Record the tested merge commit (pull request runs)', { TESTED: RM, CI_PR_MAIN_NM_CACHE: 'on' });
+    assert.equal(cached.status, 0, cached.out);
+    assert.equal(cached.summary, `Tested commit ${RM}, with main's node_modules cache allowed.\n`);
+    assert.equal(parseTestedCommit(cached.summary), null, 'a run that allowed the main cache is never reused');
+    const offValue = run('Record the tested merge commit (pull request runs)', { TESTED: RM, CI_PR_MAIN_NM_CACHE: 'off' });
+    assert.equal(offValue.summary, `${testedCommitLine(RM)}\n`, 'only the value on turns the switch on');
     const odd = run('Record the tested merge commit (pull request runs)', { TESTED: 'refs/pull/7001/merge' });
     assert.equal(odd.status, 0, 'an unreadable sha never fails a pull request gate');
     assert.equal(odd.summary, '', 'and is never recorded, so that run is never reused');

@@ -139,6 +139,16 @@ runs:
           exit 1
         fi
 
+    # A main-cache hit skips npm ci, and with it npm ci's check that
+    # package-lock.json matches every package.json. The cache key hashes the
+    # lockfile only, so a pull request that edits a package.json without its
+    # lockfile could still hit. This runs that same check without touching
+    # node_modules, and fails the job where npm ci would have.
+    - name: Check package.json files match the lockfile (main-cache hit)
+      if: steps.nm-main-cache.outputs.cache-hit == 'true'
+      shell: bash
+      run: npm ci --include=dev --dry-run --ignore-scripts --no-audit --no-fund
+
     # The npm download store, restored only on a node_modules miss: the hit path never
     # runs npm ci. Keyed on the lockfile; the prefix fallback keeps a warm store when
     # the lockfile moves. Like node_modules, only in a pull request run of a
