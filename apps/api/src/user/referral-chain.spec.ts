@@ -3,6 +3,7 @@ import { Types } from 'mongoose';
 import {
   REFERRAL_CHAIN_WALK_LIMIT,
   inviterChainReaches,
+  keptInviterId,
   referredByReader,
   walkInviterChain,
 } from './referral-chain';
@@ -204,4 +205,100 @@ describe('walking an inviter chain (shared)', () => {
       });
     });
   });
+});
+
+/**
+ * #9096: an inviter that was merged into another account is that account. A
+ * claim's inviter, or a referral code's owner, is forwarded to the kept
+ * account before the loop guard walks from it and before anything is
+ * written, so a closed account is never recorded as an inviter.
+ */
+describe('the account an inviter id names once merges are followed (#9096)', () => {
+  const KEPT = 'aaaaaaaaaaaaaaaaaaaaaaaa';
+  const MIDDLE = 'bbbbbbbbbbbbbbbbbbbbbbbb';
+  const CLOSED = 'cccccccccccccccccccccccc';
+
+  /** `users`, answered by id like the real reader asks. */
+  function table(rows: Record<string, Record<string, unknown>>) {
+    const select = jest.fn();
+    const findById = jest.fn((id: unknown) => {
+      const row = rows[String(id)] ?? null;
+      const query = {
+        select: (fields: string) => {
+          select(fields);
+          return query;
+        },
+        lean: () => query,
+        exec: () => Promise.resolve(row),
+      };
+      return query;
+    });
+    return { findById, select };
+  }
+
+  it('given an inviter never merged > then the id comes back exactly as given', async () => {
+    const model = table({ [CLOSED]: { _id: CLOSED } });
+
+    await expect(keptInviterId(model, CLOSED.toUpperCase())).resolves.toBe(
+      CLOSED.toUpperCase(),
+    );
+  });
+
+  it('given an inviter merged into another account > then the kept account, read through the walk projection', async () => {
+    const model = table({
+      [CLOSED]: { _id: CLOSED, merged_into_user_id: KEPT },
+      [KEPT]: { _id: KEPT },
+    });
+
+    await expect(keptInviterId(model, CLOSED)).resolves.toBe(KEPT);
+    expect(model.select).toHaveBeenCalledWith(
+      '_id referred_by merged_into_user_id',
+    );
+  });
+
+  it('given two merges in a row > then the last account of the chain', async () => {
+    const model = table({
+      [CLOSED]: { _id: CLOSED, merged_into_user_id: MIDDLE },
+      [MIDDLE]: { _id: MIDDLE, merged_into_user_id: new Types.ObjectId(KEPT) },
+      [KEPT]: { _id: KEPT },
+    });
+
+    await expect(keptInviterId(model, CLOSED)).resolves.toBe(KEPT);
+  });
+
+  it("given no account behind the id > then the id comes back unchanged, for the caller's own rule", async () => {
+    await expect(keptInviterId(table({}), CLOSED)).resolves.toBe(CLOSED);
+  });
+
+  it('given a value that is not an id > then it comes back unchanged and nothing is read', async () => {
+    const model = table({});
+
+    await expect(keptInviterId(model, 'nope')).resolves.toBe('nope');
+    expect(model.findById).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [
+      'a pointer that is not an id',
+      { [CLOSED]: { _id: CLOSED, merged_into_user_id: 'Somchai' } },
+    ],
+    [
+      'a pointer to no account',
+      { [CLOSED]: { _id: CLOSED, merged_into_user_id: KEPT } },
+    ],
+    [
+      'two accounts merged into each other',
+      {
+        [CLOSED]: { _id: CLOSED, merged_into_user_id: KEPT },
+        [KEPT]: { _id: KEPT, merged_into_user_id: CLOSED },
+      },
+    ],
+  ])(
+    'given %s > then it throws (fail closed, never the closed account)',
+    async (_label, rows) => {
+      await expect(keptInviterId(table(rows), CLOSED)).rejects.toMatchObject({
+        name: 'MergedAccountUnresolvedError',
+      });
+    },
+  );
 });

@@ -7,7 +7,11 @@ import {
   openedBeforeJoining,
   resolveReferralAttribution,
 } from './referral-attribution';
-import { inviterChainReaches, referredByReader } from './referral-chain';
+import {
+  inviterChainReaches,
+  keptInviterId,
+  referredByReader,
+} from './referral-chain';
 import { NO_INVITER_YET, recordInviterIfUnset } from './referral-claim-settle';
 
 /**
@@ -44,6 +48,12 @@ import { NO_INVITER_YET, recordInviterIfUnset } from './referral-claim-settle';
  * counted as `referralCycle` in both modes. A chain the walk cannot follow
  * because a merge link in it is broken is refused too, counted as
  * `mergeUnresolved`, and the pass goes on to the next friend (#9000).
+ *
+ * A CODE WHOSE OWNER WAS MERGED INTO ANOTHER ACCOUNT CREDITS THE KEPT ACCOUNT
+ * (#9096). The kept account is the inviter then: the self check, the loop
+ * guard, the write, the audit row and the join points all name it, never the
+ * closed account. An owner whose merge link cannot be followed refuses this
+ * friend and is counted as `mergeUnresolved`.
  *
  * A FRIEND WHOSE OWN ACCOUNT WAS MERGED INTO ANOTHER ONE IS LEFT ALONE
  * (#9000). The walk follows each inviter through merges, so it never meets a
@@ -292,9 +302,19 @@ export async function reconcileReferralAttribution(
     });
     if (!attribution.candidate) continue;
 
-    const inviterId = await deps.resolveCode(attribution.candidate.inviterCode);
-    if (!inviterId) {
+    const codeOwner = await deps.resolveCode(attribution.candidate.inviterCode);
+    if (!codeOwner) {
       summary.unknownCode += 1;
+      continue;
+    }
+    // The owner may have been merged into another account (#9096): the kept
+    // account is the inviter, so every check below and the write name it.
+    let inviterId: string;
+    try {
+      inviterId = await keptInviterId(deps.userModel, codeOwner);
+    } catch (error) {
+      if (!(error instanceof MergedAccountUnresolvedError)) throw error;
+      summary.mergeUnresolved += 1;
       continue;
     }
     /*

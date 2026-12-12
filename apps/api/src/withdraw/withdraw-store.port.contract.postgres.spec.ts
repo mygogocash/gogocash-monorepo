@@ -824,6 +824,160 @@ function describeWithdrawStoreContract(
       ).rejects.toThrow(ServiceUnavailableException);
     });
 
+    /*
+     * #9096 (the founder on the ticket): the import keeps a merge pointer
+     * that is not an object id in merged_into_user_id_raw only. The merged
+     * refusal reads that column, so every member lock must count it too: a
+     * closed account gets the merged 409 and nothing is written.
+     */
+    describe('a member whose merge pointer was kept raw (#9096)', () => {
+      async function insertRawMergedUser(n: number): Promise<string> {
+        const id = await insertUser(n);
+        await getPool().query(
+          `UPDATE "${getSchema()}".users
+           SET merged_into_user_id_raw = '"closed by support"'::jsonb
+           WHERE id = $1`,
+          [id],
+        );
+        await expect(store.refuseIfMemberMerged(id)).rejects.toThrow(
+          ConflictException,
+        );
+        return id;
+      }
+
+      async function lockSeq(id: string): Promise<number | null> {
+        const { rows } = await getPool().query<{ seq: number | null }>(
+          `SELECT withdraw_lock_seq::int AS seq FROM "${getSchema()}".users
+           WHERE id = $1`,
+          [id],
+        );
+        return rows[0]?.seq ?? null;
+      }
+
+      const merged = {
+        status: 409,
+        response: { code: 'MEMBER_ACCOUNT_MERGED' },
+      };
+      const actor = {
+        id: 'admin-actor-1',
+        label: 'Admin One',
+        email: 'admin@example.com',
+      };
+
+      it('refuses the withdraw lock', async () => {
+        const closedId = await insertRawMergedUser(60);
+        const work = jest.fn(async () => 'paid');
+
+        await expect(
+          store.runSerializedWithdraw(closedId, work),
+        ).rejects.toMatchObject(merged);
+        expect(work).not.toHaveBeenCalled();
+        expect(await lockSeq(closedId)).toBe(0);
+      });
+
+      it('refuses an admin reward written as a conversion', async () => {
+        const closedId = await insertRawMergedUser(61);
+        const expected = {
+          effectHash: 'eff-hash-raw-merged-conv',
+          providerConversionId: 'admin-reward:raw-merged-conv',
+          userId: closedId,
+          rewardType: 'Giveaway bonus',
+          rewardAmount: 25,
+          rewardCurrency: 'THB',
+          actorId: actor.id,
+        };
+
+        await expect(
+          store.writeConversionRewardAsConversion({
+            idempotencyKey: 'reward-conv-raw-merged',
+            userId: closedId,
+            data: {
+              conversion_id: 90061,
+              provider_conversion_id: expected.providerConversionId,
+              provider_account: 'admin-reward',
+              offer_id: 0,
+              offer_name: 'reward_conversion_quest',
+              merchant_id: 0,
+              adv_sub1: expected.rewardType,
+              adv_sub2: expected.rewardType,
+              conversion_status: 'approved',
+              datetime_conversion: new Date('2026-08-15T12:00:00.000Z'),
+              aff_sub1: `user_id:${closedId}`,
+              user_id: new Types.ObjectId(closedId),
+              currency: 'THB',
+              payout: 25,
+              sale_amount: 0,
+              source: 'involve',
+              quest_synthetic_reward: true,
+              reward_idempotency_key: 'reward-conv-raw-merged',
+              reward_idempotency_effect_hash: expected.effectHash,
+              reward_idempotency_actor_id: actor.id,
+            },
+            expected,
+            actor,
+            command: {
+              rewardType: expected.rewardType,
+              rewardAmount: 25,
+              rewardCurrency: 'THB',
+            },
+            idempotencyEffectHash: expected.effectHash,
+            payload: {
+              reward_type: expected.rewardType,
+              reward_amount: 25,
+              reward_currency: 'THB',
+              user: closedId,
+            } as never,
+          }),
+        ).rejects.toMatchObject(merged);
+        const conversions = await getPool().query<{ c: number }>(
+          `SELECT COUNT(*)::int AS c FROM "${getSchema()}".conversions
+           WHERE reward_idempotency_key = 'reward-conv-raw-merged'`,
+        );
+        expect(conversions.rows[0]?.c).toBe(0);
+        expect(await lockSeq(closedId)).toBe(0);
+      });
+
+      it('refuses an admin reward record', async () => {
+        const closedId = await insertRawMergedUser(62);
+
+        await expect(
+          store.grantRewardRecord({
+            payload: {
+              reward_type: 'Giveaway',
+              reward_amount: 50,
+              reward_currency: 'THB',
+              user: closedId,
+              reward_kind: 'giveaway',
+              reason: 'Monthly draw winner',
+            } as never,
+            userId: closedId,
+            idempotencyKey: 'reward-rec-raw-merged',
+            actor,
+            expected: {
+              effectHash: 'eff-hash-raw-merged',
+              providerConversionId: 'admin-reward:raw-merged',
+              userId: closedId,
+              rewardType: 'Giveaway',
+              rewardAmount: 50,
+              rewardCurrency: 'THB',
+              actorId: actor.id,
+            },
+            command: { rewardAmount: 50, rewardCurrency: 'THB' },
+            fields: { reward_kind: 'giveaway', reason: 'Monthly draw winner' },
+            notForOrder: false,
+            amount: 50,
+          }),
+        ).rejects.toMatchObject(merged);
+        const adjustments = await getPool().query<{ c: number }>(
+          `SELECT COUNT(*)::int AS c FROM "${getSchema()}".wallet_adjustments
+           WHERE user_id = $1`,
+          [closedId],
+        );
+        expect(adjustments.rows[0]?.c).toBe(0);
+        expect(await lockSeq(closedId)).toBe(0);
+      });
+    });
+
     it('rejects bad object id cleanly on direct lookups', async () => {
       await expect(
         store.findUserById('not-an-id', 'market'),

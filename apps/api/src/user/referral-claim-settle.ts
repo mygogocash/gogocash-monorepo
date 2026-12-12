@@ -10,6 +10,7 @@ import { hasMergePointer, mergedAccountRefusal } from './merged-account-lock';
 import {
   type ReferredByLookup,
   inviterChainReaches,
+  keptInviterId,
   referredByReader,
 } from './referral-chain';
 
@@ -70,6 +71,13 @@ import {
  * Following the pointer to the kept account (#4336 AC 10) is a separate
  * change. The check is a read, not a lock: it narrows the window, and a merge
  * landing between it and the write is not caught here.
+ *
+ * AN INVITER WHOSE ACCOUNT WAS MERGED INTO ANOTHER ONE IS THAT ACCOUNT
+ * (#9096). An approval forwards the inviter the claim names to the kept
+ * account before the self check and the loop walk, and the write and the
+ * join points name the kept account, never the closed one. The claim keeps
+ * the inviter it was filed with. An inviter whose own merge link cannot be
+ * followed is refused as `referral_cycle`, like a broken link in its chain.
  *
  * A REPORT THAT MATCHED NOBODY (#3672) waits as `unmatched`, with no friend on
  * it. The operator approves it only by naming the account they found by hand
@@ -388,7 +396,9 @@ export async function settleReferralClaim(
   }
 
   let claimantId = claim.claimant_id as Types.ObjectId;
-  const inviterId = String(claim.inviter_id ?? '');
+  // The inviter the claim was filed with. An approval forwards it below to
+  // the account it was merged into, if any (#9096).
+  let inviterId = String(claim.inviter_id ?? '');
 
   if (input.approve) {
     if (waitingAs === 'unmatched') {
@@ -423,6 +433,20 @@ export async function settleReferralClaim(
         ? claimant.referred_by.trim()
         : '';
     if (existing) return { settled: false, status: 'already_referred' };
+
+    // The inviter may have been merged into another account while the claim
+    // waited (#9096): the kept account is the inviter, so the self check,
+    // the walk, the write and the join points name it.
+    try {
+      inviterId = await keptInviterId(deps.userModel, inviterId);
+    } catch (error) {
+      if (!(error instanceof MergedAccountUnresolvedError)) throw error;
+      deps.warn?.(unfollowableMergeLinkNote(claim._id, error));
+      return { settled: false, status: 'referral_cycle' };
+    }
+    if (inviterId.toLowerCase() === String(claimantId).toLowerCase()) {
+      return { settled: false, status: 'self_referral' };
+    }
 
     // The claimant invited the inviter, directly or further up (#2608). A
     // merge link the walk cannot follow has not been shown loop-free, like a

@@ -9,7 +9,11 @@ import { resolveInviterRewardSettings } from 'src/point/referral-reward-settings
 import { buildReferralAttributionRepairedOutboxDoc } from 'src/quest-task-engine/referral-phone-verified-recovery';
 
 import { pgInviterSetSql } from './inviter-write-pg.helpers';
-import { type MergeLinkRow } from './merged-account';
+import {
+  followMergedAccount,
+  MergedAccountUnresolvedError,
+  type MergeLinkRow,
+} from './merged-account';
 import {
   empty,
   isPostgresUniqueViolation,
@@ -624,13 +628,30 @@ export class PostgresUserServiceAuxAdapter extends UserServiceAuxPort {
   ): Promise<Types.ObjectId | null> {
     const code = normalizeReferralCode(rawCode ?? '');
     if (!code) return null;
-    const rows = await this.prisma.$queryRaw<Array<{ id: string }>>(
-      pgSql`SELECT id FROM ${this.usersTable}
+    const rows = await this.prisma.$queryRaw<
+      Array<Omit<PgInviterLinkRow, 'referred_by'>>
+    >(
+      pgSql`SELECT id, merged_into_user_id, merged_into_user_id_raw, stored_null_keys
+            FROM ${this.usersTable}
             WHERE referral_code = ${code} AND referral_code COLLATE "C" > ''
             LIMIT 1`,
     );
-    const hex = toObjectIdHex(rows[0]?.id);
-    return hex ? new Types.ObjectId(hex) : null;
+    const owner = rows[0];
+    const hex = toObjectIdHex(owner?.id);
+    if (!owner || !hex) return null;
+    // A code still held by a closed (merged) account names the account it
+    // was merged into, as on MongoDB (#4336 slice C, #9096). A merge link
+    // that cannot be followed is no referral, never the closed account.
+    try {
+      const { account } = await followMergedAccount<MergeLinkRow>(
+        { _id: hex, ...pgStoredMergePointer(owner) },
+        (id) => this.rawMergeLinkLoader(id),
+      );
+      return new Types.ObjectId(String(account._id));
+    } catch (error) {
+      if (error instanceof MergedAccountUnresolvedError) return null;
+      throw error;
+    }
   }
 
   async findMyCashbacksByIds(

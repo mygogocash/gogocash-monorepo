@@ -695,6 +695,7 @@ export class PostgresWithdrawStoreAdapter extends WithdrawStorePort {
                   WHERE id = ${hex}
                     AND COALESCE(wallet_frozen, false) = false
                     AND merged_into_user_id IS NULL
+                    AND merged_into_user_id_raw IS NULL
                   RETURNING id`,
           );
           if (!updated) {
@@ -3157,6 +3158,7 @@ export class PostgresWithdrawStoreAdapter extends WithdrawStorePort {
                     )
                 WHERE id = ${uHex}
                   AND merged_into_user_id IS NULL
+                  AND merged_into_user_id_raw IS NULL
                 RETURNING id`,
         );
         if (!lockUpdated) {
@@ -3334,6 +3336,7 @@ export class PostgresWithdrawStoreAdapter extends WithdrawStorePort {
                   )
               WHERE id = ${uHex}
                 AND merged_into_user_id IS NULL
+                AND merged_into_user_id_raw IS NULL
               RETURNING id`,
       );
       if (!locked) {

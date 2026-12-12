@@ -46,7 +46,13 @@ type QueuedJoinPoints = {
   session: unknown;
 };
 
-type UserRow = { _id: string; referred_by?: string | null; username?: string };
+type UserRow = {
+  _id: string;
+  referred_by?: string | null;
+  username?: string;
+  /** The merge pointer as the store read it, raw (#9096). */
+  merged_into_user_id?: unknown;
+};
 type Payout = { referee: string; referrer: string; bonus: number };
 
 /** An in-memory store with the same atomicity Mongo gives each write. */
@@ -341,6 +347,107 @@ describe('previewAttributionRepair (#2608)', () => {
         inviterId: INVITER,
       }),
     ).rejects.toBeInstanceOf(NotFoundException);
+  });
+});
+
+/*
+ * #9096: merges on the repair. A closed inviter or friend is refused, since
+ * the write would name or land on the closed account, and the loop guard
+ * follows merges up the proposed inviter's chain, as the claim path does.
+ */
+describe('previewAttributionRepair and merged accounts (#9096)', () => {
+  const KEPT = '507f1f77bcf86cd799439044';
+  const CLOSED = '507f1f77bcf86cd799439055';
+  const POINTERS: [string, unknown][] = [
+    ['an account id', KEPT],
+    ['a value that is not an id', 'closed by support'],
+    ['an empty string', ''],
+  ];
+
+  const world = (friend: Partial<UserRow> = {}) =>
+    memoryStore({
+      users: [
+        ...people(friend),
+        { _id: KEPT, username: 'kept' },
+        { _id: CLOSED, username: 'closed' },
+      ],
+    });
+
+  const preview = (store: AttributionRepairStore) =>
+    previewAttributionRepair(ctx(store), {
+      friendId: FRIEND,
+      inviterId: INVITER,
+    });
+
+  const apply = (store: AttributionRepairStore) =>
+    applyAttributionRepair(ctx(store), {
+      friendId: FRIEND,
+      inviterId: INVITER,
+      reason: 'Support ticket 4411',
+      actor: ACTOR,
+    });
+
+  it('given an inviter chain that reaches the friend only through a merge > refuses a cycle', async () => {
+    const { store, users } = world();
+    users.get(INVITER)!.referred_by = CLOSED;
+    users.get(CLOSED)!.merged_into_user_id = FRIEND;
+
+    expect((await preview(store)).blocked?.code).toBe('cycle');
+    await expect(apply(store)).rejects.toBeInstanceOf(ConflictException);
+    expect(users.get(FRIEND)!.referred_by ?? null).toBeNull();
+  });
+
+  it('given a merge link up the chain that names no account > refuses rather than allows', async () => {
+    const { store, users } = world();
+    users.get(INVITER)!.referred_by = CLOSED;
+    users.get(CLOSED)!.merged_into_user_id = 'closed by support';
+
+    const shown = await preview(store);
+    expect(shown.allowed).toBe(false);
+    expect(shown.blocked?.code).toBe('merge_link_unresolved');
+    expect(shown.effects.future_paying_conversions).toBe(0);
+    await expect(apply(store)).rejects.toBeInstanceOf(ConflictException);
+    expect(users.get(FRIEND)!.referred_by ?? null).toBeNull();
+  });
+
+  it.each(POINTERS)(
+    'given an inviter whose merge pointer holds %s > refuses: the closed account is never recorded',
+    async (_label, pointer) => {
+      const { store, users } = world();
+      users.get(INVITER)!.merged_into_user_id = pointer;
+
+      const shown = await preview(store);
+      expect(shown.allowed).toBe(false);
+      expect(shown.blocked?.code).toBe('inviter_merged');
+      await expect(apply(store)).rejects.toBeInstanceOf(ConflictException);
+      expect(users.get(FRIEND)!.referred_by ?? null).toBeNull();
+    },
+  );
+
+  it.each(POINTERS)(
+    'given a friend whose merge pointer holds %s > refuses: the write would land on a closed account',
+    async (_label, pointer) => {
+      const { store, users } = world({ merged_into_user_id: pointer });
+
+      const shown = await preview(store);
+      expect(shown.allowed).toBe(false);
+      expect(shown.blocked?.code).toBe('friend_merged');
+      await expect(apply(store)).rejects.toBeInstanceOf(ConflictException);
+      expect(users.get(FRIEND)!.referred_by ?? null).toBeNull();
+    },
+  );
+
+  it('given a repair already in place > a retry still answers it after both accounts were merged', async () => {
+    const { store, users } = world();
+    const first = await apply(store);
+    expect(first.status).toBe('applied');
+    users.get(INVITER)!.merged_into_user_id = KEPT;
+    users.get(FRIEND)!.merged_into_user_id = KEPT;
+
+    await expect(apply(store)).resolves.toMatchObject({
+      status: 'already_applied',
+      repair: first.repair,
+    });
   });
 });
 

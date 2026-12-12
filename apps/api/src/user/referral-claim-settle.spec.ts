@@ -1688,6 +1688,93 @@ describe('referral loops (#2608)', () => {
     });
 
     /*
+     * #9096: the inviter the claim names was merged into another account
+     * while the claim waited. That account is the inviter now: the loop
+     * guard walks from it, and the write and the join points name it, never
+     * the closed account. The claim keeps the inviter it was filed with.
+     */
+    describe('an inviter whose account was merged into another one (#9096)', () => {
+      const K = '6a78a0fa0b79a708a0800d04';
+
+      it('given an approval > then the friend gains the kept account, and its join points are queued', async () => {
+        const store = memberStore({
+          [A]: { merged_into_user_id: new Types.ObjectId(K) },
+          [B]: {},
+          [K]: {},
+        });
+        const { deps: d, claimUpdate, outbox } = settleDeps(store);
+
+        await expect(settleReferralClaim(d, approve)).resolves.toEqual({
+          settled: true,
+          status: 'approved',
+        });
+        expect(store.users.get(B)?.referred_by).toBe(K);
+        expect(claimUpdate.mock.calls[0][1].$set).not.toHaveProperty(
+          'inviter_id',
+        );
+        expect(outbox).toHaveBeenCalledTimes(1);
+        expect(outbox.mock.calls[0][1].$setOnInsert.payload.referrer_id).toBe(
+          K,
+        );
+      });
+
+      it('given the kept account was invited by the friend > then it is refused as a loop and the claim keeps waiting', async () => {
+        const store = memberStore({
+          [A]: { merged_into_user_id: new Types.ObjectId(K) },
+          [B]: {},
+          [K]: { referred_by: B },
+        });
+        const { deps: d, claimUpdate, outbox } = settleDeps(store);
+
+        await expect(settleReferralClaim(d, approve)).resolves.toEqual({
+          settled: false,
+          status: 'referral_cycle',
+        });
+        expect(store.updateOne).not.toHaveBeenCalled();
+        expect(claimUpdate).not.toHaveBeenCalled();
+        expect(outbox).not.toHaveBeenCalled();
+      });
+
+      it('given the inviter was merged into the friend > then self_referral, and nothing is stamped or written', async () => {
+        const store = memberStore({
+          [A]: { merged_into_user_id: new Types.ObjectId(B) },
+          [B]: {},
+        });
+        const { deps: d, claimUpdate, outbox } = settleDeps(store);
+
+        await expect(settleReferralClaim(d, approve)).resolves.toEqual({
+          settled: false,
+          status: 'self_referral',
+        });
+        expect(store.updateOne).not.toHaveBeenCalled();
+        expect(claimUpdate).not.toHaveBeenCalled();
+        expect(outbox).not.toHaveBeenCalled();
+      });
+
+      it("given the inviter's own merge link cannot be followed > then it is refused, the claim keeps waiting, and the log names short refs only", async () => {
+        const store = memberStore({
+          [A]: { merged_into_user_id: 'not-an-account' },
+          [B]: {},
+        });
+        const { deps: d, claimUpdate, outbox, warn } = settleDeps(store);
+
+        await expect(settleReferralClaim(d, approve)).resolves.toEqual({
+          settled: false,
+          status: 'referral_cycle',
+        });
+        expect(store.updateOne).not.toHaveBeenCalled();
+        expect(claimUpdate).not.toHaveBeenCalled();
+        expect(outbox).not.toHaveBeenCalled();
+        expect(warn).toHaveBeenCalledTimes(1);
+        const [line] = warn.mock.calls[0] as [string];
+        expect(line).toContain(CLAIM);
+        expect(line).toContain('malformed');
+        expect(line).toContain(`userRef=${A.slice(-6)}`);
+        for (const id of [A, B]) expect(line).not.toContain(id);
+      });
+    });
+
+    /*
      * #9000 (CodeRabbit, #9003): the inviter's own inviter C was merged away,
      * and its merge pointer names no account. The chain has not been shown
      * loop-free, like a chain too long to walk, so the approval gets the same

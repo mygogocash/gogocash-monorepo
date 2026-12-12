@@ -970,3 +970,111 @@ describe('referral reconciliation > a friend whose account was merged into anoth
     expect(summary).toMatchObject({ examined: 1, credited: 1 });
   });
 });
+
+/*
+ * #9096: the code a friend opened belongs to an account that was merged into
+ * another one. That account is the inviter now: the loop guard walks from
+ * it, and the write, the audit row and the join points name it, never the
+ * closed account. A merge link that cannot be followed refuses this friend
+ * and is counted, like one above the inviter (#9000).
+ */
+describe('referral reconciliation > a code owner whose account was merged into another one (#9096)', () => {
+  const CLOSED = '6a78a0fa0b79a708a0801996';
+  const KEPT = '6a78a0fa0b79a708a0801334';
+  const friend = FRIEND.toHexString();
+
+  /** The code resolves to CLOSED; the walk's rows by id. */
+  function ownerMerged(rows: Record<string, Record<string, unknown>>) {
+    const d = deps({ resolveCode: jest.fn().mockResolvedValue(CLOSED) });
+    Object.assign(d.userModel, {
+      findById: jest.fn((id: unknown) => ({
+        select: () => ({
+          lean: () => ({
+            exec: () => Promise.resolve(rows[String(id)] ?? null),
+          }),
+        }),
+      })),
+    });
+    return d;
+  }
+
+  it('given an apply run > then the friend, the audit row and the join points name the kept account', async () => {
+    const d = ownerMerged({
+      [CLOSED]: { _id: CLOSED, merged_into_user_id: new Types.ObjectId(KEPT) },
+      [KEPT]: { _id: KEPT },
+    });
+
+    const summary = await reconcileReferralAttribution(d, {
+      apply: true,
+      now: NOW,
+    });
+
+    expect(d.userModel.updateOne).toHaveBeenCalledTimes(1);
+    expect(d.userModel.updateOne).toHaveBeenCalledWith(
+      expect.objectContaining({ _id: FRIEND }),
+      { $set: { referred_by: KEPT } },
+    );
+    expect(d.claimModel.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        inviter_id: new Types.ObjectId(KEPT),
+        referral_code: 'K7M2QX',
+      }),
+    );
+    expect(d.questOutboxModel.updateOne).toHaveBeenCalledWith(
+      expect.anything(),
+      {
+        $setOnInsert: expect.objectContaining({
+          payload: expect.objectContaining({ referrer_id: KEPT }),
+        }),
+      },
+      { upsert: true },
+    );
+    expect(summary).toMatchObject({ creditable: 1, credited: 1 });
+  });
+
+  it('given the kept account was invited by the friend > then it is a loop, and nothing is written', async () => {
+    const d = ownerMerged({
+      [CLOSED]: { _id: CLOSED, merged_into_user_id: new Types.ObjectId(KEPT) },
+      [KEPT]: { _id: KEPT, referred_by: friend },
+    });
+
+    const summary = await reconcileReferralAttribution(d, {
+      apply: true,
+      now: NOW,
+    });
+
+    expect(d.userModel.updateOne).not.toHaveBeenCalled();
+    expect(d.claimModel.create).not.toHaveBeenCalled();
+    expect(summary).toMatchObject({ creditable: 0, referralCycle: 1 });
+  });
+
+  it('given the code owner was merged into the friend > then it is a self-referral, and nothing is written', async () => {
+    const d = ownerMerged({
+      [CLOSED]: { _id: CLOSED, merged_into_user_id: FRIEND },
+      [friend]: { _id: friend },
+    });
+
+    const summary = await reconcileReferralAttribution(d, {
+      apply: true,
+      now: NOW,
+    });
+
+    expect(d.userModel.updateOne).not.toHaveBeenCalled();
+    expect(summary).toMatchObject({ creditable: 0, selfReferral: 1 });
+  });
+
+  it("given the code owner's merge link cannot be followed > then that friend is counted, and nothing is written", async () => {
+    const d = ownerMerged({
+      [CLOSED]: { _id: CLOSED, merged_into_user_id: 'not-an-account' },
+    });
+
+    const summary = await reconcileReferralAttribution(d, {
+      apply: true,
+      now: NOW,
+    });
+
+    expect(d.userModel.updateOne).not.toHaveBeenCalled();
+    expect(d.claimModel.create).not.toHaveBeenCalled();
+    expect(summary).toMatchObject({ creditable: 0, mergeUnresolved: 1 });
+  });
+});

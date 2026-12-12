@@ -17,6 +17,7 @@ import {
   followMergedAccount,
   type MergeLinkRow,
 } from 'src/user/merged-account';
+import { pgStoredMergePointer } from 'src/user/pg-sql';
 
 import {
   insertPgAdminActivity,
@@ -204,8 +205,12 @@ export class PostgresReferralAttributionRepairAdapter extends ReferralAttributio
           id: string;
           referred_by: string | null;
           username: string | null;
+          merged_into_user_id: string | null;
+          merged_into_user_id_raw: unknown;
+          stored_null_keys: string[] | null;
         }>(pgSql`
-          SELECT id, referred_by, username
+          SELECT id, referred_by, username, merged_into_user_id,
+                 merged_into_user_id_raw, stored_null_keys
           FROM ${this.usersTable}
           WHERE id = ${id.toLowerCase()}
           LIMIT 1
@@ -215,6 +220,9 @@ export class PostgresReferralAttributionRepairAdapter extends ReferralAttributio
           _id: row.id,
           referred_by: row.referred_by ?? null,
           username: row.username ?? '',
+          // As stored, raw column included, so the repair refuses a closed
+          // account and its loop guard follows merges (#9096).
+          ...pgStoredMergePointer(row),
         };
       },
 
