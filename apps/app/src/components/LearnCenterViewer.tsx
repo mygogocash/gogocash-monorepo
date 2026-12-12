@@ -31,6 +31,12 @@ const VIEWER_SLIDE_OFFSET = 24;
  * Both carry the approved escape hatch — an underlined "Open in browser" text
  * link — so a misbehaving page can never trap the reader. The body is
  * `GuideWebContent`: iframe on web, react-native-webview in the phone app.
+ *
+ * Both designs share one tree, with the body at the same place in each, so a
+ * window that crosses the desktop line while a guide is open (a foldable
+ * opened, a tablet turned, a browser resized) keeps the same page: it is not
+ * reloaded, and its scroll and in-page navigation stay (foldable plan, slice
+ * 1.4).
  */
 export function LearnCenterViewer({
   onClose,
@@ -110,46 +116,37 @@ export function LearnCenterViewer({
           />
         </Animated.View>
 
-        {isDesktop ? (
-          <Animated.View
-            {...({ role: "dialog" } as const)}
-            accessibilityLabel={title}
-            style={[styles.viewerModalCard, { opacity, transform: [{ translateY }] }]}
-          >
-            <View style={styles.viewerHead}>
-              <Text numberOfLines={1} style={styles.viewerTitle}>
-                {title}
-              </Text>
-              {closeButton}
-            </View>
-            <View style={styles.viewerBody}>
-              <GuideWebContent title={title} url={url} />
-            </View>
+        <Animated.View
+          {...({ role: "dialog" } as const)}
+          accessibilityLabel={title}
+          style={
+            isDesktop
+              ? [
+                  styles.viewerModalCard,
+                  { opacity, transform: [{ translateY }] },
+                ]
+              : [
+                  styles.viewerSheet,
+                  { opacity, transform: [{ translateY }] },
+                  { paddingBottom: insets.bottom },
+                ]
+          }
+        >
+          {isDesktop ? null : <View style={styles.viewerGrabber} />}
+          <View style={styles.viewerHead}>
+            <Text numberOfLines={1} style={styles.viewerTitle}>
+              {title}
+            </Text>
+            {isDesktop ? null : escapeHatch}
+            {closeButton}
+          </View>
+          <View style={styles.viewerBody}>
+            <GuideWebContent title={title} url={url} />
+          </View>
+          {isDesktop ? (
             <View style={styles.viewerFoot}>{escapeHatch}</View>
-          </Animated.View>
-        ) : (
-          <Animated.View
-            {...({ role: "dialog" } as const)}
-            accessibilityLabel={title}
-            style={[
-              styles.viewerSheet,
-              { opacity, transform: [{ translateY }] },
-              { paddingBottom: insets.bottom },
-            ]}
-          >
-            <View style={styles.viewerGrabber} />
-            <View style={styles.viewerHead}>
-              <Text numberOfLines={1} style={styles.viewerTitle}>
-                {title}
-              </Text>
-              {escapeHatch}
-              {closeButton}
-            </View>
-            <View style={styles.viewerBody}>
-              <GuideWebContent title={title} url={url} />
-            </View>
-          </Animated.View>
-        )}
+          ) : null}
+        </Animated.View>
       </View>
     </Modal>
   );
