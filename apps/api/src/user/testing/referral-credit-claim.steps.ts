@@ -1,5 +1,3 @@
-import path from 'node:path';
-
 import { Types } from 'mongoose';
 
 import { type CreditReferralClaimInput } from '../referral-claim-settle';
@@ -9,13 +7,11 @@ import { type CreditReferralClaimInput } from '../referral-claim-settle';
  * each step (referral-credit-claim.recorded.mongo.spec.ts) and PostgreSQL
  * replays the same calls against those recordings
  * (referral-credit-claim.recorded.postgres.spec.ts), so the two stores leave
- * the same claim trail and queue the same join points.
+ * the same claim trail and queue the same join points. Each spec names the
+ * recordings folder itself: the real-MongoDB spec planner
+ * (scripts/ci/mongo-specs.mjs) binds a folder to the spec whose own text
+ * names it.
  */
-
-export const CREDIT_CLAIM_RECORDINGS = path.join(
-  __dirname,
-  '../../test-support/recorded/referral-credit-claim',
-);
 
 /** The clock while a step runs: the claim row's write time on both stores. */
 export const CREDIT_CLAIM_RECORDED_AT = new Date('2026-12-10T05:00:00.000Z');

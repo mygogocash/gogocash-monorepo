@@ -1,3 +1,5 @@
+import path from 'node:path';
+
 import mongoose, { type Connection } from 'mongoose';
 
 import {
@@ -19,7 +21,6 @@ import {
   CREDIT_CLAIM_FRIEND,
   CREDIT_CLAIM_INVITER,
   CREDIT_CLAIM_RECORDED_AT,
-  CREDIT_CLAIM_RECORDINGS,
   CREDIT_CLAIM_STEPS,
   type CreditClaimTrail,
   creditClaimCall,
@@ -82,9 +83,16 @@ describeLocalMongo(
       };
     }
 
-    const replay = recordedServiceCalls(CREDIT_CLAIM_RECORDINGS, {
-      effects: { trail: { begin: () => undefined, end: trail } },
-    });
+    const replay = recordedServiceCalls(
+      path.join(
+        __dirname,
+        '..',
+        'test-support',
+        'recorded',
+        'referral-credit-claim',
+      ),
+      { effects: { trail: { begin: () => undefined, end: trail } } },
+    );
 
     beforeAll(async () => {
       connection = await mongoose
