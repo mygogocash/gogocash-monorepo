@@ -14,8 +14,19 @@ refresh hint only.
 ## Authority
 
 Google SSV (`GET|POST /ads/rewarded/ssv`) is the mint. Verify ECDSA P-256
-SHA256 DER over the raw query string before `&signature=`, using keys from
-https://www.gstatic.com/admob/reward/verifier-keys.json (cache ≤ 24h).
+SHA256 DER over the query string before `&signature=`, using keys from
+https://www.gstatic.com/admob/reward/verifier-keys.json (cache ≤ 24h). The
+signature is checked over the text as it arrived first. When that fails and
+the text holds a `%XX` escape, it is checked over the percent-decoded text
+(UTF-8, a `+` stays a plus), which is what Google's reference verifier
+checks: Tink's `RewardedAdsVerifier` reads `java.net.URI.getQuery()`.
+`rewarded_ads_ssv_verified form=raw|decoded` logs which text verified. The
+fields are read from the text as it arrived, each name and value
+percent-decoded the same way. A name or value that does not decode, or that
+decodes to an `&` or an `=`, is refused with code `ambiguous_field` (400) in
+either form, so the fields read can never differ from the text the signature
+covered. The first of a repeated name counts. Google publishes no complete
+signed callback; the specs sign its documented format with a local key.
 `custom_data` is the permit id; `user_id` must match the permit; ledger
 `idempotency_key` is `ssv:{transaction_id}`.
 
