@@ -42,3 +42,25 @@ export function consentIdEntropy(): string {
     return `${part()}${part()}`;
   }
 }
+
+let analyticsFallbackCounter = 0;
+
+/**
+ * The random part of an analytics session or journey id. These ids only
+ * correlate events, but they still come from the CSPRNG: with none available
+ * at all, a time-and-counter value keeps them unique in this process without
+ * falling back to Math.random.
+ */
+export function analyticsIdEntropy(): string {
+  try {
+    return secureRandomUUID().replace(/-/g, "");
+  } catch {
+    analyticsFallbackCounter += 1;
+    const now =
+      typeof performance !== "undefined" &&
+      typeof performance.now === "function"
+        ? Math.floor(performance.now() * 1000)
+        : 0;
+    return `n${Date.now().toString(36)}${now.toString(36)}${analyticsFallbackCounter.toString(36)}`;
+  }
+}

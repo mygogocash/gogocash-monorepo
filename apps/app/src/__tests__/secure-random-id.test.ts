@@ -89,3 +89,47 @@ describe("generateConsentId", () => {
     );
   });
 });
+
+describe("analyticsIdEntropy", () => {
+  /*
+   * Analytics session and journey ids (CodeQL js/insecure-randomness, alerts
+   * #303 and #304) must not come from Math.random. With no CSPRNG at all they
+   * fall back to a time-and-counter value that is unique in this process.
+   */
+  it("given a CSPRNG > then returns 32 hex characters", async () => {
+    const { analyticsIdEntropy } = await loadWith({
+      randomUUID: () => "0b7c8f4e-2d1a-4c3b-9e8f-1a2b3c4d5e6f",
+      getRandomBytes: () => {
+        throw new Error("not reached");
+      },
+    });
+    expect(analyticsIdEntropy()).toBe("0b7c8f4e2d1a4c3b9e8f1a2b3c4d5e6f");
+  });
+
+  it("given no CSPRNG at all > then never calls Math.random and stays unique", async () => {
+    const { analyticsIdEntropy } = await loadWith({
+      randomUUID: () => {
+        throw new TypeError("crypto.randomUUID is not a function");
+      },
+      getRandomBytes: () => {
+        throw new TypeError("crypto.getRandomValues is not a function");
+      },
+    });
+    const random = vi.spyOn(Math, "random");
+    // Freeze both clocks so only the counter can keep the ids apart.
+    const now = vi.spyOn(Date, "now").mockReturnValue(1_765_000_000_000);
+    const perf = vi.spyOn(performance, "now").mockReturnValue(1234.5);
+    try {
+      const ids = new Set(
+        Array.from({ length: 50 }, () => analyticsIdEntropy()),
+      );
+      expect(ids.size).toBe(50);
+      for (const id of ids) expect(id).toMatch(/^[a-z0-9]{6,80}$/);
+      expect(random).not.toHaveBeenCalled();
+    } finally {
+      random.mockRestore();
+      now.mockRestore();
+      perf.mockRestore();
+    }
+  });
+});
