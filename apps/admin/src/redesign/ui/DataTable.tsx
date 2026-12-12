@@ -17,6 +17,7 @@ import {
 import * as m from "motion/react-m";
 
 import { FrameIcon } from "../frame/frameIcons";
+import { isLoopoThemeOn } from "../loopoTheme";
 import IdCopy from "./IdCopy";
 import {
   ROW_COLOR,
@@ -182,6 +183,7 @@ const STACK = "flex min-w-0 flex-col gap-2.5";
 const DOCK_CLEAR = "[&_*]:scroll-mb-[calc(var(--admin-dock-height,0px)+1rem)]";
 const FRAME = "border-ggc-line bg-ggc-surface border";
 const RADIUS = { lg: "rounded-ggc-lg", xl: "rounded-ggc-xl" } as const;
+const CARD_SHADOW_LOOPO = "shadow-ggc-selected";
 
 const ROW_DENSITY = {
   list: "items-start py-3",
@@ -1221,7 +1223,14 @@ function TableFrame<Row>({
       </tbody>
     </table>
   );
-  const card = [FRAME, RADIUS[radius], fill ? "flex-auto" : null];
+  // The Loopo look (`loopo` piece) sets the table's card on Loopo's card
+  // shadow, as its data table and KPI cards draw it.
+  const card = [
+    FRAME,
+    RADIUS[radius],
+    isLoopoThemeOn() ? CARD_SHADOW_LOOPO : null,
+    fill ? "flex-auto" : null,
+  ];
   // While the table is wider than its frame, the frame is a tab stop, a
   // region named for the table, that the keys scroll (#5705 S9). Rows taller
   // than the frame make it one as well, so a keyboard can scroll them under
