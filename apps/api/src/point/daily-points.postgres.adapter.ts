@@ -48,7 +48,11 @@ import {
   lineEffectHash,
   lineEffectOf,
 } from 'src/withdraw/partner-reversal-line';
-import { purchaseTermsFieldsOf } from 'src/withdraw/withdraw-conversion-cap';
+import { lockedCashbackOf } from 'src/withdraw/cashback-lock';
+import {
+  purchaseTermsFieldsOf,
+  storedPurchaseTerms,
+} from 'src/withdraw/withdraw-conversion-cap';
 import { REFERRAL_BONUS_OFFER_NAME } from 'src/withdraw/synthetic-payout-conversion';
 
 import {
@@ -92,6 +96,7 @@ import {
 } from './referral-bonus-clawback';
 import {
   friendNetCashbackFrom,
+  type FeeSingleton,
   type FriendCashbackSource,
   type ReferralBonusHookInput,
 } from './referral-bonus-hook';
@@ -126,6 +131,59 @@ type PurchasePointsOutcome = Awaited<
 type ReferralBonusCallbacks = Parameters<
   DailyPointsPort['referralBonusHook']
 >[0];
+
+/** The fee row columns the inviter bonus reads (`0034_fee_rates.sql`). */
+type BonusFeeRow = {
+  system: string | number | null;
+  system_stored: boolean | null;
+  system_kind: string | null;
+  system_raw: string | null;
+  max_cap: string | number | null;
+  max_cap_stored: boolean | null;
+  max_cap_kind: string | null;
+  max_cap_raw: string | null;
+  referral_bonus_percent: string | number | null;
+  referral_bonus_percent_kind: string | null;
+};
+
+/**
+ * One fee row field as MongoDB's lean `findOne()` hands it to the shared
+ * formula (`friendNetCashbackFrom`): undefined when the field was never
+ * stored, null for a stored null, the characters for text, otherwise the
+ * number. The formula reads each with `Number()`, so a Max cap never stored
+ * is no cap, a stored null is a cap of 0, and text reads as its number
+ * (#9115).
+ */
+function leanFeeField(
+  value: string | number | null,
+  stored: boolean | null,
+  kind: string | null,
+  raw: string | null,
+): unknown {
+  if (stored !== true) return undefined;
+  if (kind === 'text') return raw;
+  return parsePgNumber(value);
+}
+
+/** `system` and `max_cap` as MongoDB's lean read gives them; see above. */
+function leanFeeSingletonOf(row: BonusFeeRow): FeeSingleton {
+  const fee: { system?: unknown; max_cap?: unknown } = {};
+  const system = leanFeeField(
+    row.system,
+    row.system_stored,
+    row.system_kind,
+    row.system_raw,
+  );
+  if (system !== undefined) fee.system = system;
+  const maxCap = leanFeeField(
+    row.max_cap,
+    row.max_cap_stored,
+    row.max_cap_kind,
+    row.max_cap_raw,
+  );
+  if (maxCap !== undefined) fee.max_cap = maxCap;
+  return fee;
+}
 type ReferralRewardSettingsReader = Parameters<
   DailyPointsPort['referralBonusPercent']
 >[0];
@@ -716,27 +774,34 @@ export class PostgresDailyPointsAdapter extends DailyPointsPort {
       if (referee.bonusStamp === false) return { status: 'ineligible' };
       if (referee.bonusStamp !== true) return { status: 'awaiting_stamp' };
 
-      const feeRow = await this.db.queryOne<{
-        system: string | number | null;
-        max_cap: string | number | null;
-        referral_bonus_percent: string | number | null;
-        referral_bonus_percent_kind: string | null;
-      }>(
-        pgSql`SELECT system, max_cap, referral_bonus_percent, referral_bonus_percent_kind
+      // The row MongoDB's bare `findOne()` reads: the first one stored, which
+      // is write order (`row_id`), not id order (#9115).
+      const feeRow = await this.db.queryOne<BonusFeeRow>(
+        pgSql`SELECT system, system_stored, system_kind, system_raw,
+                     max_cap, max_cap_stored, max_cap_kind, max_cap_raw,
+                     referral_bonus_percent, referral_bonus_percent_kind
               FROM ${this.feeRatesTable}
+              ORDER BY row_id ASC
               LIMIT 1`,
       );
 
-      const fee = feeRow
-        ? {
-            system: parsePgNumber(feeRow.system) ?? feeRow.system,
-            max_cap: parsePgNumber(feeRow.max_cap) ?? feeRow.max_cap,
-          }
-        : null;
+      const fee = feeRow ? leanFeeSingletonOf(feeRow) : null;
+
+      // #9116: the shop's cap is asked for only when the formula uses it. A
+      // purchase paid on its locked cashback or its saved terms never does,
+      // and the shared hook on MongoDB never asks there. After a failed
+      // offers read the ask throws, to fail closed, and that would send a
+      // purchase this store can pay now to the sweep.
+      const terms = input.sourcePurchaseTerms;
+      const paysOnSavedTerms =
+        lockedCashbackOf(terms) !== null ||
+        storedPurchaseTerms(terms, Number.POSITIVE_INFINITY) !== null;
 
       const cashbackSource: FriendCashbackSource = {
         sourceRawPayout: input.sourceRawPayout,
-        sourceMaxCap: input.sourceMaxCap?.() ?? null,
+        sourceMaxCap: paysOnSavedTerms
+          ? null
+          : (input.sourceMaxCap?.() ?? null),
         sourceDatetimeConversion: input.sourceDatetimeConversion,
         sourceFirstStoredAt: input.sourceFirstStoredAt,
         sourcePurchaseTerms: input.sourcePurchaseTerms,
@@ -966,6 +1031,7 @@ export class PostgresDailyPointsAdapter extends DailyPointsPort {
       }>(
         pgSql`SELECT referral_bonus_percent, referral_bonus_percent_kind
               FROM ${this.feeRatesTable}
+              ORDER BY row_id ASC
               LIMIT 1`,
       );
       if (row?.referral_bonus_percent_kind === 'null') {
