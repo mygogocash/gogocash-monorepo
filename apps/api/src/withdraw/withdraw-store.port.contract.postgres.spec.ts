@@ -976,6 +976,64 @@ function describeWithdrawStoreContract(
         expect(adjustments.rows[0]?.c).toBe(0);
         expect(await lockSeq(closedId)).toBe(0);
       });
+
+      // A spent key replays before every refusal, merged included: the
+      // retry of a credit that paid, whose answer was lost, must never read
+      // "nothing was changed" (#5384's order). Here the credit paid before
+      // the lock read the raw pointer, as before this change.
+      it('replays a reward record paid before its pointer was read, and refuses any other send', async () => {
+        const memberId = await insertUser(63);
+        const grant = (amount: number) =>
+          store.grantRewardRecord({
+            payload: {
+              reward_type: 'Giveaway',
+              reward_amount: amount,
+              reward_currency: 'THB',
+              user: memberId,
+              reward_kind: 'giveaway',
+              reason: 'Monthly draw winner',
+            } as never,
+            userId: memberId,
+            idempotencyKey: 'reward-rec-raw-replay',
+            actor,
+            expected: {
+              effectHash: 'eff-hash-raw-replay',
+              providerConversionId: 'admin-reward:raw-replay',
+              userId: memberId,
+              rewardType: 'Giveaway',
+              rewardAmount: amount,
+              rewardCurrency: 'THB',
+              actorId: actor.id,
+            },
+            command: { rewardAmount: amount, rewardCurrency: 'THB' },
+            fields: { reward_kind: 'giveaway', reason: 'Monthly draw winner' },
+            notForOrder: false,
+            amount,
+          });
+
+        const paid = await grant(50);
+        expect(paid.record).toBe('wallet_adjustment');
+        await getPool().query(
+          `UPDATE "${getSchema()}".users
+           SET merged_into_user_id_raw = '"closed by support"'::jsonb
+           WHERE id = $1`,
+          [memberId],
+        );
+        const seq = await lockSeq(memberId);
+
+        const replayed = await grant(50);
+        expect(String(replayed._id)).toBe(String(paid._id));
+        expect(replayed.record).toBe('wallet_adjustment');
+        await expect(grant(60)).rejects.toMatchObject(merged);
+
+        const adjustments = await getPool().query<{ c: number }>(
+          `SELECT COUNT(*)::int AS c FROM "${getSchema()}".wallet_adjustments
+           WHERE user_id = $1`,
+          [memberId],
+        );
+        expect(adjustments.rows[0]?.c).toBe(1);
+        expect(await lockSeq(memberId)).toBe(seq);
+      });
     });
 
     it('rejects bad object id cleanly on direct lookups', async () => {

@@ -3339,15 +3339,6 @@ export class PostgresWithdrawStoreAdapter extends WithdrawStorePort {
                 AND merged_into_user_id_raw IS NULL
               RETURNING id`,
       );
-      if (!locked) {
-        await this.refuseIfMemberMerged(uHex, tx);
-        throw new NotFoundException(`User ${params.userId} not found`);
-      }
-      const member = await this.loadUserRow(uHex, tx);
-      if (!member) {
-        throw new NotFoundException(`User ${params.userId} not found`);
-      }
-
       const existing = await exec.queryOne<WalletAdjustmentSqlRow>(
         pgSql`SELECT
                 id, user_id, type, amount::text, currency, reward_kind,
@@ -3365,6 +3356,22 @@ export class PostgresWithdrawStoreAdapter extends WithdrawStorePort {
                 AND idempotency_key = ${params.idempotencyKey}
               LIMIT 1`,
       );
+      if (!locked) {
+        // A key this member already spent replays before the merged
+        // refusal, as on MongoDB (#5384): the retry of a credit that paid,
+        // whose answer was lost, must never read "nothing was changed". Only
+        // that exact replay answers here; a key a merge moved to the kept
+        // account stays with #5384.
+        if (existing && existing.idempotency_effect_hash === effectHash) {
+          return mapPgWalletAdjustmentRow(existing);
+        }
+        await this.refuseIfMemberMerged(uHex, tx);
+        throw new NotFoundException(`User ${params.userId} not found`);
+      }
+      const member = await this.loadUserRow(uHex, tx);
+      if (!member) {
+        throw new NotFoundException(`User ${params.userId} not found`);
+      }
       if (existing) {
         if (existing.idempotency_effect_hash !== effectHash) {
           throw new ConflictException(
