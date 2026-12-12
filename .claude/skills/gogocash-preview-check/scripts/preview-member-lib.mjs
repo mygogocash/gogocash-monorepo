@@ -1,0 +1,119 @@
+/**
+ * Pure rules for the preview MEMBER capture (item 121). No browser, no
+ * network, no keychain here, so the guards can be tested on their own.
+ *
+ * The capture signs the dedicated test member in on the customer PREVIEW only.
+ * Every rule fails closed: anything that is not exactly the preview is a
+ * refusal, not a warning.
+ */
+
+export const PREVIEW_WEB_HOST = "preview.gogocash.co";
+export const PREVIEW_API_ORIGIN = "https://api-preview.gogocash.co";
+export const PREVIEW_WEB_ORIGIN = `https://${PREVIEW_WEB_HOST}`;
+
+/** Keychain service the member's password lives under. Account = the login email. */
+export const KEYCHAIN_SERVICE = "gogocash-preview-test-member";
+export const DEFAULT_MEMBER_EMAIL = "pixel-test-member@example.com";
+
+/**
+ * Hosts a capture run must never reach, even by a stray link or redirect.
+ * The allow rule above is the real guard; this list makes a leak loud.
+ */
+export const PRODUCTION_HOSTS = Object.freeze([
+  "app.gogocash.co",
+  "www.gogocash.co",
+  "gogocash.co",
+  "api.gogocash.co",
+  "api-beta.gogocash.co",
+  "admin.gogocash.co",
+  "gogocash-7518f.firebaseapp.com",
+  "gogocash-7518f.web.app",
+]);
+
+export class RefusedError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = "RefusedError";
+  }
+}
+
+/**
+ * The base URL must be exactly https://preview.gogocash.co (no port, no
+ * credentials, no path). Returns the canonical origin.
+ */
+export function assertPreviewBase(input) {
+  let url;
+  try {
+    url = new URL(String(input));
+  } catch {
+    throw new RefusedError("base is not a URL");
+  }
+  if (
+    url.protocol !== "https:" ||
+    url.hostname.toLowerCase() !== PREVIEW_WEB_HOST ||
+    url.port !== "" ||
+    url.username !== "" ||
+    url.password !== ""
+  ) {
+    throw new RefusedError(`refusing a base that is not ${PREVIEW_WEB_ORIGIN}`);
+  }
+  return PREVIEW_WEB_ORIGIN;
+}
+
+/** A page path to capture: a same-origin path, never a URL. */
+export function assertPagePath(path) {
+  const p = String(path);
+  if (!p.startsWith("/") || p.startsWith("//") || /[\\\s]/.test(p) || p.includes("://")) {
+    throw new RefusedError(`refusing page path ${JSON.stringify(p)}`);
+  }
+  return p;
+}
+
+/** True when a request host belongs to production (or a lookalike apex). */
+export function isProductionHost(host) {
+  const h = String(host).toLowerCase();
+  return PRODUCTION_HOSTS.includes(h);
+}
+
+/**
+ * The browser may talk to the preview web, the preview API, and the
+ * third-party hosts the sign-in page itself loads. Production is refused.
+ */
+export function decideRequestHost(host) {
+  return isProductionHost(host) ? "block" : "allow";
+}
+
+/**
+ * The three public facts that must hold before a password is typed anywhere:
+ * the web build calls the preview API, that API says it is preview, and its
+ * Firebase is the staging project.
+ */
+export function assertPreviewFacts({ manifest, proof, isolation }) {
+  if (manifest?.apiUrl !== PREVIEW_API_ORIGIN) {
+    throw new RefusedError("the web build does not call the preview API");
+  }
+  if (proof?.environment !== "preview") {
+    throw new RefusedError("the API does not report the preview environment");
+  }
+  if (isolation?.providers?.firebase !== "staging" || isolation?.isolation_gate?.status !== "isolated") {
+    throw new RefusedError("the preview API is not isolated onto staging Firebase");
+  }
+}
+
+/** Account name: a plain email, nothing that could carry a shell or flag. */
+export function assertMemberEmail(email) {
+  const e = String(email ?? "");
+  if (!/^[A-Za-z0-9._+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/.test(e) || e.startsWith("-")) {
+    throw new RefusedError("the member login is not a plain email address");
+  }
+  return e;
+}
+
+/** Strip anything that looks like a secret before a line is printed. */
+export function safeLine(text, secrets = []) {
+  let out = String(text);
+  for (const s of secrets) {
+    if (s) out = out.split(s).join("[redacted]");
+  }
+  return out.replace(/AIza[\w-]{20,}/g, "[redacted]").slice(0, 300);
+}

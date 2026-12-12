@@ -483,3 +483,43 @@ security delete-generic-password -s gogocash-preview-check-localtest -a viewer@g
 
 The browser tests need Google Chrome and are skipped without it. A local
 run's comment says "LOCAL admin, not the preview admin".
+
+## Preview member capture (customer app, for Pixel)
+
+`scripts/preview-member-capture.mjs` signs the dedicated **test member** in on
+the customer preview, saves signed-in screenshots, and signs out. It is
+separate from the admin check above. Item 121; founder approved 12 Dec 2026
+("a Harry worker, on preview only").
+
+```bash
+node .claude/skills/gogocash-preview-check/scripts/preview-member-capture.mjs \
+  --out ./member-shots [--page / --page /wallet] [--width 430 --height 932]
+```
+
+Behind a TLS-inspecting proxy, add `NODE_USE_ENV_PROXY=1`. It prints saved
+file paths and a few status lines, never the password.
+
+- **The member.** Display name `pixel-test-member`, email sign-in
+  `pixel-test-member@example.com` (a reserved domain, no real person), made
+  through the preview app's own email sign-up. No code is sent to anyone.
+- **The password** lives only in the login keychain, service
+  `gogocash-preview-test-member`, account = the email. The script reads it
+  in-process with `/usr/bin/security` (no shell) after the preview checks pass.
+  Override the account with `PREVIEW_MEMBER_EMAIL`.
+- **Fails closed.** There is no `--base`. Before the keychain is read, it
+  requires: `preview.gogocash.co/env-manifest.json` names
+  `https://api-preview.gogocash.co`; that API's `/offer/deployment-proof`
+  says `preview`; its `/offer/isolation-attestation` reports Firebase
+  `staging` and an isolated gate. The browser aborts any request to a
+  production host (`PRODUCTION_HOSTS` in `preview-member-lib.mjs`).
+- **Sign-out.** The web logout currently hangs on "signing out" in a fresh
+  browser (`resolveCurrentWebPushDevice` awaits `serviceWorker.ready`, which
+  never resolves with no service worker). The script waits 10 seconds, then
+  wipes its own browser context and checks that `/profile` goes to `/login`.
+- **Do not loop.** A refused sign-in means the keychain or the account is
+  wrong. Fix that, do not retry.
+- **Delete the member** (preview only): sign in as it on the preview app and
+  use the account-deletion page (`/account-deletion`), delete the Firebase
+  user in project `gogocash-staging` (Authentication → Users), then
+  `security delete-generic-password -s gogocash-preview-test-member -a pixel-test-member@example.com`.
+- **Tests:** `node --test .claude/skills/gogocash-preview-check/scripts/preview-member-lib.test.mjs`
