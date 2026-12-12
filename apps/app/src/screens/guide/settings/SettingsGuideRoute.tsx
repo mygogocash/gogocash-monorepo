@@ -36,7 +36,7 @@ import { goBackOr } from "@mobile/navigation/goBackOr";
 import { playHaptic } from "@mobile/lib/hapticMoment";
 import { setHapticsEnabled, useHapticsEnabled } from "@mobile/lib/hapticsPreference";
 
-import { useProfileInfoPassword } from "../profileInfo/useProfileInfoPassword";
+import type { ProfileInfoPasswordActions } from "../profileInfo/ProfileInfoPasswordSheet";
 import { DeleteAccountGuide, type DeleteAccountGuideProps } from "./DeleteAccountGuide";
 import { SETTINGS_GUIDE_COPY as COPY } from "./settingsGuideCopy";
 import { communityItems, deletionDateWords, emailRowState, languageValue, lineRowState, pressGrantRow, promosRowState, pushRowState } from "./settingsGuideModel";
@@ -92,9 +92,20 @@ export function settingsGuideDataRightsWords(tc: ReturnType<typeof useCopy>): Da
  * today's language, country, display, notification, sign-out-everywhere,
  * export and deletion rules (the hooks today's page uses), today's destinations.
  * The export and deletion state comes from the screen (`rights`), which keeps
- * it when the width crosses the desktop line and today's page takes over.
+ * it when the width crosses the desktop line and today's page takes over. So
+ * does the change-password pop-up (D3, the founder, 12 Dec 2026): the screen
+ * runs its actions and draws it above the switch, and this page's row opens it.
  */
-export function SettingsGuideRoute({ rights }: { rights: AccountDataRights }) {
+export function SettingsGuideRoute({
+  changePassword,
+  onChangePassword,
+  rights,
+}: {
+  /** Change password is Personal Information's pop-up (owner, 2026-10-16), one design for both pages. Null: no change row; the reset link shows instead where it can. */
+  changePassword: ProfileInfoPasswordActions | null;
+  onChangePassword(): void;
+  rights: AccountDataRights;
+}) {
   const router = useRouter();
   const { locale, region, setLocale, setRegion } = useLocale();
   const { options: regionOptions } = useRegionPickerOptions();
@@ -108,8 +119,6 @@ export function SettingsGuideRoute({ rights }: { rights: AccountDataRights }) {
   const signOut = useSignOutEverywhere();
   const [downloadOpen, setDownloadOpen] = useState(false);
   // Today's page parts the drawing left out (owner, 2026-10-18), on today's hooks.
-  // Change password is Personal Information's pop-up (owner, 2026-10-16), one design for both pages.
-  const changePassword = useProfileInfoPassword(session);
   const resetPassword = useEmailPasswordReset();
   const biometric = useBiometricUnlockSetting();
   const grants = useOsGrantChecklist();
@@ -222,6 +231,7 @@ export function SettingsGuideRoute({ rights }: { rights: AccountDataRights }) {
         value: navOptions.find((option) => option.value === navPicked)?.label ?? navOptions[0].label,
       }}
       onBack={() => goBackOr(router, "/profile")}
+      onChangePassword={onChangePassword}
       onDownload={() => setDownloadOpen(true)}
       onOpenCommunity={(href) => {
         const safeUrl = safeHttpUrl(href);

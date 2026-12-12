@@ -1516,12 +1516,12 @@ test('ci-gate waits on both app jobs and all three admin jobs, with no serial ad
   const gate = jobBlock(read(CI), 'ci-gate');
   const needs = gateDependencies(gate);
   const results = gateResultReferences(gate);
-  for (const job of ['app', 'admin-typecheck', 'admin-lint', 'admin-test']) {
+  for (const job of ['app', 'app-checks', 'admin-typecheck', 'admin-lint', 'admin-test']) {
     assert.ok(needs.includes(job), `ci-gate must need ${job}`);
     assert.ok(results.includes(job), `ci-gate must inspect the ${job} result`);
   }
   assert.ok(!needs.includes('admin'), 'the serial admin job is gone, so ci-gate must not need it');
-  assert.ok(!needs.includes('app-typecheck'), 'the app type check is folded back into the app job');
+  assert.ok(!needs.includes('app-typecheck'), 'the app type check runs in app-checks, beside the tests (GGC-2237)');
 });
 
 // #7345: admin tests read API source and a few shared files as text. #7330
@@ -1662,12 +1662,14 @@ test('preview promote is batched hourly and promotes the newest release-ready ma
 });
 
 test('app tests are three shards plus a merge that enforces coverage without the shard env', () => {
-  const app = jobBlock(read(CI), 'app');
-  const typecheck = app.indexOf('npm run typecheck -w @gogocash/mobile');
-  assert.ok(
-    typecheck > 0 && typecheck < app.indexOf('Run app test shards'),
-    'the app job must run tsc before the shards, so a failing tsc fails the gate',
-  );
+  const ci = read(CI);
+  const app = jobBlock(ci, 'app');
+  // tsc and oxlint run in app-checks, beside the shards, on the same paths;
+  // CI gate needs both jobs, so a failing tsc still fails the gate (GGC-2237).
+  const checks = jobBlock(ci, 'app-checks');
+  assert.ok(runLines(checks).includes('npm run typecheck -w @gogocash/mobile'), 'app-checks must run tsc');
+  assert.equal(ciJobIf(ci, 'app-checks'), ciJobIf(ci, 'app'), 'app-checks runs exactly when the app tests run');
+  assert.doesNotMatch(checks, /continue-on-error/, 'no app-checks step may continue on error');
   const steps = app.split(/\n(?=      - )/);
   const shard = steps.find((step) => step.includes('--shard='));
   const merge = steps.find((step) => step.includes('--merge-reports='));
@@ -1858,6 +1860,29 @@ test('api · tests: the join needs every shard and fails unless each one succeed
   ].map((name) => steps.findIndex((step) => step.includes(`- name: ${name}`)));
   assert.deepEqual([...order].sort((a, b) => a - b), order, 'results, download, list, then join');
   assert.equal(order.at(-1), steps.length - 1, 'the join is the last step');
+});
+
+test('api · tests: only the join installs one workspace, the api, from the same clean tree (GGC-2237)', () => {
+  // The join runs after every shard, so its install is on the api path. It
+  // lists jest's spec files and merges coverage with jest's own reporter, so
+  // the api workspace and the root are all it needs: about 30 s against about
+  // 90 s for the whole monorepo.
+  const setup = read(SETUP);
+  assert.match(setup, /^ {2}workspace:\n(?: {4}.+\n)*? {4}default:\s*""\s*$/m, 'workspace must default to empty: the whole monorepo');
+  // Both pins read the install step itself: the input moved to any other step
+  // would leave the join on the full install, about a minute slower.
+  const install = compositeSteps(setup).find((step) => stepTitle(step) === 'Install (root, workspace-aware)');
+  assert.ok(install, 'the composite must have its install step');
+  assert.match(
+    install,
+    /^ {6}run: npm ci --include=dev \$\{INSTALL_WORKSPACE:\+--workspace="\$INSTALL_WORKSPACE" --ignore-scripts\}$/m,
+    'an empty workspace must run the plain npm ci --include=dev',
+  );
+  assert.match(install, /^ {8}INSTALL_WORKSPACE: \$\{\{ inputs\.workspace \}\}$/m, 'the install step must read the input');
+  const users = activeSteps()
+    .filter(({ step }) => usesSetup(step) && setupStepInputs(step).workspace !== undefined)
+    .map((place) => `${placeOf(place)} -> ${setupStepInputs(place.step).workspace}`);
+  assert.deepEqual(users, [`${CI} api-test: ${SETUP_USES} -> gogocash-api`], 'only the api join installs one workspace');
 });
 
 test('api · tests: CI gate needs the join and every shard', () => {
@@ -2588,7 +2613,7 @@ test('ci.yml and pre-push run oxlint for the app and every package with a lint s
   const appScripts = JSON.parse(read('apps/app/package.json')).scripts;
   assert.match(appScripts['lint:ci'] ?? '', /^oxlint\b/, 'the app must have a lint:ci script that runs oxlint');
   assert.doesNotMatch(appScripts['lint:ci'], /--fix\b/, 'the app lint:ci must not change files');
-  assert.ok(runLines(jobBlock(ci, 'app')).includes('npm run lint:ci -w @gogocash/mobile'), 'the app job must run oxlint');
+  assert.ok(runLines(jobBlock(ci, 'app-checks')).includes('npm run lint:ci -w @gogocash/mobile'), 'the app-checks job must run oxlint');
   assert.match(hook, /^\s*run '[^']+'\s+npm run lint:ci -w @gogocash\/mobile\s*$/m, 'pre-push must run the app oxlint');
 });
 
@@ -2915,6 +2940,30 @@ test('the delivery guards stay on 4 vCPU: one fewer core runs their test files o
     /^\s{4}runs-on:\s*depot-ubuntu-24\.04-4\s*$/m,
     'delivery must run on depot-ubuntu-24.04-4',
   );
+});
+
+test('the delivery suite runs as two shard jobs that together cover every file, on the same paths, size and gate as before (GGC-2237)', () => {
+  // One `node --test` run of the whole suite took about 7.5 minutes and
+  // finished last in every CI run it was in. Each job runs half the files
+  // through scripts/ci/delivery-suite.mjs, which passes --test-shard before
+  // the file names (node ignores it after them and runs every file).
+  const ci = read(CI);
+  const first = jobBlock(ci, 'delivery');
+  const second = jobBlock(ci, 'delivery-2');
+  assert.match(first, /^ {6}- run: node scripts\/ci\/delivery-suite\.mjs --shard 1\/2$/m);
+  assert.match(second, /^ {6}- run: node scripts\/ci\/delivery-suite\.mjs --shard 2\/2$/m);
+  assert.doesNotMatch(first, /npm run test:delivery-scripts/, 'delivery must not run the whole suite again');
+  assert.doesNotMatch(second, /npm run test:delivery-scripts/, 'delivery-2 must not run the whole suite');
+  assert.equal(ciJobIf(ci, 'delivery-2'), ciJobIf(ci, 'delivery'), 'delivery-2 runs exactly when delivery runs');
+  assert.match(second, /^\s{4}runs-on:\s*depot-ubuntu-24\.04-4\s*$/m, 'delivery-2 must run on depot-ubuntu-24.04-4');
+  assert.match(second, /^\s{4}timeout-minutes:\s*10\s*$/m);
+  const gate = jobBlock(ci, 'ci-gate');
+  assert.ok(gateDependencies(gate).includes('delivery-2'), 'ci-gate must need delivery-2');
+  assert.ok(gateResultReferences(gate).includes('delivery-2'), 'ci-gate must inspect the delivery-2 result');
+  const area = loadAreasManifest().areas.find(({ id }) => id === 'delivery');
+  assert.ok(area.ciJobs.includes('delivery-2'), 'the delivery area must name delivery-2');
+  const scripts = JSON.parse(read('package.json')).scripts;
+  assert.match(scripts['test:delivery-scripts'], /scripts\/ci\/delivery-suite\.test\.mjs/);
 });
 
 test('setup-node composite pins Node 26.5.1 and installs with npm ci', () => {
@@ -7144,8 +7193,8 @@ test('cache keys start a main namespace that no pre-#6768 entry can match (#6768
   );
   assert.equal(
     cacheSteps.length,
-    10,
-    'composite 3 restores + 2 writer lookups + 2 saves, trivy restore + save, writer .turbo save',
+    11,
+    "composite 3 restores + main's node_modules switch + 2 writer lookups + 2 saves, trivy restore + save, writer .turbo save",
   );
   const asLinux = (template) =>
     template.replaceAll('${{ runner.os }}', 'Linux').replace(/\$\{\{[^}]*\}\}/g, 'x');
@@ -7356,12 +7405,15 @@ const placeOf = ({ file, job, step }) => `${file}${job ? ` ${job}` : ''}: ${step
 // steps (by id) that find an entry under their exact key. `cacheRestore` is
 // the caller's cache-restore input: "false", the default, unless it passes
 // one (#7020 cut 2).
-const simulateSetup = ({ event, cacheWrite, cacheRestore = 'false', hits = [] }) => {
+const simulateSetup = ({ event, cacheWrite, cacheRestore = 'false', hits = [], mainCache = '' }) => {
   const steps = compositeSteps(read(SETUP));
   const values = {
     'github.event_name': event,
     'inputs.cache-write': cacheWrite,
     'inputs.cache-restore': cacheRestore,
+    // ci.yml's CI_PR_MAIN_NM_CACHE switch (GGC-2237): empty unless the Depot
+    // CI variable is "on", and no other workflow sets it.
+    'env.CI_PR_MAIN_NM_CACHE': mainCache,
   };
   for (const step of steps) if (stepId(step)) values[`steps.${stepId(step)}.outputs.cache-hit`] = '';
   const ran = [];
@@ -7416,6 +7468,7 @@ test('only a pull request run restores a cache: every restore under .depot and i
   assert.deepEqual(
     restores.map(placeOf).sort(),
     [
+      `${SETUP}: ${MAIN_NM_SWITCH}`,
       `${SETUP}: Restore node_modules`,
       `${SETUP}: Restore npm download store`,
       `${SETUP}: Restore turbo cache`,
@@ -7531,6 +7584,7 @@ test('no workflow or composite uses a combined cache (actions/cache or a setup a
 // as strong as the main run it replaces when the pull request run installed
 // the same way.
 const SETUP_USES = './.depot/actions/setup-node-monorepo';
+const MAIN_NM_SWITCH = "Restore main's node_modules (ci.yml switch)";
 const usesSetup = (step) => usesOf(step) === SETUP_USES;
 // A setup step's `with:` inputs, as one object of unquoted values. Only
 // one-line values: a block value fails.
@@ -7550,12 +7604,85 @@ const setupStepInputs = (step) => {
   return inputs;
 };
 
+test("the switch that lets ci.yml pull request jobs restore main's node_modules is off unless the Depot CI variable is on, restores main's key only, and keeps its runs out of the main push reuse (GGC-2237)", () => {
+  const raw = read(SETUP);
+  const step = compositeSteps(raw).find((candidate) => stepTitle(candidate) === MAIN_NM_SWITCH);
+  assert.ok(step, 'the composite must have the switch step');
+  assert.equal(
+    stepCondition(step),
+    "github.event_name == 'pull_request' && inputs.cache-restore != 'true' && inputs.cache-write != 'true' && env.CI_PR_MAIN_NM_CACHE == 'on'",
+  );
+  assert.match(step, /uses:\s*actions\/cache\/restore@[0-9a-f]{40}/, 'it restores only, never saves');
+  const writerKey = cacheKey(compositeSteps(raw).find((candidate) => stepId(candidate) === 'nm-lookup'));
+  assert.equal(cacheKey(step), writerKey, "it restores exactly the key ci.yml cache-writer saves");
+  assert.deepEqual(restoreKeys(step), [], 'no prefix fallback: main\'s exact entry or a clean install');
+
+  // ci.yml maps the variable, and nothing else sets the env name.
+  const ci = read(CI);
+  assert.match(ci, /^env:\n(?: {2}.+\n)*? {2}CI_PR_MAIN_NM_CACHE: \$\{\{ vars\.CI_PR_MAIN_NM_CACHE \}\}$/m);
+  for (const file of activeFiles()) {
+    const hits = stripComments(read(file)).split('\n').filter((line) => /^\s*CI_PR_MAIN_NM_CACHE:/.test(line));
+    if (file === CI) assert.equal(hits.length, 1, 'ci.yml sets it once, at workflow level');
+    else assert.deepEqual(hits, [], `${file} must not set CI_PR_MAIN_NM_CACHE`);
+  }
+
+  // Off (the default): every ci.yml pull request job installs from a clean
+  // tree, as the #7020 cut 2 test below requires.
+  const everyKey = ['nm-cache', 'nm-main-cache', 'npm-store', 'nm-lookup', 'npm-store-lookup'];
+  const off = simulateSetup({ event: 'pull_request', cacheWrite: 'false', hits: everyKey });
+  assert.deepEqual(off.filter(unpacksCache).map(stepTitle), []);
+  // On: a pull request run restores main's node_modules and skips npm ci on a
+  // hit; it runs npm ci on a miss; no other event restores; the cache writer
+  // and perf-budgets' own opt-in never take this path.
+  const onHit = simulateSetup({ event: 'pull_request', cacheWrite: 'false', hits: everyKey, mainCache: 'on' });
+  assert.deepEqual(onHit.filter(unpacksCache).map(stepTitle), [MAIN_NM_SWITCH]);
+  assert.ok(!onHit.map(stepTitle).includes(INSTALL), 'a hit skips npm ci');
+  // ...but not npm ci's lockfile check: the key hashes the lockfile only, so a
+  // hit must still fail where a package.json no longer matches it.
+  const LOCK_CHECK = 'Check package.json files match the lockfile (main-cache hit)';
+  assert.ok(onHit.map(stepTitle).includes(LOCK_CHECK), 'a hit still checks package.json against the lockfile');
+  const lockCheck = compositeSteps(raw).find((candidate) => stepTitle(candidate) === LOCK_CHECK);
+  assert.equal(stepCondition(lockCheck), "steps.nm-main-cache.outputs.cache-hit == 'true'");
+  assert.match(lockCheck, /^\s*run: npm ci --include=dev --dry-run --ignore-scripts --no-audit --no-fund\s*$/m);
+  const names = compositeSteps(raw).map(stepTitle);
+  assert.ok(names.indexOf('Verify repository npm version') < names.indexOf(LOCK_CHECK), 'it runs with the pinned npm');
+  const onMiss = simulateSetup({ event: 'pull_request', cacheWrite: 'false', hits: [], mainCache: 'on' });
+  assert.ok(onMiss.map(stepTitle).includes(INSTALL), 'a miss runs npm ci');
+  assert.ok(!onMiss.map(stepTitle).includes(LOCK_CHECK), 'a miss leaves the check to npm ci itself');
+  for (const event of ['push', 'schedule', 'workflow_dispatch', 'api', 'merge_group', 'pull_request_target']) {
+    const ran = simulateSetup({ event, cacheWrite: 'false', hits: everyKey, mainCache: 'on' });
+    assert.deepEqual(ran.filter(unpacksCache).map(stepTitle), [], `${event}: no entry unpacked`);
+  }
+  assert.deepEqual(
+    simulateSetup({ event: 'pull_request', cacheWrite: 'true', hits: everyKey, mainCache: 'on' }).filter(unpacksCache).map(stepTitle),
+    [],
+    'the cache writer never restores',
+  );
+  assert.ok(
+    !simulateSetup({ event: 'pull_request', cacheWrite: 'false', cacheRestore: 'true', hits: everyKey, mainCache: 'on' })
+      .map(stepTitle)
+      .includes(MAIN_NM_SWITCH),
+    'perf-budgets keeps its own restore',
+  );
+
+  // A run with the switch on writes a different summary line, which the main
+  // push reuse does not match, so no main push reuses it.
+  const record = stepBlock(jobBlock(ci, 'ci-gate'), 'Record the tested merge commit (pull request runs)');
+  assert.match(record, /main_cache="\$\{CI_PR_MAIN_NM_CACHE:-\}"/);
+  assert.match(record, /"\$\{main_cache,,\}" == "on"/, 'compared lower-cased, as the composite\'s == compares');
+  assert.match(record, /with main's node_modules cache allowed\./);
+  assert.ok(
+    record.indexOf("with main's node_modules cache allowed.") < record.indexOf('installed from a clean tree.'),
+    'the switch is checked before the clean-tree line',
+  );
+});
+
 test('every ci.yml job installs from a clean tree on a pull request, exactly as a push does, and restores nothing a job could have written (#7020 cut 2)', () => {
   const raw = read(SETUP);
   const input = /^ {2}cache-restore:\n((?: {4}.+\n)+)/m.exec(raw)?.[1] ?? '';
   assert.match(input, /^ {4}default:\s*"false"\s*$/m, 'cache-restore must default to "false": a caller restores only when it opts in');
   // Each composite restore needs both a pull request run and the opt-in.
-  const restores = compositeSteps(raw).filter(unpacksCache);
+  const restores = compositeSteps(raw).filter(unpacksCache).filter((step) => stepTitle(step) !== MAIN_NM_SWITCH);
   assert.deepEqual(restores.map(stepTitle), ['Restore node_modules', 'Restore npm download store', 'Restore turbo cache']);
   for (const step of restores) {
     const parts = conjuncts(stepCondition(step));
@@ -8195,7 +8322,9 @@ test('CI gate names the merge commit a pull request run tested, and the pull req
       writeFileSync(summary, '');
       const result = spawnSync('bash', ['-c', ciStepScript(ci, 'ci-gate', stepName)], {
         encoding: 'utf8',
-        env: { ...scrubGitEnv(), GITHUB_STEP_SUMMARY: summary, ...env },
+        // The main-cache switch is set here, never inherited: a Depot variable
+        // set to on must not change what this contract test expects.
+        env: { ...scrubGitEnv(), CI_PR_MAIN_NM_CACHE: '', GITHUB_STEP_SUMMARY: summary, ...env },
       });
       return { status: result.status, summary: readFileSync(summary, 'utf8'), out: `${result.stdout}${result.stderr}` };
     };
@@ -8204,6 +8333,17 @@ test('CI gate names the merge commit a pull request run tested, and the pull req
     assert.equal(recorded.status, 0, recorded.out);
     assert.equal(recorded.summary, `${testedCommitLine(RM)}\n`);
     assert.equal(parseTestedCommit(recorded.summary), RM);
+    // With the switch on, the run names its commit but no main push may reuse it.
+    const cached = run('Record the tested merge commit (pull request runs)', { TESTED: RM, CI_PR_MAIN_NM_CACHE: 'on' });
+    assert.equal(cached.status, 0, cached.out);
+    assert.equal(cached.summary, `Tested commit ${RM}, with main's node_modules cache allowed.\n`);
+    assert.equal(parseTestedCommit(cached.summary), null, 'a run that allowed the main cache is never reused');
+    for (const value of ['ON', 'On']) {
+      const upper = run('Record the tested merge commit (pull request runs)', { TESTED: RM, CI_PR_MAIN_NM_CACHE: value });
+      assert.equal(parseTestedCommit(upper.summary), null, `${value} restores main's cache too, so it is never reused`);
+    }
+    const offValue = run('Record the tested merge commit (pull request runs)', { TESTED: RM, CI_PR_MAIN_NM_CACHE: 'off' });
+    assert.equal(offValue.summary, `${testedCommitLine(RM)}\n`, 'only the value on turns the switch on');
     const odd = run('Record the tested merge commit (pull request runs)', { TESTED: 'refs/pull/7001/merge' });
     assert.equal(odd.status, 0, 'an unreadable sha never fails a pull request gate');
     assert.equal(odd.summary, '', 'and is never recorded, so that run is never reused');
