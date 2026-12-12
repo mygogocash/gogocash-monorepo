@@ -485,7 +485,7 @@ jobs:
   # when it runs with --shard and VITEST_COVERAGE_SHARD=1; the merge step enforces
   # them on the merged result.
   app:
-    name: app · typecheck + tests (3 shards + merge)
+    name: app · tests (3 shards + merge)
     needs: changes
     if: needs.changes.outputs.reuse != 'true' && (needs.changes.outputs.app == 'true' || needs.changes.outputs.packages == 'true' || needs.changes.outputs.root == 'true')
     runs-on: depot-ubuntu-24.04-8
@@ -495,10 +495,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.depot/actions/setup-node-monorepo
-      - run: npm run typecheck -w @gogocash/mobile
-      # oxlint (#7420 Part 3). lint:ci caps the warnings; the plain lint
-      # script is for local use.
-      - run: npm run lint:ci -w @gogocash/mobile
+      # The type check and oxlint run beside the shards in app-checks, so the
+      # shards no longer wait for them (about 1 to 1.5 min, GGC-2237).
       - name: Run app test shards
         env:
           VITEST_COVERAGE_SHARD: "1"
@@ -536,6 +534,25 @@ jobs:
           if [ -d apps/app/.vitest-reports ]; then n=$(ls apps/app/.vitest-reports | wc -l | tr -d ' '); fi
           [ "$n" -eq 3 ] || { echo "expected 3 shard reports, found $n"; exit 1; }
           npm run test:coverage -w @gogocash/mobile -- --merge-reports=.vitest-reports
+
+  # The app's type check and oxlint, in their own job on the app job's paths,
+  # so they run beside the test shards instead of before them. CI gate needs
+  # both jobs, so a failing tsc or lint still fails the gate.
+  app-checks:
+    name: app · typecheck + lint
+    needs: changes
+    if: needs.changes.outputs.reuse != 'true' && (needs.changes.outputs.app == 'true' || needs.changes.outputs.packages == 'true' || needs.changes.outputs.root == 'true')
+    runs-on: depot-ubuntu-24.04-4
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.depot/actions/setup-node-monorepo
+      - run: npm run typecheck -w @gogocash/mobile
+      # oxlint (#7420 Part 3). lint:ci caps the warnings; the plain lint
+      # script is for local use.
+      - run: npm run lint:ci -w @gogocash/mobile
 
   # The admin gates run as three parallel jobs, the way api already does.
   admin-typecheck:
@@ -1008,6 +1025,7 @@ jobs:
         api-test-shard-3,
         api-test,
         app,
+        app-checks,
         admin-typecheck,
         admin-lint,
         admin-test,
@@ -1036,6 +1054,7 @@ jobs:
             "${{ needs.api-test-shard-3.result }}"
             "${{ needs.api-test.result }}"
             "${{ needs.app.result }}"
+            "${{ needs.app-checks.result }}"
             "${{ needs.admin-typecheck.result }}"
             "${{ needs.admin-lint.result }}"
             "${{ needs.admin-test.result }}"
