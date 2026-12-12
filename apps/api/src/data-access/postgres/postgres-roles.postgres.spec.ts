@@ -458,6 +458,21 @@ describePostgres('postgres-roles PG 19 integration', () => {
       });
     });
 
+    it('compares SELECT on system columns such as ctid, which the offer removal path reads', async () => {
+      const report = await verifyAfter([
+        `CREATE TABLE ${schema}.ctid_probe (id integer PRIMARY KEY)`,
+        // Both logins read the ordinary column; only slot A reads ctid.
+        `GRANT SELECT (id) ON ${schema}.ctid_probe TO gogocash_api_rw`,
+        `GRANT SELECT (ctid) ON ${schema}.ctid_probe TO gogocash_api_a`,
+      ]);
+      expect(report).toEqual({
+        ok: false,
+        violations: [
+          `Table ${schema}.ctid_probe gives SELECT (ctid) to gogocash_api_a but not to gogocash_api_b: both rotation logins must hold the same privileges`,
+        ],
+      });
+    });
+
     it('runs the rotation runbook step 3 query, which finds a table, column or sequence only one login can use', async () => {
       const runbook = readFileSync(
         path.resolve(
@@ -484,6 +499,10 @@ describePostgres('postgres-roles PG 19 integration', () => {
           `GRANT SELECT ON ${schema}.runbook_probe TO gogocash_api_b`,
           // A grant on one column, which a table-level check does not see.
           `GRANT UPDATE (note) ON ${schema}.runbook_probe TO gogocash_api_a`,
+          // Both logins read the ordinary column; only slot A reads ctid.
+          `CREATE TABLE ${schema}.runbook_ctid_probe (id integer PRIMARY KEY)`,
+          `GRANT SELECT (id) ON ${schema}.runbook_ctid_probe TO gogocash_api_rw`,
+          `GRANT SELECT (ctid) ON ${schema}.runbook_ctid_probe TO gogocash_api_a`,
         ]) {
           await client.query(statement);
         }
@@ -527,9 +546,26 @@ describePostgres('postgres-roles PG 19 integration', () => {
               api_a: true,
               api_b: false,
             },
+            // The table-level SELECT reaches the system columns too.
+            {
+              relation,
+              column_name: 'ctid',
+              privilege: 'SELECT',
+              api_a: false,
+              api_b: true,
+            },
+            {
+              relation: `${schema}.runbook_ctid_probe`,
+              column_name: 'ctid',
+              privilege: 'SELECT',
+              api_a: true,
+              api_b: false,
+            },
           ]),
         );
-        expect(rows).toHaveLength(4);
+        // runbook_probe: 4 rows, plus SELECT on its 6 system columns
+        // (tableoid, cmax, xmax, cmin, xmin, ctid); runbook_ctid_probe: 1.
+        expect(rows).toHaveLength(11);
       } finally {
         await client.query('ROLLBACK').catch(() => undefined);
         client.release();

@@ -402,7 +402,7 @@ test("verifies --check-db read-only Postgres 19 version, SSL, the role model, an
   assert.equal(checkMap.get("DB_ROLES")?.status, "PASS");
   assert.equal(
     checkMap.get("DB_ROLES")?.detail,
-    "role model verified on public for runtime roles gogocash_api_a, gogocash_worker",
+    "role model verified on public for 2 runtime role(s)",
   );
   assert.equal(checkMap.get("DB_MIGRATIONS")?.status, "PASS");
 
@@ -464,7 +464,7 @@ test("verifies --check-db read-only Postgres 19 version, SSL, the role model, an
   assert.equal(rotatedResult.ok, true);
   assert.equal(
     rotatedResult.checks.find((c) => c.name === "DB_ROLES")?.detail,
-    "role model verified on public for runtime roles gogocash_api_b, gogocash_worker",
+    "role model verified on public for 2 runtime role(s)",
   );
   // Without the flag the same catalog fails: the default slot A is gone.
   const defaultOnRotated = await mod.runReadinessCheck({
@@ -624,4 +624,45 @@ test("CLI execution never leaks canary secrets in stdout, stderr, or JSON output
       "canary secret leaked in redacted DB error report",
     );
   }
+});
+
+test("the CLI hands --runtime-roles to the readiness check", async () => {
+  const mod = await import("./neon-prod-readiness-check.mjs");
+  // Stands in for a catalog where slot A is gone: the check passes only when
+  // it is asked about slot B.
+  const seen = [];
+  const runReadinessCheck = async (options) => {
+    seen.push(options.runtimeRoles);
+    return {
+      ok: options.runtimeRoles.includes("gogocash_api_b"),
+      mode: options.mode,
+      checkDb: options.checkDb,
+      checks: [],
+    };
+  };
+  const write = process.stdout.write;
+  process.stdout.write = () => true;
+  let rotated;
+  let unrotated;
+  try {
+    rotated = await mod.main(
+      [
+        "--mode=cutover",
+        "--check-db",
+        "--runtime-roles=gogocash_api_b,gogocash_worker",
+      ],
+      { runReadinessCheck },
+    );
+    unrotated = await mod.main(["--mode=cutover", "--check-db"], {
+      runReadinessCheck,
+    });
+  } finally {
+    process.stdout.write = write;
+  }
+  assert.deepEqual(seen, [
+    ["gogocash_api_b", "gogocash_worker"],
+    DEFAULT_RUNTIME,
+  ]);
+  assert.equal(rotated, 0);
+  assert.equal(unrotated, 1);
 });

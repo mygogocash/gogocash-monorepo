@@ -48,10 +48,11 @@ A changed `POSTGRES_URL` restarts the API container. The container controller fi
           has_column_privilege('gogocash_api_b', c.oid, a.attnum, p.privilege) AS api_b
    FROM pg_class AS c
    JOIN pg_namespace AS n ON n.oid = c.relnamespace
-   JOIN pg_attribute AS a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
+   JOIN pg_attribute AS a ON a.attrelid = c.oid AND NOT a.attisdropped
    CROSS JOIN (VALUES ('SELECT'), ('INSERT'), ('UPDATE')) AS p(privilege)
    WHERE n.nspname = 'public'
      AND c.relkind IN ('r', 'p', 'v', 'm', 'f')
+     AND (a.attnum > 0 OR p.privilege = 'SELECT')
      AND has_column_privilege('gogocash_api_a', c.oid, a.attnum, p.privilege)
          IS DISTINCT FROM has_column_privilege('gogocash_api_b', c.oid, a.attnum, p.privilege)
    UNION ALL
@@ -82,7 +83,7 @@ A changed `POSTGRES_URL` restarts the API container. The container controller fi
    ORDER BY 1, 3, 2;
    ```
 
-   A row is a privilege on a relation, or on one of its columns, that one login holds and the other does not, usually a `GRANT` made to a single login instead of to `gogocash_api_rw`. If the group is meant to hold the privilege (`SELECT`, `INSERT`, `UPDATE` or `DELETE` on a table, `USAGE` or `SELECT` on a sequence, only `SELECT` on `schema_migrations`), move the grant to the group (`GRANT ... TO gogocash_api_rw`, then `REVOKE` it from the login). Otherwise revoke it from the login. If the login holds it through another role, remove that membership. Run the query again. Do not go on while it returns a row. Then run `verifyRolePrivileges(adminPool, { schema: 'public', runtimeRoles: ['gogocash_api_a', 'gogocash_worker'] })`, naming the API login in use now, and confirm it returns `ok: true`: while both logins can log in, it makes the same comparison, and it also reports any privilege the model does not allow. Step 8 cannot compare the two any more, because step 7 retires one of them.
+   A row is a privilege on a relation, or on one of its columns, that one login holds and the other does not (`SELECT` is compared on the system columns too, such as `ctid`, which the app reads), usually a `GRANT` made to a single login instead of to `gogocash_api_rw`. If the group is meant to hold the privilege (`SELECT`, `INSERT`, `UPDATE` or `DELETE` on a table, `USAGE` or `SELECT` on a sequence, only `SELECT` on `schema_migrations`), move the grant to the group (`GRANT ... TO gogocash_api_rw`, then `REVOKE` it from the login). Otherwise revoke it from the login. If the login holds it through another role, remove that membership. Run the query again. Do not go on while it returns a row. Then run `verifyRolePrivileges(adminPool, { schema: 'public', runtimeRoles: ['gogocash_api_a', 'gogocash_worker'] })`, naming the API login in use now, and confirm it returns `ok: true`: while both logins can log in, it makes the same comparison, and it also reports any privilege the model does not allow. Step 8 cannot compare the two any more, because step 7 retires one of them. In an emergency rotation (section 2), only the query above and a violation that names `gogocash_api_a` or `gogocash_api_b` hold the switch. A violation on another role does not change what the incoming login can do, so it must not keep a suspected login valid: switch and retire first (steps 4 to 7), then fix it.
 
 4. **Validate connection string:** Run `verifyConnectionTlsAndChannelBinding(url)` before updating the secret (must specify `sslmode=verify-full` and `channel_binding=require`, with no `uselibpqcompat`).
 5. **Switch the secret:** Set `POSTGRES_URL` on the API's Worker to the `gogocash_api_b` connection string with `wrangler secret put POSTGRES_URL`, giving the value at the hidden prompt or on stdin, never as an argument. The controller restarts the container on its next check, as described above: the new process connects as `gogocash_api_b`, and the connections opened as `gogocash_api_a` close when the old container is destroyed.

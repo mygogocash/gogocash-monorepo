@@ -913,7 +913,8 @@ export async function verifyRolePrivileges(poolOrClient, options = {}) {
 
   // While both logins of the pair can log in, compare what each one can do,
   // however it gets there: a role it belongs to, or a grant on one column
-  // (SELECT, INSERT and UPDATE are compared column by column). Only what the
+  // (SELECT, INSERT and UPDATE are compared column by column; SELECT also on
+  // the system columns, such as ctid, which the app reads). Only what the
   // group may hold is compared here. Skipped while one login is retired: it
   // then holds nothing by design. A difference already reported as a direct
   // grant above is not repeated.
@@ -938,9 +939,10 @@ export async function verifyRolePrivileges(poolOrClient, options = {}) {
                 count(*) OVER (PARTITION BY rel.oid, p.privilege) AS columns_total
            FROM relations AS rel
            JOIN pg_attribute AS a
-             ON a.attrelid = rel.oid AND a.attnum > 0 AND NOT a.attisdropped
+             ON a.attrelid = rel.oid AND NOT a.attisdropped
           CROSS JOIN (VALUES ('SELECT'), ('INSERT'), ('UPDATE')) AS p (privilege)
           WHERE rel.relkind <> 'S'
+            AND (a.attnum > 0 OR p.privilege = 'SELECT')
          UNION ALL
          SELECT rel.oid, rel.relname, rel.relkind, NULL, NULL, 'DELETE', NULL
            FROM relations AS rel

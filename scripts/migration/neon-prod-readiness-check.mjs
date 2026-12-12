@@ -693,7 +693,8 @@ async function runReadOnlyDbChecks({
       ? {
           name: "DB_ROLES",
           status: "PASS",
-          detail: `role model verified on public for runtime roles ${runtimeRoles.join(", ")}`,
+          // A count, not the names: the output names no database user.
+          detail: `role model verified on public for ${runtimeRoles.length} runtime role(s)`,
         }
       : {
           name: "DB_ROLES",
@@ -843,7 +844,16 @@ export async function runReadinessCheck(options = {}) {
   };
 }
 
-async function main(argv) {
+/**
+ * The CLI. `deps.runReadinessCheck` lets a test check what the parsed flags
+ * reach without a database.
+ *
+ * @param {string[]} argv
+ * @param {{ runReadinessCheck?: typeof runReadinessCheck }} [deps]
+ * @returns {Promise<number>} the exit code
+ */
+export async function main(argv, deps = {}) {
+  const runCheck = deps.runReadinessCheck ?? runReadinessCheck;
   let parsed;
   try {
     parsed = parseReadinessArgs(argv);
@@ -854,7 +864,7 @@ async function main(argv) {
     return 2;
   }
 
-  const report = await runReadinessCheck({
+  const report = await runCheck({
     env: process.env,
     mode: parsed.mode,
     checkDb: parsed.checkDb,
