@@ -117,7 +117,9 @@ export abstract class MemberMergeWritePort {
    * Adds 1 to the member's `withdraw_lock_seq` and
    * `quest_task_award_lock_seq` (the per-member lock) and answers the row as
    * it is after, with the fields the write's re-check reads; null when no
-   * member has that id. `MemberMergeBusyError` (`member`) while another open
+   * member has that id. The merge pointer comes back as stored, so one that
+   * is not an id refuses the merge instead of reading as "not merged"
+   * (#9101). `MemberMergeBusyError` (`member`) while another open
    * transaction is writing the row.
    */
   abstract lockMember(
@@ -161,8 +163,8 @@ export abstract class MemberMergeWritePort {
   /**
    * Points the closed account at the kept one and ends its sessions
    * (`session_version` up by 1, `sessions_revoked_at` set to `now`), only
-   * where it stores no pointer. `'stale'` when no closed account without a
-   * pointer has that id.
+   * where it stores no pointer; a value that is not an id is a pointer too
+   * (#9101). `'stale'` when no closed account without a pointer has that id.
    */
   abstract pointClosedAtKept(
     tx: TransactionToken,

@@ -9,6 +9,7 @@ import { expectPlainRow } from 'src/test-support/mongo-port-contract';
 import { MergedAccountUnresolvedError } from 'src/user/merged-account';
 import { inviterChainReaches } from 'src/user/referral-chain';
 
+import { memberMergePointer } from './member-merge-facts';
 import { mergedReferredByReader } from './member-merge-record-movers';
 import {
   MemberMergeBusyError,
@@ -125,6 +126,20 @@ const member = (id: Types.ObjectId, over: Row = {}): Row => ({
   sessions_revoked_at: EARLIER,
   ...over,
 });
+
+/**
+ * Merge pointers that are not an account id, as a copy from MongoDB can
+ * hold them (#5165 L4). Each still means "merged": the lock answers it as
+ * stored, so the re-check refuses the merge, and the pointer write leaves
+ * it as it is. PostgreSQL keeps them in `merged_into_user_id_raw` (#9101).
+ */
+const POINTERS_NOT_IDS: Array<[string, unknown]> = [
+  ['a string that is not an id', 'not-an-id'],
+  ['a blank', ''],
+  ['zero', 0],
+  ['false', false],
+  ['an object', {}],
+];
 
 const membership = (userId: unknown, n: number): Row => ({
   user_id: userId,
@@ -626,6 +641,27 @@ export function describeMemberMergeWritePortContract(
         expect(await stored('users')).toEqual([member(DECOY)]);
       });
 
+      it.each(POINTERS_NOT_IDS)(
+        'answers a merge pointer that is %s exactly as stored, so the re-check refuses the merge',
+        async (_label, pointer) => {
+          await h.store(
+            'users',
+            member(DECOY),
+            member(KEPT, { merged_into_user_id: pointer }),
+          );
+
+          const row = await run((tx) =>
+            h.port().lockMember(tx, KEPT.toHexString()),
+          );
+
+          expect(row?.merged_into_user_id).toEqual(pointer);
+          expect(memberMergePointer(row?.merged_into_user_id)).toEqual({
+            merged: true,
+            keptId: null,
+          });
+        },
+      );
+
       it('commits nothing when the run fails after the lock', async () => {
         await storeMembers();
         const before = await everything();
@@ -1029,6 +1065,31 @@ export function describeMemberMergeWritePortContract(
         ).resolves.toBe('stale');
         expect(await everything()).toEqual(before);
       });
+
+      it.each(POINTERS_NOT_IDS)(
+        "answers 'stale' and changes nothing for a closed account whose stored pointer is %s",
+        async (_label, pointer) => {
+          await h.store(
+            'users',
+            member(DECOY),
+            member(CLOSED, { merged_into_user_id: pointer }),
+          );
+          const before = await everything();
+          await expect(
+            run((tx) =>
+              h
+                .port()
+                .pointClosedAtKept(
+                  tx,
+                  KEPT.toHexString(),
+                  CLOSED.toHexString(),
+                  NOW,
+                ),
+            ),
+          ).resolves.toBe('stale');
+          expect(await everything()).toEqual(before);
+        },
+      );
 
       it("answers 'stale' for an id no account has", async () => {
         await h.store('users', member(DECOY));

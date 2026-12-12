@@ -13,6 +13,7 @@ import type { TransactionToken } from 'src/data-access/transaction.port';
 import {
   PG_INVITER_LINK_COLUMNS,
   pgInviterLink,
+  pgStoredMergePointer,
   type PgInviterLinkRow,
 } from 'src/user/pg-sql';
 import type { InviterRow } from 'src/user/referral-chain';
@@ -283,6 +284,7 @@ export class PostgresMemberMergeWriteAdapter extends MemberMergeWritePort {
         ${utcCol('deletion_requested_at')},
         ${utcCol('deletion_scheduled_for')},
         merged_into_user_id,
+        merged_into_user_id_raw,
         mycashback_linked_ids_kind,
         stored_null_keys
     `);
@@ -317,16 +319,17 @@ export class PostgresMemberMergeWriteAdapter extends MemberMergeWritePort {
     copyDate('anonymized_at');
     copyDate('deletion_requested_at');
     copyDate('deletion_scheduled_for');
-    if (
-      row.merged_into_user_id !== null &&
-      row.merged_into_user_id !== undefined
-    ) {
-      out.merged_into_user_id = new Types.ObjectId(
-        String(row.merged_into_user_id),
-      );
-    } else if (hasNullKey(storedNulls, 'merged_into_user_id')) {
-      out.merged_into_user_id = null;
-    }
+    // The pointer as MongoDB stored it, the raw column included, so the
+    // re-check refuses a merge pointer that is not an id instead of reading
+    // the member as "not merged" (#9101).
+    Object.assign(
+      out,
+      pgStoredMergePointer({
+        merged_into_user_id: row.merged_into_user_id as string | null,
+        merged_into_user_id_raw: row.merged_into_user_id_raw,
+        stored_null_keys: storedNulls ?? null,
+      }),
+    );
 
     if (links.length > 0) {
       out.mycashback_linked_ids = links.map(
@@ -504,6 +507,9 @@ export class PostgresMemberMergeWriteAdapter extends MemberMergeWritePort {
     const kept = requireObjectIdHex(keptId, 'keptId');
     const closed = requireObjectIdHex(closedId, 'closedId');
     const nowIso = toIsoParam(new Date());
+    // Only where neither column holds a pointer: one kept raw (a value that
+    // is not an id) is still a merge (#9101). A JSON null there reads as no
+    // pointer, as `lockMember`'s row mapping reads it.
     const count = await exec.execute(pgSql`
       UPDATE ${this.usersTable}
       SET merged_into_user_id = ${kept},
@@ -516,6 +522,7 @@ export class PostgresMemberMergeWriteAdapter extends MemberMergeWritePort {
           updated_at = ${nowIso}::timestamptz
       WHERE id = ${closed}
         AND merged_into_user_id IS NULL
+        AND COALESCE(jsonb_typeof(merged_into_user_id_raw), 'null') = 'null'
     `);
     return count === 1 ? 'pointed' : 'stale';
   }
