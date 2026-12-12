@@ -3,7 +3,7 @@ type: Surface
 title: Foldable dual-pane customer UI
 description: Customer-app plan for Galaxy Z Fold / Flip and future Apple foldables — hinge-aware dual-pane, not width-only tablet chrome.
 tags: [audience:internal, surfaces, delivery]
-timestamp: 2026-12-11T00:00:00Z
+timestamp: 2026-12-12T00:00:00Z
 ---
 
 # Foldable dual-pane customer UI
@@ -299,14 +299,15 @@ concern, at most about 400 changed lines, and opens as a Draft PR.
 ### Slice 1.4 triage decisions (11 Dec 2026)
 
 The slice 1.4 triage numbers its own questions, separate from D1 to D8
-above. The founder answered three of them: "D1 c, D2 ok, D4 phone".
+above. The founder answered three of them: "D1 c, D2 ok, D4 phone". On
+12 Dec 2026 the founder answered D3: "Above the layout switch, keep typing."
 
 | ID | Decision |
 | --- | --- |
 | Triage D1 | The withdraw page keeps one MyCashback value and one payout destination for the whole visit; a width change alters neither, and the page asks the member to confirm before it replaces a destination. Today the phone guide always adds linked MyCashback while the desktop form uses the opt-in toggle, and on a phone a crypto destination is swapped for a payable method without asking. |
 | Triage D2 | The desktop withdraw page takes the profile frame: one `ProfileSubPageFrame` at both widths, with the profile rail only on desktop, so the wallet step-up sheet keeps a typed password or code across 1024. The PR carries before and after screenshots. |
 | Triage D4 | Changing the password asks for the current password first at both widths (the phone's two-step flow). The desktop section that sets a new password in one step goes. |
-| Triage D3 | Open: where the profile detail sheets live (one host above the layout switch, or close the sheet and keep the draft). It blocks only the profile sheets PR. |
+| Triage D3 | The profile detail sheets live above the layout switch, so an open sheet and what is typed in it outlast a crossing of 1024 in either direction. Personal Information's change-password, change-email and change-phone pop-ups sit in one host above the screen's switch, keyed on the account (`ProfileInfoSheetHost`). The Account Settings password pop-up and the profile edit drafts follow. |
 
 ### Slices
 

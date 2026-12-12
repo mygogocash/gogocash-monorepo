@@ -13,7 +13,7 @@ import { useCopy } from "@mobile/i18n/useCopy";
 import { useCustomerAccountResource } from "@mobile/account/customerAccountResource";
 import { resolveMobileSessionAccountScope } from "@mobile/auth/session";
 import { isDesignMixOn } from "@mobile/design/designMix";
-import { ProfileInfoGuideRoute } from "@mobile/screens/guide/profileInfo/ProfileInfoGuideRoute";
+import { ProfileInfoGuideRoute, ProfileInfoSheetHost } from "@mobile/screens/guide/profileInfo/ProfileInfoGuideRoute";
 import { mobileShellLayout, profileHubSubNavItems } from "@mobile/design/webDesignParity";
 import type { ThemeColors } from "@mobile/theme/colorPalettes";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
@@ -123,20 +123,8 @@ export function CustomerProfileDetailScreen({ mode }: { mode: ProfileDetailMode 
   const model = models[mode];
   const { width } = useWindowDimensions();
 
-  // Design mix (owner, 2026-10-16): on a phone, Personal Information is the drawn page (design H).
-  if (mode === "info" && width < mobileShellLayout.desktopBreakpoint && isDesignMixOn("guideProfileInfo")) {
-    return (
-      <ProfileInfoGuideRoute
-        // A new account starts a fresh page: nothing typed for one account carries over.
-        key={resolveMobileSessionAccountScope(session) ?? "signed-out"}
-        profileResource={profileResource}
-        session={session ?? {}}
-      />
-    );
-  }
-
   if (mode === "info") {
-    return (
+    const todaysPage = (
       // `keyboardAware` because this page is the only sub-page with text inputs.
       <ProfileSubPageFrame
         keyboardAware
@@ -155,6 +143,34 @@ export function CustomerProfileDetailScreen({ mode }: { mode: ProfileDetailMode 
             NEXT. Same position the Missing Orders cards hold under its claim form. */}
         <ShortcutCardGroup cards={["terms", "inviteFriends"]} />
       </ProfileSubPageFrame>
+    );
+    if (!isDesignMixOn("guideProfileInfo")) {
+      return todaysPage;
+    }
+    // Design mix (owner, 2026-10-16): on a phone, Personal Information is the drawn page (design H).
+    const drawn = width < mobileShellLayout.desktopBreakpoint;
+    return (
+      <>
+        {drawn ? null : todaysPage}
+        {/* D3 (the founder, 12 Dec 2026): the pop-ups sit above the switch between the
+            two pages, so a fold or a rotation across the desktop line keeps an open one
+            and what is typed in it. A new account starts afresh: nothing typed for one
+            account carries over. */}
+        <ProfileInfoSheetHost
+          key={resolveMobileSessionAccountScope(session) ?? "signed-out"}
+          session={session ?? {}}
+        >
+          {(sheets) =>
+            drawn ? (
+              <ProfileInfoGuideRoute
+                profileResource={profileResource}
+                session={session ?? {}}
+                sheets={sheets}
+              />
+            ) : null
+          }
+        </ProfileInfoSheetHost>
+      </>
     );
   }
 
