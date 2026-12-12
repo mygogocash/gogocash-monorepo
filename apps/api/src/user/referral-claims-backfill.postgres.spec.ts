@@ -62,6 +62,18 @@ interface DryRun {
   answers_without_receipt: number;
 }
 
+/** The dry run's columns, in order: no other column may carry a value out. */
+const DRY_RUN_COLUMNS: readonly (keyof DryRun)[] = [
+  'rows_to_add',
+  'friends',
+  'inviters',
+  'first_credit_utc',
+  'last_credit_utc',
+  'already_recorded',
+  'skipped_inviter_changed',
+  'answers_without_receipt',
+];
+
 interface ClaimRow {
   id: string;
   claimant_id: string;
@@ -127,11 +139,18 @@ function undoQueries(): [string, string] {
   return [statements[0], statements[1]];
 }
 
-function utcSecond(at: Date): string {
-  return `${at.toISOString().slice(0, 19)}Z`;
-}
+/**
+ * The frozen clock while the spec seeds: 12:00 on 11 Dec 2026 in Bangkok. An
+ * answer and its credit then share one instant, as they share one request,
+ * and the dry run's times are known strings. The server's own clock (the
+ * apply's now()) is not frozen.
+ */
+const CREDITED_AT = new Date('2026-12-11T05:00:00.000Z');
 
 const skipReason = postgresTestSkipReason();
+if (process.env.GOGOCASH_TEST_PG === '1' && skipReason !== null) {
+  throw new Error(skipReason);
+}
 const describePostgres = skipReason === null ? describe : describe.skip;
 if (skipReason !== null) {
   console.warn(
@@ -185,10 +204,27 @@ describePostgres('referral claims backfill (#9098) on PostgreSQL 19', () => {
       schema,
     );
     awards = new PostgresQuestTaskAwardsAdapter(pool, schema);
+    // Only Date: the driver, the pool and the lock wait below keep real timers.
+    jest.useFakeTimers({
+      now: CREDITED_AT,
+      doNotFake: [
+        'hrtime',
+        'nextTick',
+        'performance',
+        'queueMicrotask',
+        'setImmediate',
+        'clearImmediate',
+        'setInterval',
+        'clearInterval',
+        'setTimeout',
+        'clearTimeout',
+      ],
+    });
   });
 
   afterAll(async () => {
-    await server?.stop().catch(() => undefined);
+    jest.useRealTimers();
+    await server?.stop();
   });
 
   beforeEach(async () => {
@@ -237,7 +273,11 @@ describePostgres('referral claims backfill (#9098) on PostgreSQL 19', () => {
       client.query<Record<string, string | null>>(inSchema(DRY_RUN_SQL)),
     );
     expect(result.rows).toHaveLength(1);
+    // Read before any conversion: exactly these columns, and no member id in
+    // any value the query printed.
+    expect(result.fields.map((field) => field.name)).toEqual(DRY_RUN_COLUMNS);
     const row = result.rows[0];
+    expect(JSON.stringify(row)).not.toMatch(/[0-9a-f]{24}/);
     const count = (name: keyof DryRun): number => Number(row[name]);
     return {
       rows_to_add: count('rows_to_add'),
@@ -501,29 +541,23 @@ describePostgres('referral claims backfill (#9098) on PostgreSQL 19', () => {
     return result.rows[0].digest ?? 'empty';
   }
 
-  function decidedAtSeconds(seeded: Seeded): string[] {
-    return seeded.added
-      .map((c) => utcSecond(c.written.decided_at as Date))
-      .sort();
-  }
-
   it('counts each credit made before the fix once, and prints no member id', async () => {
-    const seeded = await seedProduction();
-    const seconds = decidedAtSeconds(seeded);
+    await seedProduction();
 
+    // dryRun() checks the raw columns and values for member ids.
     const counted = await dryRun();
 
     expect(counted).toEqual({
       rows_to_add: 4,
       friends: 4,
       inviters: 2,
-      first_credit_utc: seconds[0],
-      last_credit_utc: seconds[seconds.length - 1],
+      // F2's credit, then the frozen clock's (to the second, as printed).
+      first_credit_utc: '2026-12-09T17:00:01Z',
+      last_credit_utc: '2026-12-11T05:00:00Z',
       already_recorded: 1,
       skipped_inviter_changed: 1,
       answers_without_receipt: 2,
     });
-    expect(JSON.stringify(counted)).not.toMatch(/[0-9a-f]{24}/);
   });
 
   it('refuses without the dry run count, or with another count, and writes nothing', async () => {
@@ -559,15 +593,16 @@ describePostgres('referral claims backfill (#9098) on PostgreSQL 19', () => {
     const existingIds = new Set(existing.map((row) => row.id));
     expect(after.filter((row) => existingIds.has(row.id))).toEqual(existing);
     const added = after.filter((row) => !existingIds.has(row.id));
-    expect(added).toHaveLength(4);
+    expect(added.map((row) => row.claimant_id).sort()).toEqual(
+      seeded.added.map((credited) => credited.friend.toHexString()).sort(),
+    );
 
     const writtenAt = added[0].created_at as Date;
     for (const credited of seeded.added) {
       const row = added.find(
         (r) => r.claimant_id === credited.friend.toHexString(),
-      );
-      expect(row).toBeDefined();
-      const { id, created_at, updated_at, ...columns } = row as ClaimRow;
+      ) as ClaimRow;
+      const { id, created_at, updated_at, ...columns } = row;
       const {
         id: writtenId,
         created_at: writtenCreated,
