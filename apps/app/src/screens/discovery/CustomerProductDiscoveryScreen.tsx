@@ -19,6 +19,7 @@ import { useScreenFocused } from "@mobile/navigation/useScreenFocused";
 import { useDirectoryOfferBrowse } from "@mobile/account/useDirectoryOfferBrowse";
 import { isDesignMixOn } from "@mobile/design/designMix";
 import { DISCOVER_GUIDE_WORDS, DiscoverGuide } from "@mobile/screens/guide/discover/DiscoverGuide";
+import { useGuideDirectorySheet } from "@mobile/screens/guide/shops/guideDirectorySheet";
 import {
   DISCOVER_SAMPLES,
   discoverResults,
@@ -85,6 +86,9 @@ export function CustomerProductDiscoveryScreen() {
   const discoverGuide = !homeLayout.isDesktop && isDesignMixOn("guideDiscover");
   const screenFocused = useScreenFocused();
   useSuppressHostedBottomNav(discoverGuide && screenFocused);
+  // The guide's open sheet sits above the layout switch: the guide draws only below the
+  // desktop line (1024), so a crossing unmounts it, and a sheet left open is open again on return.
+  const sortSheet = useGuideDirectorySheet();
   // No product data exists yet: the guide shows the drawing's samples, each on a
   // real shop from today's full shop list (its live rate and page).
   const liveShops = useDirectoryOfferBrowse(discoverGuide);
@@ -367,6 +371,7 @@ export function CustomerProductDiscoveryScreen() {
         products={guideProducts}
         query={searchQuery}
         refreshing={refreshing}
+        sheetState={sortSheet}
         sort={sortBy}
         status={liveShops.status === "idle" ? "loading" : liveShops.status}
         words={DISCOVER_GUIDE_WORDS}
