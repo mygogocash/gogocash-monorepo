@@ -60,7 +60,7 @@ Settings → Apps & Connectors → Advanced → Developer mode on → Create →
 ### Tools
 
 - Curated reads and writes: `admin_whoami`, `list_offers`, `list_withdrawals`, `get_withdrawal_detail`, … (see `src/tool-schemas.ts`).
-- Route catalog (`src/route-catalog.ts`, 365 routes): `admin_catalog` finds the API route behind any admin page, `admin_read` calls a read route and removes personal data from the result (`src/scrub.ts`), `admin_write` calls a write route (writes switch, `confirm: true`, never against production).
+- Route catalog (`src/route-catalog.ts`, 364 routes): `admin_catalog` finds the API route behind any admin page, `admin_read` calls a read route and removes personal data from the result (`src/scrub.ts`), `admin_write` calls a write route (writes switch, `confirm: true`, never against production).
 - Money, admin-access and member-outreach routes (93 in the catalog) run only through `admin_action_prepare` → a person presses Approve → `admin_action_execute`, and only for actions switched on. See "Money, access and outreach actions" below.
 - Every tool carries MCP annotations (`readOnlyHint`, `destructiveHint`), so Claude and ChatGPT ask the person before a write.
 

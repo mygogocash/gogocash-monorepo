@@ -108,7 +108,6 @@ const ROWS: readonly Row[] = [
   ],
   ['GET', '/admin/credit-scores/config', 'read', null],
   ['PUT', '/admin/credit-scores/config', 'money', 'credit_score_override'],
-  ['GET', '/admin/credit-scores/summary', 'read', null],
   ['POST', '/admin/customer-inbox/:threadId/alerts', 'write', null],
   ['DELETE', '/admin/customer-inbox/:threadId/block', 'write', null],
   ['POST', '/admin/customer-inbox/:threadId/block', 'write', null],

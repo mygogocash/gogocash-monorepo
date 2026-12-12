@@ -22,7 +22,8 @@
  * `/involve`), member erasure and merge, market close, sign-in provider and
  * member contact or payout-detail edits, and reads whose content is mostly a
  * member's own words or personal record (support threads, member messages,
- * sign-ins, billing, credit profiles, per-member credit scores, missing-order
+ * sign-ins, billing, credit profiles, credit-score lists and summaries (the
+ * summary takes a member search), missing-order
  * claims, special-point member lists, quest member lists, the MyCashback
  * member directory). Missing-order claims are listed by the
  * redacted list_missing_orders tool instead. See README.md.
@@ -112,7 +113,6 @@ export const ADMIN_ROUTE_CATALOG: readonly AdminRoute[] = [
   r("put_credit_scores_userid_override", "PUT", "/admin/credit-scores/:userId/override", "money", "credit-scores", "override", "credit_score_override"),
   r("get_credit_scores_config", "GET", "/admin/credit-scores/config", "read", "credit-scores", "get config"),
   r("put_credit_scores_config", "PUT", "/admin/credit-scores/config", "money", "credit-scores", "update config", "credit_score_override"),
-  r("get_credit_scores_summary", "GET", "/admin/credit-scores/summary", "read", "credit-scores", "summary"),
   r("post_customer_inbox_threadid_alerts", "POST", "/admin/customer-inbox/:threadId/alerts", "write", "customer-inbox", "set alerts"),
   r("delete_customer_inbox_threadid_block", "DELETE", "/admin/customer-inbox/:threadId/block", "write", "customer-inbox", "unblock"),
   r("post_customer_inbox_threadid_block", "POST", "/admin/customer-inbox/:threadId/block", "write", "customer-inbox", "block"),
