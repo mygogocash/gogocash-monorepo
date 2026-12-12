@@ -40,6 +40,15 @@ export interface OpsAlertInput {
    * single facts of one occurrence.
    */
   readonly table?: readonly (readonly string[])[];
+  /**
+   * Asked right after the ledger claim and again just before the send. A caller
+   * whose alert has moved on while this one waited on the database (the
+   * Postgres monitor's alert changed state again) answers true, and the alert
+   * is dropped unsent with status `failed`. The claim stays, so nothing
+   * replays it: sending news that is out of date is worse than not sending. A
+   * hook that throws counts as false, so it can never hold an alert back.
+   */
+  readonly isStale?: () => boolean;
 }
 
 /** Cheap structural check. Real deliverability is Resend's job, not ours. */
@@ -133,6 +142,24 @@ export class OpsAlertService {
     );
   }
 
+  /** `input.isStale`, with a hook that throws read as "not stale". */
+  private isOvertaken(input: OpsAlertInput): boolean {
+    if (!input.isStale) return false;
+    try {
+      return input.isStale();
+    } catch {
+      return false;
+    }
+  }
+
+  private dropOvertaken(input: OpsAlertInput): OpsAlertResult {
+    // The claim stays, as on any other failure after it (invariant 2).
+    this.logger.warn(
+      `Ops alert ${input.event} was overtaken by a newer one before it was sent; dropping it. Its ledger row stays claimed.`,
+    );
+    return { status: 'failed' };
+  }
+
   async dispatch(input: OpsAlertInput): Promise<OpsAlertResult> {
     try {
       return await this.dispatchEmail(input);
@@ -187,6 +214,8 @@ export class OpsAlertService {
       this.noteSkip(input.event, 'duplicate');
       return { status: 'skipped_duplicate' };
     }
+    // The claim may have waited a long while on the database.
+    if (this.isOvertaken(input)) return this.dropOvertaken(input);
 
     const rendered = renderOpsAlertEvent(
       input.event,
@@ -216,6 +245,8 @@ export class OpsAlertService {
         input.event,
         this.recipient,
       );
+      // The recipient lookup is a database read too: look again before sending.
+      if (this.isOvertaken(input)) return this.dropOvertaken(input);
       ({ providerMessageId } = await this.emailService.sendEmail({
         to,
         subject: rendered.subject,

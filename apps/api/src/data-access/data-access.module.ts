@@ -15,9 +15,9 @@ export const POSTGRES_POOL = Symbol('POSTGRES_POOL');
 
 /**
  * The process's one Postgres alert monitor (#6431), watching that pool. Null
- * while the store is Mongo, and null for a pool stand-in that cannot emit
- * events. `OpsAlertModule` subscribes to it and sends each state change as an
- * ops alert; the monitor itself knows nothing about email.
+ * while the store is Mongo, and null for a pool this module did not open (see
+ * `OPENED_HERE`). `OpsAlertModule` subscribes to it and sends each state change
+ * as an ops alert; the monitor itself knows nothing about email.
  */
 export const POSTGRES_ALERT_MONITOR = Symbol('POSTGRES_ALERT_MONITOR');
 
@@ -30,22 +30,20 @@ interface PostgresAlertMonitorHandle {
 const POSTGRES_ALERT_MONITOR_HANDLE = Symbol('POSTGRES_ALERT_MONITOR_HANDLE');
 
 /**
- * Many specs put a bare object where the pool goes (`{ end }`, `{ query }`).
- * Only a pool that emits events can be watched, so anything else gets no
- * monitor and boots as before.
+ * The pools this module opened itself. Only those are watched. Many specs put
+ * a pool of their own where `POSTGRES_POOL` goes: a bare object (`{ end }`,
+ * `{ query }`), or a real pool of a few connections over a real PostgreSQL. A
+ * pool that small saturates under an ordinary test, and its alert would go out
+ * from every app graph that imports `OpsAlertModule`, into the log lines the
+ * recorded-parity specs compare. In production the pool always comes from the
+ * factory below, so nothing real goes unwatched.
  */
-function canEmitEvents(pool: unknown): pool is Pool {
-  return (
-    typeof pool === 'object' &&
-    pool !== null &&
-    typeof (pool as { on?: unknown }).on === 'function'
-  );
-}
+const OPENED_HERE = new WeakSet<object>();
 
 function attachAlertMonitor(
   pool: Pool | null,
 ): PostgresAlertMonitorHandle | null {
-  if (!canEmitEvents(pool)) return null;
+  if (pool === null || !OPENED_HERE.has(pool)) return null;
   const monitor = new PostgresAlertMonitor();
   return { monitor, detach: attachPostgresPoolMonitor(pool, monitor) };
 }
@@ -78,7 +76,9 @@ function attachAlertMonitor(
         // Lazy require keeps `pg` unloaded on a Mongo boot (#6696 review, L1).
         const { createPostgresPool } =
           require('./postgres/postgres-pool') as typeof import('./postgres/postgres-pool');
-        return createPostgresPool(process.env);
+        const pool = createPostgresPool(process.env);
+        if (pool !== null) OPENED_HERE.add(pool);
+        return pool;
       },
     },
     {

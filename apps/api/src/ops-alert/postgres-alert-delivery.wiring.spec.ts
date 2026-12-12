@@ -1,10 +1,14 @@
+import { EventEmitter } from 'node:events';
+
 import { Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Test, type TestingModule } from '@nestjs/testing';
+import type { Pool } from 'pg';
 
 import { POSTGRES_ALERT_MONITOR } from 'src/data-access/data-access.module';
 import {
   PostgresAlertMonitor,
+  attachPostgresPoolMonitor,
   type PostgresAlertCode,
 } from 'src/data-access/postgres/postgres-monitor';
 import { BrandedEmailRenderer } from 'src/email/branded-email.renderer';
@@ -73,6 +77,48 @@ class MemoryLedger extends AlertLedgerPort {
   markSent(idempotencyKey: string): Promise<void> {
     this.rows.set(idempotencyKey, 'sent');
     return Promise.resolve();
+  }
+}
+
+/**
+ * A pool of one connection that reports to the monitor as pg-pool does: it
+ * emits `release` before the client is back on its idle list, and the monitor
+ * samples one microtask later. A statement takes a macrotask, as a round trip
+ * to the database does, so a loop that never ends cannot starve the test.
+ */
+class OneConnectionPool extends EventEmitter {
+  readonly options = { max: 1 };
+  totalCount = 0;
+  idleCount = 0;
+  waitingCount = 0;
+
+  async use(): Promise<void> {
+    this.totalCount = 1;
+    this.idleCount = 0;
+    this.emit('acquire');
+    await new Promise((resolve) => setImmediate(resolve));
+    this.emit('release');
+    this.idleCount = 1;
+  }
+}
+
+/**
+ * The ledger as production has it: every statement runs on the pool the monitor
+ * watches, so the alert's own claim and sent mark are statements on that pool.
+ */
+class PooledLedger extends MemoryLedger {
+  constructor(private readonly pool: OneConnectionPool) {
+    super();
+  }
+
+  override async claim(row: AlertLedgerClaim): Promise<AlertLedgerClaimResult> {
+    await this.pool.use();
+    return super.claim(row);
+  }
+
+  override async markSent(idempotencyKey: string): Promise<void> {
+    await this.pool.use();
+    return super.markSent(idempotencyKey);
   }
 }
 
@@ -339,21 +385,22 @@ describe('Postgres monitor alerts through OpsAlertService (#6431)', () => {
     const alert = ALERTS[4]; // pg.compute_restart
 
     // Each change comes from a different pool callback, so each is delivered on
-    // its own and reaches the ledger.
+    // its own.
     alert.raise(harness.monitor);
-    await until(() => harness.ledger.claimCalls === 1);
+    await until(() => harness.sendEmail.mock.calls.length === 1);
     alert.clear(harness.monitor);
-    await until(() => harness.ledger.claimCalls === 2);
-    alert.raise(harness.monitor);
-    await until(() => harness.ledger.claimCalls === 3);
-    alert.clear(harness.monitor);
-    await until(() => harness.ledger.claimCalls === 4);
     await until(() => harness.sendEmail.mock.calls.length === 2);
+    // The same two changes again inside the same 10 minutes. This process has
+    // seen both occurrences through, so neither reaches the ledger again.
+    alert.raise(harness.monitor);
+    await settle();
+    alert.clear(harness.monitor);
     // Give a third send, if there were one, time to show before counting.
     await settle();
 
-    // firing, resolved, then the same two again inside the same 10 minutes.
+    // firing and resolved, once each.
     expect(harness.sendEmail).toHaveBeenCalledTimes(2);
+    expect(harness.ledger.claimCalls).toBe(2);
     expect(harness.ledger.rows.size).toBe(2);
 
     // The next bucket opens the gate again.
@@ -702,6 +749,161 @@ describe('Postgres monitor alerts through OpsAlertService (#6431)', () => {
       expect(subjectsSent()).toEqual([
         expect.stringContaining('Database alert'),
       ]);
+    });
+  });
+
+  describe('when a database call never answers', () => {
+    const alert = ALERTS[4]; // pg.compute_restart
+
+    beforeEach(() => {
+      jest.useFakeTimers({ doNotFake: ['setImmediate', 'nextTick'] });
+    });
+
+    const subjectsSent = (): string[] =>
+      harness.sendEmail.mock.calls.map(
+        (call) => (call[0] as { subject: string }).subject,
+      );
+
+    it('lets the next delivery go ahead after three minutes, and the one it overtook sends nothing', async () => {
+      harness = await buildHarness();
+      const error = jest.spyOn(Logger.prototype, 'error').mockImplementation();
+      const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
+      const answer = harness.ledger.holdNextClaim();
+
+      alert.raise(harness.monitor);
+      await until(() => harness.ledger.claimCalls === 1);
+      // It clears while the firing claim still waits for an answer, so the
+      // recovered email is queued behind a delivery that may never finish.
+      alert.clear(harness.monitor);
+      await settle();
+      expect(harness.sendEmail).not.toHaveBeenCalled();
+
+      await jest.advanceTimersByTimeAsync(180_000);
+      await until(() => harness.sendEmail.mock.calls.length === 1);
+      expect(subjectsSent()).toEqual([
+        expect.stringContaining('Database recovered'),
+      ]);
+      expect(error).toHaveBeenCalledWith(
+        expect.stringContaining('did not finish within 180 seconds'),
+      );
+
+      // The stalled claim answers at last. Its firing email would land after
+      // the recovered one, so it is dropped, and its claim stays.
+      answer();
+      await until(() =>
+        warn.mock.calls.some((call) => String(call[0]).includes('overtaken')),
+      );
+      await settle();
+      expect(harness.sendEmail).toHaveBeenCalledTimes(1);
+      expect([...harness.ledger.rows.values()].sort()).toEqual([
+        'claimed',
+        'sent',
+      ]);
+
+      // The retry of the firing alert finds that the alert has moved on.
+      await jest.advanceTimersByTimeAsync(3_600_000);
+      expect(harness.ledger.claimCalls).toBe(2);
+      expect(harness.sendEmail).toHaveBeenCalledTimes(1);
+      expect(jest.getTimerCount()).toBe(0);
+    });
+
+    it('still sends from an abandoned delivery that nothing has overtaken, and only once', async () => {
+      harness = await buildHarness();
+      jest.spyOn(Logger.prototype, 'error').mockImplementation();
+      const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
+      const answer = harness.ledger.holdNextClaim();
+
+      alert.raise(harness.monitor);
+      await until(() => harness.ledger.claimCalls === 1);
+      await jest.advanceTimersByTimeAsync(180_000);
+      expect(harness.sendEmail).not.toHaveBeenCalled();
+
+      // Nothing newer exists for this alert, so the late answer still sends.
+      answer();
+      await until(() => harness.sendEmail.mock.calls.length === 1);
+      expect(subjectsSent()).toEqual([
+        expect.stringContaining('Database alert'),
+      ]);
+
+      // Its retry finds the claim the stalled try took and sends nothing more.
+      await jest.advanceTimersByTimeAsync(3_600_000);
+      expect(harness.sendEmail).toHaveBeenCalledTimes(1);
+      expect(harness.ledger.claimCalls).toBe(2);
+      expect(
+        warn.mock.calls.some((call) =>
+          String(call[0]).includes('was already claimed when retried'),
+        ),
+      ).toBe(true);
+      expect(jest.getTimerCount()).toBe(0);
+    });
+  });
+
+  describe('when the delivery runs on the pool the monitor watches', () => {
+    async function buildOnOnePool(
+      ledger: PooledLedger,
+      pool: OneConnectionPool,
+    ): Promise<void> {
+      harness = await buildHarness(ledger);
+      attachPostgresPoolMonitor(pool as unknown as Pool, harness.monitor);
+    }
+
+    it('claims each occurrence once, though its own statements keep raising and clearing the pool alert', async () => {
+      const pool = new OneConnectionPool();
+      const ledger = new PooledLedger(pool);
+      await buildOnOnePool(ledger, pool);
+
+      // Any statement fills a pool of one connection, and so does every claim,
+      // lookup and sent mark of the alerts that follow.
+      await pool.use();
+      await until(() => harness.sendEmail.mock.calls.length >= 1);
+      for (let round = 0; round < 5; round += 1) await settle();
+      const claimsAtRest = ledger.claimCalls;
+
+      // Without a memory of what it sent, each delivery's own claim raises and
+      // clears the alert again, and the next delivery claims again, for ever.
+      for (let round = 0; round < 10; round += 1) await settle();
+      expect(ledger.claimCalls).toBe(claimsAtRest);
+      // The firing and the recovered occurrence of one window, once each.
+      expect(claimsAtRest).toBeLessThanOrEqual(2);
+      expect(harness.sendEmail.mock.calls.length).toBeLessThanOrEqual(2);
+    });
+
+    it('retries a failing claim on the schedule and gives up, instead of looping', async () => {
+      jest.useFakeTimers({
+        doNotFake: ['setImmediate', 'nextTick', 'queueMicrotask'],
+      });
+      jest.spyOn(Logger.prototype, 'error').mockImplementation();
+      const pool = new OneConnectionPool();
+      const ledger = new PooledLedger(pool);
+      ledger.failClaims = 999;
+      await buildOnOnePool(ledger, pool);
+
+      // A failing claim still runs on the pool, so each try raises and clears
+      // the pool alert, and each of those is a new event to deliver.
+      await pool.use();
+      await until(() => ledger.claimCalls >= 1);
+      for (let round = 0; round < 10; round += 1) await settle();
+      // The firing and the recovered occurrence have each made their first try
+      // and now wait for their timers.
+      expect(ledger.claimCalls).toBeLessThanOrEqual(2);
+      expect(jest.getTimerCount()).toBeLessThanOrEqual(2);
+
+      // Past the last retry (20 seconds, 90 seconds, 5 minutes).
+      for (let step = 0; step < 60; step += 1) {
+        await jest.advanceTimersByTimeAsync(10_000);
+        await settle();
+      }
+      // One try and three retries for each of the two occurrences, at most.
+      expect(ledger.claimCalls).toBeLessThanOrEqual(8);
+      expect(harness.sendEmail).not.toHaveBeenCalled();
+      expect(jest.getTimerCount()).toBe(0);
+
+      const claimsAtRest = ledger.claimCalls;
+      for (let step = 0; step < 30; step += 1) {
+        await jest.advanceTimersByTimeAsync(60_000);
+        await settle();
+      }
+      expect(ledger.claimCalls).toBe(claimsAtRest);
     });
   });
 

@@ -155,6 +155,89 @@ describe('OpsAlertService', () => {
     expect(emailService.sendEmail).not.toHaveBeenCalled();
   });
 
+  describe('an alert its caller says has been overtaken (isStale)', () => {
+    it('is dropped right after its claim: nothing is sent, and the claim stays for good', async () => {
+      const { service, emailService, deliveryModel } = await buildHarness();
+      const warn = jest
+        .spyOn(Logger.prototype, 'warn')
+        .mockImplementation(() => undefined);
+
+      const result = await service.dispatch({
+        event: 'ops.withdrawal.requested',
+        occurrenceId: 'withdrawal-stale-1',
+        isStale: () => true,
+      });
+
+      expect(result.status).toBe('failed');
+      expect(emailService.sendEmail).not.toHaveBeenCalled();
+      // Claimed, and then neither marked sent nor marked failed: a failed row is
+      // the signal for a manual replay, and replaying this one sends old news.
+      expect(deliveryModel.create).toHaveBeenCalledTimes(1);
+      expect(deliveryModel.updateOne).not.toHaveBeenCalled();
+      expect(String(warn.mock.calls[0][0])).toContain(
+        'was overtaken by a newer one before it was sent',
+      );
+      warn.mockRestore();
+    });
+
+    it('is asked again just before the send, because the recipient lookup can take long too', async () => {
+      const { service, emailService, deliveryModel } = await buildHarness();
+      jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+      let asked = 0;
+
+      const result = await service.dispatch({
+        event: 'ops.withdrawal.requested',
+        occurrenceId: 'withdrawal-stale-2',
+        // Current when the claim came back, overtaken by the time of the send.
+        isStale: () => {
+          asked += 1;
+          return asked >= 2;
+        },
+      });
+
+      expect(asked).toBe(2);
+      expect(result.status).toBe('failed');
+      expect(emailService.sendEmail).not.toHaveBeenCalled();
+      expect(deliveryModel.updateOne).not.toHaveBeenCalled();
+    });
+
+    it('is sent as usual while the hook says no, and when the hook itself throws', async () => {
+      const { service, emailService } = await buildHarness();
+
+      const current = await service.dispatch({
+        event: 'ops.withdrawal.requested',
+        occurrenceId: 'withdrawal-stale-3',
+        isStale: () => false,
+      });
+      const broken = await service.dispatch({
+        event: 'ops.withdrawal.requested',
+        occurrenceId: 'withdrawal-stale-4',
+        isStale: () => {
+          throw new Error('the hook broke');
+        },
+      });
+
+      expect(current.status).toBe('sent');
+      expect(broken.status).toBe('sent');
+      expect(emailService.sendEmail).toHaveBeenCalledTimes(2);
+    });
+
+    it('is not asked about a duplicate, which ends before anything could be sent', async () => {
+      const { service, deliveryModel } = await buildHarness();
+      deliveryModel.create.mockRejectedValueOnce({ code: 11000 });
+      const isStale = jest.fn(() => true);
+
+      const result = await service.dispatch({
+        event: 'ops.withdrawal.requested',
+        occurrenceId: 'withdrawal-stale-5',
+        isStale,
+      });
+
+      expect(result.status).toBe('skipped_duplicate');
+      expect(isStale).not.toHaveBeenCalled();
+    });
+  });
+
   it('records batch_size on the ledger for batched alerts', async () => {
     const { service, deliveryModel } = await buildHarness();
 

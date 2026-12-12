@@ -3,6 +3,13 @@ import tls from 'node:tls';
 
 import type pg from 'pg';
 
+import type {
+  OpsAlertInput,
+  OpsAlertResult,
+  OpsAlertService,
+} from 'src/ops-alert/ops-alert.service';
+import { PostgresAlertDeliveryService } from 'src/ops-alert/postgres-alert-delivery.service';
+
 import {
   postgresTestBin,
   postgresTestSkipReason,
@@ -28,7 +35,10 @@ import { createPostgresPool } from './postgres-pool';
  *   compute restart) reaches the monitor with its SQLSTATE `57P01` still on it,
  *   after the pool's error redaction, and raises both the restart alert and the
  *   connection alert;
- * - both alerts clear once the pool has opened new connections.
+ * - both alerts clear once the pool has opened new connections;
+ * - on a pool of one connection (`POSTGRES_POOL_SIZE=1` is allowed), where the
+ *   statements of an alert's own delivery raise and clear the alert they are
+ *   delivering, each occurrence is still delivered once and the traffic stops.
  *
  * TLS matches the production-pool contract spec: the server's certificate is
  * trusted by wrapping `tls.connect` for this file.
@@ -169,6 +179,33 @@ async function waitForLockWaiters(
       throw new Error(`${waiting} of ${count} statements are waiting`);
     }
     await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+}
+
+/**
+ * Resolves once `read` has returned the same number for `quietMs`, and rejects
+ * if it is still changing after `ms`: a loop that never ends fails the test.
+ */
+async function untilQuiet(
+  read: () => number,
+  quietMs: number,
+  ms: number,
+): Promise<void> {
+  const giveUpAt = Date.now() + ms;
+  let last = read();
+  let since = Date.now();
+  for (;;) {
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    const now = read();
+    if (now !== last) {
+      last = now;
+      since = Date.now();
+    } else if (Date.now() - since >= quietMs) {
+      return;
+    }
+    if (Date.now() > giveUpAt) {
+      throw new Error(`still changing after ${ms} ms (now ${now})`);
+    }
   }
 }
 
@@ -333,6 +370,51 @@ describeLive(
         'pg.connection_errors',
         'resolved',
       ]);
+    });
+
+    it('delivers each occurrence once when the alert delivery runs on a pool of one connection', async () => {
+      // The ledger's statements run on the pool the monitor watches. On a pool
+      // of one connection every statement fills the pool, so the claim and the
+      // sent mark of an alert raise and clear the alert they are delivering, and
+      // each change is a new event with a new delivery of its own.
+      const single = openProductionPool(appUrl, '1');
+      const seen: PostgresAlertEvent[] = [];
+      const monitor = new PostgresAlertMonitor({
+        // One reading of the clock keeps every event in one ten minute window.
+        now: () => new Date('2026-12-12T10:01:00.000Z'),
+        onAlert: (event) => seen.push(event),
+      });
+      const delivered: string[] = [];
+      const opsAlerts = {
+        dispatch: async (input: OpsAlertInput): Promise<OpsAlertResult> => {
+          await single.query('SELECT 1'); // the ledger claim
+          delivered.push(`${input.event} ${input.occurrenceId}`);
+          await single.query('SELECT 1'); // the sent mark
+          return { status: 'sent' };
+        },
+      } as unknown as OpsAlertService;
+      const delivery = new PostgresAlertDeliveryService(opsAlerts, monitor);
+      const stopWatching = attachPostgresPoolMonitor(single, monitor);
+      delivery.onModuleInit();
+      try {
+        await single.query('SELECT 1');
+        await untilQuiet(() => seen.length + delivered.length, 600, 8_000);
+
+        // The firing and the recovered occurrence of the window, once each.
+        expect(delivered.length).toBeGreaterThanOrEqual(1);
+        expect(delivered.length).toBeLessThanOrEqual(2);
+        expect(new Set(delivered).size).toBe(delivered.length);
+        // The deliveries' own statements moved the alert more often than they
+        // delivered it: the feedback this test is about really happened.
+        expect(seen.length).toBeGreaterThan(delivered.length + 2);
+        expect(seen.every((event) => event.code === 'pg.pool_exhausted')).toBe(
+          true,
+        );
+      } finally {
+        delivery.onModuleDestroy();
+        stopWatching();
+        await within(single.end(), 10_000, 'pool of one end');
+      }
     });
   },
 );

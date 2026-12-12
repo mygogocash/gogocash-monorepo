@@ -15,7 +15,7 @@ import {
 } from 'src/data-access/postgres/postgres-monitor';
 
 import type { OpsAlertVars } from './ops-alert-event.catalog';
-import { OpsAlertService } from './ops-alert.service';
+import { OpsAlertService, type OpsAlertStatus } from './ops-alert.service';
 
 /**
  * Alerts that move in the same ten minutes share one occurrence, whichever
@@ -33,6 +33,22 @@ const BUCKET_MS = 10 * 60 * 1000;
  */
 const RETRY_DELAYS_MS: readonly number[] = [20_000, 90_000, 300_000];
 
+/**
+ * The longest one dispatch may hold its code's line. A healthy one takes well
+ * under two minutes even on a slow database: the ledger claim, the admin
+ * lookup and the sent mark can each wait out the 15 second statement timeout,
+ * and the mail transport gives up after about ten seconds. Three minutes only
+ * ever cuts one that is stuck.
+ */
+const TURN_DEADLINE_MS = 3 * 60 * 1000;
+
+/**
+ * How long this process remembers what it did about an occurrence. An
+ * occurrence lives in one ten minute window and its longest retry wait is five
+ * minutes, so half an hour is well past both.
+ */
+const OCCURRENCE_MEMORY_MS = 30 * 60 * 1000;
+
 /** `2026-12-12T10:07:31.000Z` -> `2026-12-12T10:00Z`. */
 function bucketStartOf(timestamp: string): string {
   const parsed = Date.parse(timestamp);
@@ -40,6 +56,27 @@ function bucketStartOf(timestamp: string): string {
   return new Date(Math.floor(at / BUCKET_MS) * BUCKET_MS)
     .toISOString()
     .replace(/:\d{2}\.\d{3}Z$/, 'Z');
+}
+
+/** What the ledger keys on, with the alert code: a state in one window. */
+function occurrenceIdOf(event: PostgresAlertEvent): string {
+  return `${event.state}:${bucketStartOf(event.timestamp)}`;
+}
+
+function occurrenceKeyOf(event: PostgresAlertEvent): string {
+  return `${event.code}|${occurrenceIdOf(event)}`;
+}
+
+/** What this process has done about one occurrence (see `occurrences`). */
+interface OccurrenceRecord {
+  /** Dispatches started for it, the first one included. */
+  attempts: number;
+  /** The ledger holds it: sent, or claimed by another try or process. */
+  settled: boolean;
+  /** A failed dispatch has a retry timer pending. */
+  waiting: boolean;
+  /** For pruning only. */
+  touchedAt: number;
 }
 
 /**
@@ -68,6 +105,11 @@ function bucketStartOf(timestamp: string): string {
  * scheduler stops checking in. It only works where `OPS_HEARTBEAT_PING_URL`
  * reaches the process, and `docs/runbooks/postgres-alerts.md` says where that
  * stands on Cloudflare.
+ *
+ * The statements of a delivery run on the pool the monitor watches, so they
+ * can move the monitor themselves: any statement saturates a pool of one
+ * connection, and each change of state is a new event with a new delivery.
+ * `occurrences` is what stops that from feeding itself.
  */
 @Injectable()
 export class PostgresAlertDeliveryService
@@ -75,7 +117,8 @@ export class PostgresAlertDeliveryService
 {
   private readonly logger = new Logger(PostgresAlertDeliveryService.name);
   private unsubscribe: (() => void) | null = null;
-  private readonly retryTimers = new Set<NodeJS.Timeout>();
+  /** At most one pending retry per occurrence (see `scheduleRetry`). */
+  private readonly retryTimers = new Map<string, NodeJS.Timeout>();
   private stopped = false;
   /**
    * The newest event this process has been handed for each alert code. A
@@ -85,7 +128,10 @@ export class PostgresAlertDeliveryService
    * corrects it. So when its turn comes, a delivery of anything but the newest
    * event for its code is dropped.
    */
-  private readonly newestSequence = new Map<PostgresAlertCode, number>();
+  private readonly newest = new Map<
+    PostgresAlertCode,
+    { readonly event: PostgresAlertEvent; readonly sequence: number }
+  >();
   private sequence = 0;
   /**
    * The tail of the deliveries of each alert code. A delivery waits on the
@@ -95,11 +141,21 @@ export class PostgresAlertDeliveryService
    * "firing" for an alert that has recovered. Deliveries of one code therefore
    * run one after another, and the check runs when a delivery's turn comes, so
    * an event the alert has moved past by then is dropped. A code has no more
-   * than one entry, and every step of a delivery has its own timeout (the pool's
-   * connect and statement timeouts, the mail transport's), so a turn cannot hold
-   * the line forever.
+   * than one entry. A turn that is still running after `TURN_DEADLINE_MS` is
+   * given up on (see `dispatchWithinDeadline`), so a database call that never
+   * answers cannot hold the line for ever.
    */
   private readonly lines = new Map<PostgresAlertCode, Promise<void>>();
+  /**
+   * What this process has done about each occurrence (an alert code, a state
+   * and a ten minute window), kept for half an hour. `deliver` reads it before
+   * it touches the database, so an occurrence costs at most four dispatches
+   * (the first and three retries) and one ledger claim that succeeds, however
+   * many events ask for it and however long the alert keeps changing state.
+   * The ledger still decides across processes; this is only what keeps one
+   * process from asking it again and again.
+   */
+  private readonly occurrences = new Map<string, OccurrenceRecord>();
 
   constructor(
     private readonly opsAlerts: OpsAlertService,
@@ -129,25 +185,22 @@ export class PostgresAlertDeliveryService
     this.stopped = true;
     this.unsubscribe?.();
     this.unsubscribe = null;
-    for (const timer of this.retryTimers) clearTimeout(timer);
+    for (const timer of this.retryTimers.values()) clearTimeout(timer);
     this.retryTimers.clear();
+    this.occurrences.clear();
   }
 
   /** Takes one event from the monitor: it becomes the newest for its code. */
   private accept(event: PostgresAlertEvent): void {
     this.sequence += 1;
-    this.newestSequence.set(event.code, this.sequence);
-    this.enqueue(event, 0, this.sequence);
+    this.newest.set(event.code, { event, sequence: this.sequence });
+    this.enqueue(event, this.sequence);
   }
 
   /** Puts one delivery at the end of its code's line (see `lines`). */
-  private enqueue(
-    event: PostgresAlertEvent,
-    retriesDone: number,
-    sequence: number,
-  ): void {
+  private enqueue(event: PostgresAlertEvent, sequence: number): void {
     const turn = (this.lines.get(event.code) ?? Promise.resolve()).then(() =>
-      this.deliver(event, retriesDone, sequence),
+      this.deliver(event, sequence),
     );
     // `deliver` handles its own failures; this keeps the line alive, and says
     // so, if one ever escapes.
@@ -163,14 +216,82 @@ export class PostgresAlertDeliveryService
 
   private async deliver(
     event: PostgresAlertEvent,
-    retriesDone: number,
     sequence: number,
   ): Promise<void> {
     if (this.stopped) return;
     // The alert has changed state since this event was handed over (it
     // recovered, or fired again): what this event says is out of date.
-    if (this.newestSequence.get(event.code) !== sequence) return;
-    let delivered = true;
+    if (this.newest.get(event.code)?.sequence !== sequence) return;
+
+    const key = occurrenceKeyOf(event);
+    const record = this.recordFor(key);
+    // Nothing below may reach the database for an occurrence this process has
+    // seen through. Settled: the ledger holds it. Waiting: its retry timer
+    // brings the newest event back. Out of attempts: it was given up.
+    if (
+      record.settled ||
+      record.waiting ||
+      record.attempts > RETRY_DELAYS_MS.length
+    ) {
+      return;
+    }
+
+    record.attempts += 1;
+    const retriesDone = record.attempts - 1;
+    const status = await this.dispatchWithinDeadline(event, sequence);
+    // Only `failed` is worth another try: `sent`, `skipped_duplicate` (another
+    // process or an earlier try has it) and `skipped_not_configured` (no ops
+    // mailbox) all end here.
+    //
+    // A retry can only help when the ledger could not be reached, which is
+    // what a database outage does: no claim was taken, so the same occurrence
+    // can be claimed later. A failure after the claim (the render, the admin
+    // lookup, the mail transport) is kept by the ledger on purpose
+    // (`ops-alert.service.ts`, invariant 2: at most once per occurrence). The
+    // retry then finds the claim and ends as `skipped_duplicate`, without
+    // sending, and the `failed` row in `ops_alert_deliveries` is the signal
+    // for a manual replay. A retry that ends that way may also mean another
+    // process sent it, so the line below says what to check and does not
+    // claim a loss.
+    if (status === 'skipped_duplicate' && retriesDone > 0) {
+      this.logger.warn(
+        `Database alert ${event.code} (${event.state}) was already claimed when retried. If no email arrived, an earlier try failed after taking the claim: see its failed row in ops_alert_deliveries. It is not replayed automatically.`,
+      );
+    }
+    if (status === 'sent' || status === 'skipped_duplicate') {
+      record.settled = true;
+    }
+    if (status !== 'failed') return;
+
+    const delayMs = RETRY_DELAYS_MS[retriesDone];
+    if (delayMs === undefined) {
+      this.logger.error(
+        `Database alert ${event.code} (${event.state}) was not delivered after ${retriesDone} retries.`,
+      );
+      return;
+    }
+    this.scheduleRetry(key, event.code, record, delayMs);
+  }
+
+  /**
+   * One `dispatch`, given up on after `TURN_DEADLINE_MS`, so a database call
+   * that never answers cannot hold the line. A pool query cannot be cancelled,
+   * so the abandoned dispatch keeps running and is told, through `isStale`,
+   * when it has been overtaken: it then sends nothing. Without that it could
+   * wake up after the delivery that went ahead of it and put the old state on
+   * top of the new one. One that is still the newest event of its code may
+   * still send, and the ledger claim keeps that to once.
+   */
+  private async dispatchWithinDeadline(
+    event: PostgresAlertEvent,
+    sequence: number,
+  ): Promise<OpsAlertStatus> {
+    let abandoned = false;
+    let deadline: NodeJS.Timeout | undefined;
+    const expired = new Promise<'expired'>((resolve) => {
+      deadline = setTimeout(() => resolve('expired'), TURN_DEADLINE_MS);
+      deadline.unref();
+    });
     try {
       const vars: OpsAlertVars = {
         pgState: event.state,
@@ -180,49 +301,73 @@ export class PostgresAlertDeliveryService
         pgDetail: event.message,
         occurredAt: event.timestamp,
       };
-      const { status } = await this.opsAlerts.dispatch({
-        event: event.code,
-        occurrenceId: `${event.state}:${bucketStartOf(event.timestamp)}`,
-        vars,
-      });
-      // Only `failed` is worth another try: `sent`, `skipped_duplicate` (another
-      // process or an earlier try has it) and `skipped_not_configured` (no ops
-      // mailbox) all end here.
-      //
-      // A retry can only help when the ledger could not be reached, which is
-      // what a database outage does: no claim was taken, so the same occurrence
-      // can be claimed later. A failure after the claim (the render, the admin
-      // lookup, the mail transport) is kept by the ledger on purpose
-      // (`ops-alert.service.ts`, invariant 2: at most once per occurrence). The
-      // retry then finds the claim and ends as `skipped_duplicate`, without
-      // sending, and the `failed` row in `ops_alert_deliveries` is the signal
-      // for a manual replay. A retry that ends that way may also mean another
-      // process sent it, so the line below says what to check and does not
-      // claim a loss.
-      if (status === 'skipped_duplicate' && retriesDone > 0) {
-        this.logger.warn(
-          `Database alert ${event.code} (${event.state}) was already claimed when retried. If no email arrived, an earlier try failed after taking the claim: see its failed row in ops_alert_deliveries. It is not replayed automatically.`,
+      const outcome = await Promise.race([
+        this.opsAlerts.dispatch({
+          event: event.code,
+          occurrenceId: occurrenceIdOf(event),
+          vars,
+          isStale: () =>
+            abandoned && this.newest.get(event.code)?.sequence !== sequence,
+        }),
+        expired,
+      ]);
+      if (outcome === 'expired') {
+        abandoned = true;
+        this.logger.error(
+          `Database alert ${event.code} (${event.state}) did not finish within ${TURN_DEADLINE_MS / 1000} seconds; the next one for this alert goes ahead of it.`,
         );
+        return 'failed';
       }
-      delivered = status !== 'failed';
+      return outcome.status;
     } catch {
-      delivered = false;
+      return 'failed';
+    } finally {
+      clearTimeout(deadline);
     }
-    if (delivered) return;
+  }
 
-    const delayMs = RETRY_DELAYS_MS[retriesDone];
-    if (delayMs === undefined) {
-      this.logger.error(
-        `Database alert ${event.code} (${event.state}) was not delivered after ${retriesDone} retries.`,
-      );
-      return;
-    }
+  /**
+   * The next try of an occurrence whose dispatch failed. While the timer is
+   * pending the occurrence is `waiting`, and `deliver` holds back every event
+   * for it. When the timer fires, the newest event of the code goes out if it
+   * is still for this occurrence. If the alert has moved on, the retry would
+   * send news that is out of date, so nothing is sent.
+   */
+  private scheduleRetry(
+    key: string,
+    code: PostgresAlertCode,
+    record: OccurrenceRecord,
+    delayMs: number,
+  ): void {
+    if (this.stopped) return;
+    record.waiting = true;
     const timer = setTimeout(() => {
-      this.retryTimers.delete(timer);
-      this.enqueue(event, retriesDone + 1, sequence);
+      this.retryTimers.delete(key);
+      record.waiting = false;
+      const newest = this.newest.get(code);
+      if (newest && occurrenceKeyOf(newest.event) === key) {
+        this.enqueue(newest.event, newest.sequence);
+      }
     }, delayMs);
     // A pending retry must not hold a shutting-down process open.
     timer.unref();
-    this.retryTimers.add(timer);
+    this.retryTimers.set(key, timer);
+  }
+
+  /** The record of one occurrence, with the ones past their memory dropped. */
+  private recordFor(key: string): OccurrenceRecord {
+    const now = Date.now();
+    let record = this.occurrences.get(key);
+    if (!record) {
+      for (const [other, entry] of this.occurrences) {
+        if (now - entry.touchedAt > OCCURRENCE_MEMORY_MS) {
+          this.occurrences.delete(other);
+        }
+      }
+      record = { attempts: 0, settled: false, waiting: false, touchedAt: now };
+      this.occurrences.set(key, record);
+    }
+    record.touchedAt = now;
+    return record;
   }
 }
