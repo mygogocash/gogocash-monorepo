@@ -6,6 +6,7 @@ import type {
 } from "react";
 
 import { FrameIcon, type FrameIconName } from "../frame/frameIcons";
+import { isLoopoThemeOn } from "../loopoTheme";
 import { PRESS } from "./interactiveMotion";
 
 /**
@@ -66,14 +67,31 @@ function isTextVariant(variant: ButtonVariant) {
   return variant.startsWith("text");
 }
 
+/**
+ * A boxed look in the Loopo look (`loopo` piece): Loopo's pill button
+ * (`components/button.tsx`, Ingot UI, MIT), its corners fully round and
+ * the filled looks on Loopo's button shadow. Colours stay the card's.
+ */
+function loopoLook(variant: ButtonVariant): string {
+  const pill = VARIANT_CLASSES[variant].replace(
+    "rounded-ggc-md",
+    "rounded-ggc-pill",
+  );
+  return variant === "primary" || variant === "danger"
+    ? `${pill} shadow-ggc-selected`
+    : pill;
+}
+
 /** The class string for a look and size, for the rare control that is not a Button. */
 export function buttonClasses(
   variant: ButtonVariant = "primary",
   size: ButtonSize = "md",
 ): string {
-  return isTextVariant(variant)
-    ? `${VARIANT_CLASSES[variant]} ${PRESS} ${FOCUS}`
-    : `${VARIANT_CLASSES[variant]} ${SIZE_CLASSES[size]} ${PRESS} ${FOCUS}`;
+  if (isTextVariant(variant)) {
+    return `${VARIANT_CLASSES[variant]} ${PRESS} ${FOCUS}`;
+  }
+  const look = isLoopoThemeOn() ? loopoLook(variant) : VARIANT_CLASSES[variant];
+  return `${look} ${SIZE_CLASSES[size]} ${PRESS} ${FOCUS}`;
 }
 
 type LookProps = {
