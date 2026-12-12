@@ -117,6 +117,70 @@ export interface ReferredByLookup {
  */
 export type InviterRow = MergeLinkRow & { referred_by?: unknown };
 
+/** One member's {@link InviterRow} by id, or null for no member. */
+export type InviterRowRead = (id: Types.ObjectId) => Promise<InviterRow | null>;
+
+/** One member's `_id`, `referred_by` and merge pointer, read raw. */
+function readInviterRow(
+  userModel: ReferredByLookup,
+  id: Types.ObjectId,
+): Promise<InviterRow | null> {
+  return userModel
+    .findById(id)
+    .select('_id referred_by merged_into_user_id')
+    .lean()
+    .exec() as Promise<InviterRow | null>;
+}
+
+/** `load`, asked at most once per id: a later ask gets the first answer. */
+function onceEach(load: InviterRowRead): InviterRowRead {
+  const rows = new Map<string, Promise<InviterRow | null>>();
+  return (id) => {
+    const key = id.toHexString();
+    let row = rows.get(key);
+    if (!row) {
+      row = load(id);
+      rows.set(key, row);
+    }
+    return row;
+  };
+}
+
+/**
+ * The inviter rows one decision reads, each member at most once (#9096).
+ * The kept-account lookup and the loop walk take the same rows, so the walk
+ * never reads again an account the lookup has read, and both judge the same
+ * row. Make one per friend or claim: the write's own re-walk reads afresh.
+ */
+export function inviterRows(userModel: ReferredByLookup): InviterRowRead {
+  return onceEach((id) => readInviterRow(userModel, id));
+}
+
+/**
+ * The account an inviter id names once merges are followed (#9096): the
+ * kept account's id when the inviter was merged into another account,
+ * otherwise `inviterId` exactly as given. An id with no account behind it,
+ * or a value that is not an id, also comes back unchanged, for the caller's
+ * own rule on an unknown inviter.
+ *
+ * A claim's inviter and a referral code's owner go through this before the
+ * loop guard walks from them and before anything is written, so a closed
+ * account is never recorded as an inviter and a loop that closes only
+ * through the kept account is still caught. A merge link that cannot be
+ * followed throws `MergedAccountUnresolvedError`; never read it as "not
+ * merged". `rows` are the decision's {@link inviterRows}; the walk after it
+ * reads through the same ones (`referredByReaderFrom(rows)`).
+ */
+export async function keptInviterId(
+  rows: InviterRowRead,
+  inviterId: string,
+): Promise<string> {
+  const start = storedObjectId(inviterId.trim());
+  if (!start) return inviterId;
+  const kept = await resolveMergedUserId(start, rows);
+  return kept.equals(start) ? inviterId : kept.toHexString();
+}
+
 /**
  * One hop of the walk against the member collection: `_id`, `referred_by`
  * and the merge pointer only, never the rest of the member.
@@ -129,20 +193,17 @@ export type InviterRow = MergeLinkRow & { referred_by?: unknown };
  * followed throws, so the walk fails closed. Each walk reads a row once.
  */
 export function referredByReader(userModel: ReferredByLookup): ReferredByRead {
-  const rows = new Map<string, Promise<InviterRow | null>>();
-  const read = (id: Types.ObjectId): Promise<InviterRow | null> => {
-    const key = id.toHexString();
-    let row = rows.get(key);
-    if (!row) {
-      row = userModel
-        .findById(id)
-        .select('_id referred_by merged_into_user_id')
-        .lean()
-        .exec() as Promise<InviterRow | null>;
-      rows.set(key, row);
-    }
-    return row;
-  };
+  return referredByReaderFrom((id) => readInviterRow(userModel, id));
+}
+
+/**
+ * {@link referredByReader} over any one-member read that returns the same
+ * row, merge pointer raw. The admin attribution repair reads members through
+ * its own store, inside its transaction, and its walk follows merges the
+ * same way (#9096).
+ */
+export function referredByReaderFrom(load: InviterRowRead): ReferredByRead {
+  const read = onceEach(load);
   return async (userId: string) => {
     if (!Types.ObjectId.isValid(userId)) return null;
     const row = await read(new Types.ObjectId(userId));

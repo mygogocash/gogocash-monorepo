@@ -622,6 +622,112 @@ describePostgres(
         expectShortRefWarning(warnings, closed, [friend, closed, inviter]);
       });
 
+      /*
+       * #9096: the claim names an inviter whose account was merged into
+       * another one while it waited. The approval checks and writes the kept
+       * account, and the join points name it. The claim row keeps the
+       * inviter it was filed with.
+       */
+      describe('an inviter whose account was merged into another one (#9096)', () => {
+        const now = new Date('2026-11-07T00:00:00.000Z');
+
+        async function mergeInto(closed: string, kept: string): Promise<void> {
+          await pool.query(
+            `UPDATE "${schema}".users SET merged_into_user_id = $2 WHERE id = $1`,
+            [closed, kept],
+          );
+        }
+
+        it('records the account the inviter was merged into and queues its join points', async () => {
+          const adapter = new PostgresAdminReferralsAdapter(getPool(), schema);
+          const kept = await seedUser({ username: 'MergedInviterKept' });
+          const closed = await seedUser({ username: 'MergedInviterClosed' });
+          const friend = await seedUser({ username: 'MergedInviterFriend' });
+          await mergeInto(closed, kept);
+          const claimId = await seedPendingClaim(friend, closed);
+
+          const result = await adapter.settleClaim(
+            { adminId: 'admin-1', approve: true, claimId, now },
+            () => undefined,
+          );
+
+          expect(result).toEqual({ settled: true, status: 'approved' });
+          expect(await afterApproval(claimId, friend)).toMatchObject({
+            status: 'approved',
+            referredBy: kept,
+            outbox: 1,
+          });
+          const outbox = await pool.query<{ payload: Record<string, unknown> }>(
+            `SELECT payload FROM "${schema}".quest_outbox`,
+          );
+          expect(outbox.rows[0]?.payload.referrer_id).toBe(kept);
+          const claim = await pool.query<{ inviter_id: string }>(
+            `SELECT inviter_id FROM "${schema}".referralclaims WHERE id = $1`,
+            [claimId],
+          );
+          expect(claim.rows[0]?.inviter_id).toBe(closed);
+        });
+
+        it('refuses a loop that closes only through the account the inviter was merged into', async () => {
+          const adapter = new PostgresAdminReferralsAdapter(getPool(), schema);
+          const friend = await seedUser({ username: 'KeptLoopFriend' });
+          const kept = await seedUser({
+            username: 'KeptLoopKept',
+            referredBy: friend,
+          });
+          const closed = await seedUser({ username: 'KeptLoopClosed' });
+          await mergeInto(closed, kept);
+          const claimId = await seedPendingClaim(friend, closed);
+
+          const result = await adapter.settleClaim(
+            { adminId: 'admin-1', approve: true, claimId, now },
+            () => undefined,
+          );
+
+          expect(result).toEqual({ settled: false, status: 'referral_cycle' });
+          expect(await afterApproval(claimId, friend)).toEqual(untouched);
+        });
+
+        it('refuses an inviter merged into the friend as a self referral', async () => {
+          const adapter = new PostgresAdminReferralsAdapter(getPool(), schema);
+          const friend = await seedUser({ username: 'SelfMergeFriend' });
+          const closed = await seedUser({ username: 'SelfMergeClosed' });
+          await mergeInto(closed, friend);
+          const claimId = await seedPendingClaim(friend, closed);
+
+          const result = await adapter.settleClaim(
+            { adminId: 'admin-1', approve: true, claimId, now },
+            () => undefined,
+          );
+
+          expect(result).toEqual({ settled: false, status: 'self_referral' });
+          expect(await afterApproval(claimId, friend)).toEqual(untouched);
+        });
+
+        it('fails closed when the inviter holds a merge pointer the import kept raw', async () => {
+          const adapter = new PostgresAdminReferralsAdapter(getPool(), schema);
+          const friend = await seedUser({ username: 'RawInviterFriend' });
+          const closed = await seedUser({ username: 'RawInviterClosed' });
+          await pool.query(
+            `UPDATE "${schema}".users
+             SET merged_into_user_id_raw = '"closed by support"'::jsonb
+             WHERE id = $1`,
+            [closed],
+          );
+          const claimId = await seedPendingClaim(friend, closed);
+          const warnings: string[] = [];
+
+          const result = await adapter.settleClaim(
+            { adminId: 'admin-1', approve: true, claimId, now },
+            (line) => warnings.push(line),
+          );
+
+          expect(result).toEqual({ settled: false, status: 'referral_cycle' });
+          expect(await afterApproval(claimId, friend)).toEqual(untouched);
+          expectShortRefWarning(warnings, closed, [friend, closed]);
+        });
+      });
+
       it('takes back the inviter it wrote when a merge link breaks beside the write', async () => {
         const adapter = new PostgresAdminReferralsAdapter(getPool(), schema);
         const friend = await seedUser({ username: 'BreaksLaterFriend' });
