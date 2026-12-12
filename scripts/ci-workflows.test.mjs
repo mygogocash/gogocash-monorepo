@@ -1516,12 +1516,12 @@ test('ci-gate waits on both app jobs and all three admin jobs, with no serial ad
   const gate = jobBlock(read(CI), 'ci-gate');
   const needs = gateDependencies(gate);
   const results = gateResultReferences(gate);
-  for (const job of ['app', 'admin-typecheck', 'admin-lint', 'admin-test']) {
+  for (const job of ['app', 'app-checks', 'admin-typecheck', 'admin-lint', 'admin-test']) {
     assert.ok(needs.includes(job), `ci-gate must need ${job}`);
     assert.ok(results.includes(job), `ci-gate must inspect the ${job} result`);
   }
   assert.ok(!needs.includes('admin'), 'the serial admin job is gone, so ci-gate must not need it');
-  assert.ok(!needs.includes('app-typecheck'), 'the app type check is folded back into the app job');
+  assert.ok(!needs.includes('app-typecheck'), 'the app type check runs in app-checks, beside the tests (GGC-2237)');
 });
 
 // #7345: admin tests read API source and a few shared files as text. #7330
@@ -1662,12 +1662,14 @@ test('preview promote is batched hourly and promotes the newest release-ready ma
 });
 
 test('app tests are three shards plus a merge that enforces coverage without the shard env', () => {
-  const app = jobBlock(read(CI), 'app');
-  const typecheck = app.indexOf('npm run typecheck -w @gogocash/mobile');
-  assert.ok(
-    typecheck > 0 && typecheck < app.indexOf('Run app test shards'),
-    'the app job must run tsc before the shards, so a failing tsc fails the gate',
-  );
+  const ci = read(CI);
+  const app = jobBlock(ci, 'app');
+  // tsc and oxlint run in app-checks, beside the shards, on the same paths;
+  // CI gate needs both jobs, so a failing tsc still fails the gate (GGC-2237).
+  const checks = jobBlock(ci, 'app-checks');
+  assert.ok(runLines(checks).includes('npm run typecheck -w @gogocash/mobile'), 'app-checks must run tsc');
+  assert.equal(ciJobIf(ci, 'app-checks'), ciJobIf(ci, 'app'), 'app-checks runs exactly when the app tests run');
+  assert.doesNotMatch(checks, /continue-on-error/, 'no app-checks step may continue on error');
   const steps = app.split(/\n(?=      - )/);
   const shard = steps.find((step) => step.includes('--shard='));
   const merge = steps.find((step) => step.includes('--merge-reports='));
@@ -2611,7 +2613,7 @@ test('ci.yml and pre-push run oxlint for the app and every package with a lint s
   const appScripts = JSON.parse(read('apps/app/package.json')).scripts;
   assert.match(appScripts['lint:ci'] ?? '', /^oxlint\b/, 'the app must have a lint:ci script that runs oxlint');
   assert.doesNotMatch(appScripts['lint:ci'], /--fix\b/, 'the app lint:ci must not change files');
-  assert.ok(runLines(jobBlock(ci, 'app')).includes('npm run lint:ci -w @gogocash/mobile'), 'the app job must run oxlint');
+  assert.ok(runLines(jobBlock(ci, 'app-checks')).includes('npm run lint:ci -w @gogocash/mobile'), 'the app-checks job must run oxlint');
   assert.match(hook, /^\s*run '[^']+'\s+npm run lint:ci -w @gogocash\/mobile\s*$/m, 'pre-push must run the app oxlint');
 });
 

@@ -3,7 +3,7 @@ type: Index
 title: Delivery
 description: Environments, hosts, deploy lanes, and what can ship over the air.
 tags: [audience:internal, delivery]
-timestamp: 2026-08-27T08:45:00+07:00
+timestamp: 2026-12-12T00:00:00Z
 ---
 
 # Delivery
@@ -20,7 +20,7 @@ the `.githooks/` git hooks stay load-bearing — no longer the only gate. See
 
 ## Concepts
 
-- [production-cutover-status](./production-cutover-status.md) — Canonical production is Railway. DNS cutover is done; cron ownership and Cloud Run scale-to-zero still need founder close-out.
+- [production-cutover-status](./production-cutover-status.md) — Live production runs on Cloudflare Workers and Containers (Singapore) with Neon PostgreSQL 19; the four retired Railway services were deleted on 10 Dec 2026. Founder close-out: delete the last two Railway archive services after about 17 Dec 2026, and confirm Cloud Run stays at scale-to-zero.
 - [kill-switches](./kill-switches.md) — ⚠️ emergency brakes and the never-two-schedulers rule
 - [environments](./environments.md) — Canonical hostnames for dev, staging, and production. Hyphens, not dots.
 - [media-buckets](./media-buckets.md) — ⚠️ the staging R2 bucket is load-bearing for production
