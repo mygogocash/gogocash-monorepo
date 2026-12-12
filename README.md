@@ -281,6 +281,10 @@ npm run typecheck
 npm run test
 ```
 
+On a branch that changes `package-lock.json`, install with `npm ci` instead: Bun runs
+install scripts by package name, npm by exact version (see
+[`knowledge/platform/workspaces.md`](knowledge/platform/workspaces.md)).
+
 `.githooks/` is where enforcement actually lives:
 
 | Hook | Gates |

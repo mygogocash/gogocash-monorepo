@@ -63,7 +63,9 @@ gh api repos/mygogocash/gogocash-monorepo --jq .permissions.push   # true
   lockfile that does not match `package.json` is a bug to fix, not a retry:
   `bun install` fails on it like `npm ci`. Add or bump dependencies with npm,
   not `bun add` (Bun refuses it): `package-lock.json` is still the only
-  lockfile. Never symlink `node_modules`
+  lockfile. On a branch that changes `package-lock.json`, run `npm ci` instead:
+  Bun runs install scripts by package name, npm by exact version, and delete
+  `bun.lock` and `bun.lockb` before any `bun install`. Never symlink `node_modules`
   to another worktree: its workspace links
   (`@gogocash/contracts -> ../../packages/contracts`) then resolve to that
   worktree's source, so the gate tests code that is not yours.
