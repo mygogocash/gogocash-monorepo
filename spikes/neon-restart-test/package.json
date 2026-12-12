@@ -1,6 +1,7 @@
 {
   "name": "neon-restart-test",
   "private": true,
+  "license": "UNLICENSED",
   "type": "module",
   "description": "Stage 0 of the Neon move (#6342): 50 forced compute restarts on a throwaway Neon project while a loop writes ledger-shaped transactions with unique keys. Not part of the product; nothing here is imported by apps/ or packages/.",
   "engines": {

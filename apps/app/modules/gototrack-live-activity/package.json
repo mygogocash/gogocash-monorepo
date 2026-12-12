@@ -1,5 +1,7 @@
 {
   "name": "gototrack-live-activity",
   "version": "0.1.0",
+  "private": true,
+  "license": "UNLICENSED",
   "main": "index.ts"
 }

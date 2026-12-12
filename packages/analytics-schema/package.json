@@ -2,6 +2,7 @@
   "name": "@gogocash/analytics-schema",
   "version": "0.1.0",
   "private": true,
+  "license": "UNLICENSED",
   "description": "Shared event dictionary, taxonomy definitions, and routing policy for the GoGoCash Customer Intelligence Platform. Source-consumed (JIT) package.",
   "main": "./src/index.ts",
   "types": "./src/index.ts",

@@ -2,6 +2,7 @@
   "name": "@gogocash/api-container",
   "version": "0.1.0",
   "private": true,
+  "license": "UNLICENSED",
   "description": "Cloudflare Worker + Durable Object Container harness wrapping apps/api/Dockerfile for Cloudflare Containers (Phase 3 preview/production API).",
   "engines": {
     "node": ">=24"

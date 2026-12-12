@@ -1,0 +1,57 @@
+GoGoCash Proprietary License
+
+Copyright (c) 2026 ห้างหุ้นส่วนจำกัด โกโกโฮลดิ้ง ประเทศไทย
+(GOGO HOLDING Thailand Limited Partnership), juristic person registration
+no. 0323568000161, Thailand ("the Company"). All rights reserved.
+
+This repository and everything in it, including source code, object code,
+build and deployment configuration, scripts, documentation, designs, images,
+data and tests (together, "the Software"), is the confidential and
+proprietary property of the Company, except for the third-party parts listed
+in THIRD_PARTY_NOTICES.md. The Software is not open source.
+
+1. No licence is granted. No right or licence of any kind, express or
+   implied, is granted to anyone by this file, by access to the Software, or
+   by the Software being visible on any hosting service. All rights not
+   expressly granted in writing by the Company are reserved.
+
+2. Without the Company's prior written permission, you may not, in whole or
+   in part:
+   (a) use, run, copy, reproduce, download, clone, mirror or store the
+       Software;
+   (b) modify, translate, adapt, or create derivative works of the Software;
+   (c) distribute, publish, share, sublicense, sell, rent, lend, host, or
+       otherwise make the Software available to anyone;
+   (d) reverse engineer, decompile or disassemble the Software, except to the
+       extent that applicable law expressly allows it despite this
+       restriction;
+   (e) use the Software to build a competing product or service, or to train,
+       fine-tune or evaluate machine-learning models; or
+   (f) remove or change this notice or any other proprietary notice.
+
+3. Authorised personnel. Employees, contractors and service providers whom
+   the Company has authorised in writing may access and use the Software only
+   to perform work for the Company, only within the scope of that
+   authorisation and their agreement with the Company, and must keep the
+   Software confidential. This permission ends automatically when the
+   authorisation or agreement ends.
+
+4. Public hosting. If this repository is or was publicly visible on GitHub,
+   GitHub's Terms of Service allow GitHub users to view and fork it on GitHub.
+   That gives no other right: no right to use, copy outside GitHub, modify,
+   deploy or distribute the Software.
+
+5. Third-party components. Parts of the repository are third-party software,
+   data or fonts under their own licences, listed in THIRD_PARTY_NOTICES.md
+   with the licence files that come with them. Those parts are governed by
+   their own licences, and nothing in this file limits the rights those
+   licences grant.
+
+6. No warranty. The Software is provided "as is", without warranty of any
+   kind. To the fullest extent the law allows, the Company is not liable for
+   any claim, damage or loss arising from any use of the Software.
+
+7. Governing law. This notice is governed by the laws of the Kingdom of
+   Thailand.
+
+For permission requests, contact support@gogocash.co.

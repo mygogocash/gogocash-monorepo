@@ -1,6 +1,7 @@
 {
   "name": "neon-timing",
   "private": true,
+  "license": "UNLICENSED",
   "type": "module",
   "description": "Stage 0 of the Neon move (#6340): statement, transaction and connection timing from Railway to the Neon preview branch. Not part of the product; nothing here is imported by apps/ or packages/.",
   "engines": {

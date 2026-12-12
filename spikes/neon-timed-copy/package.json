@@ -1,6 +1,7 @@
 {
   "name": "neon-timed-copy",
   "private": true,
+  "license": "UNLICENSED",
   "type": "module",
   "description": "Stage 0 of the Neon move (#6343): a timed COPY of synthetic data at production's size into a throwaway Postgres. Not part of the product; nothing here is imported by apps/ or packages/.",
   "engines": {

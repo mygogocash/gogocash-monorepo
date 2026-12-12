@@ -1,6 +1,7 @@
 {
   "name": "cf-container-tests",
   "private": true,
+  "license": "UNLICENSED",
   "type": "module",
   "description": "Stage 0 of the Neon move (#6354, S0.20): one Cloudflare Worker and one container, to test the round trip to Neon and whether a container stays up. Not part of the product; nothing here is imported by apps/ or packages/.",
   "engines": {
