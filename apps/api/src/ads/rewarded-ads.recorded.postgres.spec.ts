@@ -81,6 +81,16 @@ const events = callLog();
       useValue: {
         netPointsForAction: async () => 7,
         addPointsToUser: async (...args: unknown[]) => mints.record(...args),
+        // The ad callback writes under the member lock since #9046. Its first
+        // five arguments are the ones addPointsToUser took, so it logs them
+        // under the same recorded effect and the recordings pin the same
+        // ledger writes; the sixth (what the lock refuses) is pinned by the
+        // service's own specs.
+        addPointsUnderMemberLock: async (...args: unknown[]) => {
+          mints.record(...args.slice(0, 5));
+          return 'inserted';
+        },
+        memberMergeState: async () => 'open',
       },
     },
   ],
