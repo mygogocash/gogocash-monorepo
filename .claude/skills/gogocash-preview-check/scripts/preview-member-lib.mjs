@@ -78,6 +78,22 @@ export function assertPagePath(path) {
   return p;
 }
 
+/** The file a page's screenshot is saved as. */
+export function shotName(path) {
+  return `member${path === "/" ? "-home" : path.replace(/[^A-Za-z0-9]+/g, "-")}.png`;
+}
+
+/**
+ * No two pages may save to the same file. Names that differ only in letter
+ * case count as the same: a Mac's disk is case-insensitive, so the second
+ * screenshot would overwrite the first while the run reported both as saved.
+ */
+export function assertDistinctShots(pages) {
+  if (new Set(pages.map((p) => shotName(p).toLowerCase())).size !== pages.length) {
+    throw new RefusedError("two --page values would write the same file");
+  }
+}
+
 /** True when a request host belongs to production (or a lookalike apex). */
 export function isProductionHost(host) {
   const h = String(host).toLowerCase();

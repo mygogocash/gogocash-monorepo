@@ -7,6 +7,7 @@ import {
   PREVIEW_API_ORIGIN,
   RefusedError,
   STAGING_FIREBASE_PROJECT_NUMBER,
+  assertDistinctShots,
   assertMemberEmail,
   assertPagePath,
   assertPreviewBase,
@@ -18,6 +19,7 @@ import {
   isStagingProject,
   makeRouteHandler,
   safeLine,
+  shotName,
 } from "./preview-member-lib.mjs";
 
 const goodFacts = () => ({
@@ -290,4 +292,24 @@ test("the route handler never lets a request through after an error", async () =
   const closed = fakeRoute("GET", "https://preview.gogocash.co/", { fail: true });
   await handler(closed);
   assert.deepEqual(closed.calls, ["continue", "abort"]);
+});
+
+test("screenshot file names are the documented ones", () => {
+  assert.equal(shotName("/"), "member-home.png");
+  assert.equal(shotName("/wallet"), "member-wallet.png");
+  assert.equal(shotName("/profile"), "member-profile.png");
+  assert.equal(shotName("/shop/abc"), "member-shop-abc.png");
+});
+
+test("two pages may not save to the same file, letter case included", () => {
+  assertDistinctShots(["/", "/wallet", "/profile"]);
+  assertDistinctShots(["/?q=a", "/?q=b"]);
+  for (const pages of [
+    ["/a-b", "/a/b"],
+    ["/wallet", "/wallet"],
+    ["/?q=A", "/?q=a"], // a Mac's disk would overwrite the first with the second
+    ["/Wallet", "/wallet"],
+  ]) {
+    assert.throws(() => assertDistinctShots(pages), RefusedError, pages.join(" "));
+  }
 });

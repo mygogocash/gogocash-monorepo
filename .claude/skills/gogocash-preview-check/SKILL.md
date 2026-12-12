@@ -515,7 +515,11 @@ file paths and a few status lines, never the password.
 - **The password** lives only in the login keychain, service
   `gogocash-preview-test-member`, account = the email. The script reads it
   in-process with `/usr/bin/security` (no shell) after the preview checks pass.
-  Override the account with `PREVIEW_MEMBER_EMAIL`.
+  Override the account with `PREVIEW_MEMBER_EMAIL`. Inherited Playwright debug
+  and remote-browser settings (`DEBUG`, `DEBUG_FILE`, `PWDEBUG`, `PW_*`,
+  `SELENIUM_*`, ...) are removed first and their names printed: Playwright's
+  debug log writes a typed value in clear, so `DEBUG=pw:api` in the shell would
+  put the password in a file or on stderr.
 - **Fails closed.** There is no `--base`. Before the keychain is read, it
   requires: `preview.gogocash.co/env-manifest.json` names
   `https://api-preview.gogocash.co`; that API's `/offer/deployment-proof`
@@ -560,4 +564,6 @@ file paths and a few status lines, never the password.
   founder for. Then drop the keychain item:
   `security delete-generic-password -s gogocash-preview-test-member -a pixel-test-member@example.com`.
   (`/account-deletion` on the web is an information page, not the action.)
-- **Tests:** `node --test .claude/skills/gogocash-preview-check/scripts/preview-member-lib.test.mjs`
+- **Tests:** `node --test .claude/skills/gogocash-preview-check/scripts/preview-member-lib.test.mjs .claude/skills/gogocash-preview-check/scripts/preview-member-capture.test.mjs`
+  (no network, no keychain, no browser: the second file runs the real script on
+  inputs it refuses before any of those).

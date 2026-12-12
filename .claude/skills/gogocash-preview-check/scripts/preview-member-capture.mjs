@@ -16,6 +16,10 @@
  *   Auth is held until its Web API key resolves, through Firebase's public
  *   project-config answer, to the staging project. A key that is another
  *   project's, or cannot be resolved, aborts the request.
+ * - Playwright's debug and remote-browser settings (DEBUG, DEBUG_FILE, PW_*,
+ *   SELENIUM_*, ...) are removed from the environment before anything else:
+ *   its debug log writes a fill() value in clear, so a shell that exported
+ *   DEBUG=pw:api would put the password in a file or on stderr.
  * - The password is read from the login keychain inside this process
  *   (service gogocash-preview-test-member, account = the member email) and goes
  *   only into the sign-in form. Never argv, logs, files, URLs or screenshots.
@@ -43,13 +47,22 @@ import {
   KEYCHAIN_SERVICE,
   PREVIEW_API_ORIGIN,
   RefusedError,
+  assertDistinctShots,
   assertMemberEmail,
   assertPagePath,
   assertPreviewBase,
   assertPreviewFacts,
   makeRouteHandler,
   safeLine,
+  shotName,
 } from "./preview-member-lib.mjs";
+import { scrubDebugEnv } from "./preview-check-lib.mjs";
+
+// Before anything can load Playwright or read the keychain. Its debug loggers
+// write a fill() value, headers and cookies straight to stderr or DEBUG_FILE,
+// past safeLine(), and SELENIUM_REMOTE_URL would drive a browser on another
+// machine. The names removed are printed at the start of main().
+const removedDebugEnv = scrubDebugEnv(process.env);
 
 const SIGN_IN_TAB = "เข้าสู่ระบบ";
 const USE_EMAIL = "ใช้อีเมลแทน";
@@ -117,8 +130,6 @@ function assertFreshOutDir(out) {
     throw new RefusedError("--out already holds files; use a new or empty directory so runs never mix");
   }
 }
-
-const shotName = (path) => `member${path === "/" ? "-home" : path.replace(/[^A-Za-z0-9]+/g, "-")}.png`;
 
 /**
  * Open the browser, sign in, save one screenshot per page into `stage`, sign
@@ -248,13 +259,14 @@ async function capture({ base, email, width, height, pages, stage }) {
 }
 
 async function main() {
+  if (removedDebugEnv.length > 0) {
+    say(`removed inherited debug settings so they cannot log the password: ${removedDebugEnv.join(", ")}`);
+  }
   if (!values.out) throw new RefusedError("--out <dir> is required");
   const out = resolve(values.out);
   assertFreshOutDir(out);
   const pages = (values.page?.length ? values.page : ["/"]).map(assertPagePath);
-  if (new Set(pages.map(shotName)).size !== pages.length) {
-    throw new RefusedError("two --page values would write the same file");
-  }
+  assertDistinctShots(pages);
   const width = Number.parseInt(values.width, 10);
   const height = Number.parseInt(values.height, 10);
   if (!(width >= 320 && width <= 2560 && height >= 480 && height <= 4000)) {
