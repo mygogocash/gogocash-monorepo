@@ -1,7 +1,8 @@
 # GoGoCash — Tech Stack & Architecture
 
-> Thailand cashback platform. Turborepo monorepo with three apps sharing one NestJS API and MongoDB.
-> **Dependency pins verified against workspace manifests:** 2026-07-14 (`package.json` × 4, lockfile, CI/deploy workflows).
+> Thailand cashback platform. Turborepo monorepo with three apps sharing one NestJS API, backed by Neon PostgreSQL 19.
+> **Stack and versions checked against the code:** 2026-12-12 (`package.json` × 4, `apps/app/app.config.js`, `apps/api/Dockerfile`, `packages/api-container/wrangler.jsonc`, `.depot/workflows/`, and [production cutover status](../knowledge/delivery/production-cutover-status.md)).
+> The previous edition (pins verified 2026-07-14) described MongoDB, Railway and Expo SDK 57; that stack is history now. See §4.4 for what is kept for rollback.
 
 ---
 
@@ -13,55 +14,54 @@ flowchart TB
     Admin["Admin dashboard<br/>Next.js · web"]
     App["Customer app<br/>Expo · web / iOS / Android"]
     TG["Telegram bot"]
-    Aff["Affiliate networks<br/>Involve · Optimise"]
+    Aff["Affiliate networks<br/>Involve · Optimise · AccessTrade · Impact"]
   end
 
-  subgraph Railway["Railway (day-to-day staging)"]
-    RW_API["gogocash-api"]
-    RW_ADMIN["gogocash-admin"]
-    RW_APP["@gogocash/mobile"]
-  end
-
-  subgraph GCP["Google Cloud (manual rollback path)"]
-    CR_API["Cloud Run API"]
-    CR_ADMIN["Cloud Run Admin"]
-    CR_APP["Cloud Run customer web"]
-    SM["Secret Manager"]
-    AR["Artifact Registry"]
+  subgraph CF["Cloudflare (live production + preview)"]
+    W_WEB["Worker gogocash-customer-web<br/>app.gogocash.co · gogocash.co · www"]
+    W_ADMIN["Worker gogocash-admin (OpenNext)<br/>admin.gogocash.co · behind Cloudflare Access"]
+    C_API["Container gogocash-api<br/>api.gogocash.co · Singapore"]
+    C_WORKER["Container gogocash-worker<br/>all schedules · no public HTTP"]
+    R2["R2<br/>media + encrypted pg_dump backups"]
   end
 
   subgraph Data
-    Atlas["MongoDB<br/>db name varies by env — see knowledge/delivery/environments.md<br/>dev/staging: single-node rs0 replica sets<br/>production: Atlas"]
-    FB["Firebase Auth<br/>gogocash-staging"]
+    Neon["Neon PostgreSQL 19<br/>AWS Singapore · branches production / preview"]
+    FB["Firebase Auth<br/>customer phone OTP"]
+  end
+
+  subgraph Parked["Rollback / archive only"]
+    RW_MONGO["Railway MongoDB + mongo-backup<br/>read-only archive, ~7 days from 2026-12-10"]
+    CR["GCP Cloud Run + Atlas<br/>parked"]
   end
 
   subgraph External
     PH["PostHog"]
     RS["Resend"]
     ST["Stripe"]
+    EXPO["Expo push"]
+    LINE["LINE"]
     Chain["EVM chains<br/>withdraw contracts"]
   end
 
-  Admin -->|"HTTPS + JWT (NextAuth)"| RW_API
-  Admin --> RW_ADMIN
-  App -->|"HTTPS + Bearer JWT / Firebase"| RW_API
-  App --> RW_APP
-  TG --> RW_API
-  Aff -->|"postbacks / APIs"| RW_API
+  Admin --> W_ADMIN
+  App --> W_WEB
+  W_ADMIN -->|"HTTPS + admin session"| C_API
+  App -->|"HTTPS + Bearer JWT / Firebase"| C_API
+  TG --> C_API
+  Aff -->|"postbacks / APIs"| C_API
 
-  RW_API --> Atlas
-  RW_API --> FB
-  RW_API --> PH
-  RW_API --> RS
-  RW_API --> ST
-  RW_API --> Chain
-  RW_API --> Aff
-
-  AR --> CR_API
-  AR --> CR_ADMIN
-  AR --> CR_APP
-  CR_API --> SM
-  CR_API -. rollback data path .-> Atlas
+  C_API --> Neon
+  C_WORKER --> Neon
+  C_API --> R2
+  C_API --> FB
+  C_API --> PH
+  C_API --> RS
+  C_API --> ST
+  C_API --> EXPO
+  C_API --> LINE
+  C_API --> Chain
+  C_API --> Aff
 
   App --> FB
 ```
@@ -76,23 +76,29 @@ flowchart TB
 gogocash-monorepo/
 ├── apps/
 │   ├── api/          # NestJS backend (contract source of truth)
-│   ├── admin/        # Next.js internal dashboard
+│   ├── admin/        # Next.js internal dashboard (OpenNext on Cloudflare Workers)
 │   └── app/          # Expo customer app (@gogocash/mobile)
-├── packages/         # shared workspaces: contracts, i18n, tsconfig (#19), gototrack-mcp
-├── cloudbuild/       # GCP Cloud Build CI/CD
+├── packages/         # contracts, i18n, tsconfig, analytics-schema, brand-shell,
+│                     # api-container (Cloudflare Containers harness),
+│                     # customer-web-worker (Expo web export + Worker proxy),
+│                     # admin-mcp, gototrack-mcp
+├── .depot/workflows/ # CI/CD (Depot CI); .github/workflows is retired but for native iOS
+├── cloudbuild/       # legacy GCP Cloud Build configs (Cloud Run is parked)
 ├── docs/             # runbooks, QA plans, this file
+├── knowledge/        # concept files; AGENTS.md / CLAUDE.md are generated from them
 ├── turbo.json
 └── package.json      # npm workspaces + turbo
 ```
 
-| Concern         | Choice                                                     |
-| --------------- | ---------------------------------------------------------- |
-| Workspaces      | **npm workspaces** (`apps/*`, `packages/*`)                |
-| Task runner     | **Turborepo ^2.10** — `build`, `lint`, `typecheck`, `test` |
-| Node            | **≥ 24 (LTS)**                                             |
-| Package manager | **npm 12.0.1**                                             |
-| Language        | **TypeScript 7** (every workspace, admin included)         |
-| Branch policy   | **`main`** canonical; staging-first deploys                |
+| Concern         | Choice                                                                                 |
+| --------------- | -------------------------------------------------------------------------------------- |
+| Workspaces      | **npm workspaces** (`apps/*`, `packages/*`)                                            |
+| Task runner     | **Turborepo ^2.11** — `build`, `lint`, `typecheck`, `test`                             |
+| Node            | engines **≥ 24**; CI and the API image run **Node 26.5.1**                             |
+| Package manager | **npm 12.0.1**                                                                         |
+| Language        | **TypeScript 7** (`^7.0.2` in every app workspace)                                     |
+| CI/CD           | **Depot CI** (`.depot/workflows/`, project `8jr212srbj`)                               |
+| Branch policy   | **`main`** canonical; `preview` and `production` are deploy lanes                      |
 
 ---
 
@@ -100,36 +106,42 @@ gogocash-monorepo/
 
 ### 3.1 `apps/api` — Backend
 
-| Layer            | Technology                                                                  |
-| ---------------- | --------------------------------------------------------------------------- |
-| Framework        | **NestJS 11.1.x** on **Express 5.1**                                        |
-| Database         | **MongoDB** via **Mongoose 9.7.x** / driver **7.5.x**                       |
-| Auth             | **JWT** (`JWT_SECRET`, `JWT_ADMIN_SECRET`), **Firebase Admin 14**, Passport |
-| Validation       | **class-validator 0.15** + global **ValidationPipe**                        |
-| Security headers | **helmet 8**                                                                |
-| Scheduling       | **@nestjs/schedule 6** (cron) + HTTP break-glass **TasksModule**            |
-| Caching          | **cache-manager 7** (in-memory)                                             |
-| API docs         | **Swagger** at `/doc_68bf99fed9667685c1637607`                              |
-| Testing          | **Jest 30**, Supertest 7, real-Mongo integration tests                      |
-| Lint             | **Oxlint 1.74**                                                             |
-| Package manager  | **npm** (monorepo root lockfile; build via `npm run build -w gogocash-api`) |
-| Container        | **node:26.5.1-alpine**, digest-pinned multi-stage Dockerfile (`apps/api/Dockerfile`) |
+| Layer            | Technology                                                                                                                              |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| Framework        | **NestJS 12** (`^12.6.0`) on **Express 5.1**                                                                                             |
+| Database         | **Neon PostgreSQL 19** through **`pg` 8.23.1**, behind the data-access ports (`apps/api/src/data-access/`). `DATA_STORE=postgres` in production and preview |
+| Rollback store   | **MongoDB** adapters via **Mongoose ^9.12** / driver **^7.9** stay in the code; `DATA_STORE` unset still means `mongo` (local dev default) |
+| Migrations       | Own runner over `apps/api/src/data-access/postgres/migrations/NNNN_slug.sql` (0001–0067 on 2026-12-12); see [Neon](../knowledge/platform/neon.md) |
+| Expiry           | Postgres expiry sweep (`data-access/postgres/expiry-sweep/`) in place of Mongo TTL indexes                                               |
+| Auth             | **JWT** (`JWT_SECRET`, `JWT_ADMIN_SECRET`), **Firebase Admin 14**, Passport                                                              |
+| Validation       | **class-validator 0.15** + global **ValidationPipe**                                                                                     |
+| Security headers | **helmet 8**                                                                                                                            |
+| Scheduling       | **@nestjs/schedule 12** (cron), run only by `gogocash-worker` (`CRON_ENABLED=true`, `SCHEDULER_LOCK_ENABLED=1`)                          |
+| Caching          | **cache-manager 7** (in-memory)                                                                                                          |
+| Media            | **Cloudflare R2** through the S3 SDK (`media/r2-object-storage.service.ts`)                                                              |
+| Push             | **Expo push** (`expo-server-sdk` ^8), plus email (Resend) and LINE                                                                       |
+| API docs         | **Swagger** at `/doc_68bf99fed9667685c1637607`                                                                                           |
+| Testing          | **Jest 30**, Supertest 7; real-database suites `npm run test:pg` (PostgreSQL 19) and `npm run test:mongo` (replica set)                  |
+| Lint             | **Oxlint ^1.94**                                                                                                                         |
+| Package manager  | **npm** (monorepo root lockfile; build via `npm run build -w gogocash-api`)                                                              |
+| Container        | **node:26.5.1-alpine**, digest-pinned multi-stage Dockerfile (`apps/api/Dockerfile`), run on Cloudflare Containers                       |
 
-**Key integrations:** Involve Asia, Optimise Media, Stripe, Resend, PostHog, GCS, Google Drive (legacy), Telegraf, ethers (on-chain withdraw).
+**Key integrations:** Involve Asia, Optimise Media, AccessTrade, Impact, Stripe 22, Resend, PostHog, Cloudflare R2, Expo push, LINE, Google Drive (legacy), Telegraf, ethers (on-chain withdraw).
 
 ### 3.2 `apps/admin` — Admin dashboard
 
-| Layer           | Technology                                                   |
-| --------------- | ------------------------------------------------------------ |
-| Framework       | **Next.js 16.2.10** (App Router, Turbopack dev)              |
-| UI              | **React 19.2.7**                                             |
-| Styling         | **Tailwind CSS 4** + **MUI 9.2** + **Data Grid 9.8**         |
-| Charts          | ApexCharts 5.16, Recharts 3.9, FullCalendar 6.1              |
-| Data            | **TanStack React Query 5.101**, Axios 1.18                   |
-| Auth            | **NextAuth 4.24** (Credentials → JWT session, 7-day max age) |
-| Firebase client | **firebase 12.16** (optional static-hosting builds)          |
-| Lint            | **Oxlint 1.74**                                              |
-| Testing         | **Vitest 4.1.10**, Testing Library, happy-dom                |
+| Layer           | Technology                                                                   |
+| --------------- | ---------------------------------------------------------------------------- |
+| Framework       | **Next.js 16.4.6** (App Router, Turbopack dev)                               |
+| UI              | **React 19.3.0**                                                             |
+| Styling         | **Tailwind CSS 4** + **MUI 9.5** + **Data Grid 9.18**                        |
+| Charts          | ApexCharts 7.9, Recharts 3.11, FullCalendar 6.1                              |
+| Data            | **TanStack React Query 5.108**, Axios 1.20                                   |
+| Auth            | **Cloudflare Access** (Google Workspace / passkey) at the edge, verified at the origin (`src/lib/cloudflareAccess.ts`); **NextAuth 4.24** session with the API |
+| Hosting         | **OpenNext for Cloudflare** (`@opennextjs/cloudflare` ^1.20) + **wrangler 4.158** |
+| Firebase client | **firebase 12.19**                                                           |
+| Lint            | **Oxlint ^1.94**                                                             |
+| Testing         | **Vitest 4.1**, Testing Library, happy-dom                                   |
 
 **Data modes:** real API when `NEXT_PUBLIC_API_URL` is set; in-memory `/api/mock` otherwise.
 
@@ -139,18 +151,20 @@ gogocash-monorepo/
 
 | Layer         | Technology                                                                                                  |
 | ------------- | ----------------------------------------------------------------------------------------------------------- |
-| Framework     | **Expo SDK 57** (`expo ^57.0.4`)                                                                            |
-| Native        | **React Native 0.86.0**                                                                                     |
-| Web           | **react-native-web 0.21.2**                                                                                 |
-| UI            | **React 19.2.7**                                                                                            |
-| Routing       | **expo-router ~57.0.4**                                                                                     |
-| Data          | TanStack React Query 5.101, custom API client                                                               |
-| Auth          | **Firebase 12.16** phone OTP → `POST /auth/log-in` → API session                                            |
-| Storage       | expo-secure-store (native), localStorage (web)                                                              |
-| i18n          | react-intl 10 + web ICU catalogs                                                                            |
-| Observability | Sentry RN 7.11 (Expo-compatible), PostHog RN 4.55                                                           |
+| Framework     | **Expo SDK 58** (`expo ~58.0.23`)                                                                           |
+| Native        | **React Native 0.88.1**                                                                                     |
+| Web           | **react-native-web ~0.21.4**, served by the `gogocash-customer-web` Cloudflare Worker                       |
+| UI            | **React 19.3.0**                                                                                            |
+| Routing       | **expo-router ~58.0.30**                                                                                    |
+| Data          | TanStack React Query 5.108, custom API client                                                               |
+| Auth          | **Firebase 12.19** phone OTP → `POST /auth/log-in` → API session                                            |
+| Storage       | expo-secure-store ~58.0 (native), localStorage (web)                                                        |
+| i18n          | react-intl 12 + web ICU catalogs                                                                            |
+| Notifications | expo-notifications ~58.1; iOS Live Activity through **expo-widgets ~58.0**                                  |
+| Observability | Sentry RN ~8.28, PostHog RN 5.0                                                                             |
+| Android       | `compileSdkVersion` **37**, `targetSdkVersion` **36** (`app.config.js`)                                     |
 | Native        | **GoGoTrack** detector module (Android, EAS dev client)                                                     |
-| Testing       | Vitest 4.1.10 (logic + render), Playwright (Expo web)                                                       |
+| Testing       | Vitest 4.1 (logic + render), Playwright 1.65 (Expo web)                                                     |
 | Builds        | **EAS** (`eas.json`: development → dev API, preview/closed-test → staging API, production → production API) |
 
 **Data modes:** `fixtures` | `backend` | `disabled` via `EXPO_PUBLIC_ACCOUNT_DATA_SOURCE`.
@@ -159,69 +173,77 @@ gogocash-monorepo/
 
 ## 4. Deployment architecture
 
-### 4.1 Staging (primary environment)
+Source of truth: [production cutover status](../knowledge/delivery/production-cutover-status.md)
+(verified 2026-12-10) and [environments](../knowledge/delivery/environments.md).
 
-| Service      | Host                                | Primary platform                 |
-| ------------ | ----------------------------------- | -------------------------------- |
-| API          | `https://api-preview.gogocash.co`   | Railway `gogocash-api-preview`   |
-| Admin        | `https://admin-preview.gogocash.co` | Railway `gogocash-admin-preview` |
-| Customer web | `https://preview.gogocash.co`       | Railway `gogocash-app-preview`   |
+### 4.1 Production
+
+| Surface      | Host                                              | Runtime                                                                  |
+| ------------ | ------------------------------------------------- | ------------------------------------------------------------------------ |
+| Customer web | `https://app.gogocash.co`, `gogocash.co`, `www`   | Cloudflare Worker `gogocash-customer-web`                                |
+| Admin        | `https://admin.gogocash.co`                       | Cloudflare Worker `gogocash-admin` (OpenNext, behind Cloudflare Access)   |
+| API          | `https://api.gogocash.co`                         | Cloudflare Container `gogocash-api` (Singapore, `CRON_ENABLED=false`)     |
+| Worker       | no public HTTP                                    | Cloudflare Container `gogocash-worker` (owns every schedule)              |
+| Database     | —                                                 | Neon PostgreSQL 19, branch `production` (AWS Singapore `ap-southeast-1`) |
+
+Containers use `scheduling_policy: "durable_object"` with `locationHint: "apac-se"`
+(`standard-1` instances), which places them in Singapore next to Neon.
+
+### 4.2 Preview (staging)
 
 Staging is the preview environment. `admin-staging` and `app-staging` were
 retired on 25 Nov 2026, on Fronk's word; `api-staging` is still an alias of
-`gogocash-api-preview`. See
-[Environments and hosts](../knowledge/delivery/environments.md).
+the preview API.
 
-Pushes to `staging` are CI-gated and deployed by the Railway GitHub
-integration. GCP is not the normal staging deploy target.
+| Service      | Host                                | Runtime                                        |
+| ------------ | ----------------------------------- | ---------------------------------------------- |
+| API          | `https://api-preview.gogocash.co`   | Cloudflare Container `gogocash-api-preview`    |
+| Admin        | `https://admin-preview.gogocash.co` | Cloudflare Worker `gogocash-admin-preview`     |
+| Customer web | `https://preview.gogocash.co`       | Cloudflare Worker `gogocash-customer-web-preview` |
+| Database     | —                                   | Neon PostgreSQL 19, branch `preview`           |
 
-**Manual rollback project:** GCP `gogocash-staging` (729804769570), region
-`asia-southeast1`.
+### 4.3 CI/CD
 
-Cloud Run services:
+All scheduled CI/CD runs on **Depot CI** (`.depot/workflows/`). GitHub Actions is
+retired except `native-ios-macos.yml` (manual macOS iOS builds).
 
-- `gogocash-api-staging` — NestJS API, secrets from Secret Manager
-- `gogocash-admin` — Next.js standalone
-- `gogocash-app-web-staging` — Expo web export
+- **CI:** `ci.yml` — path-filtered PR gate into `main` (`CI gate`)
+- **Edge deploy:** `cloudflare-workers.yml` — push to `preview` / `production` builds and deploys the admin (OpenNext) and customer web Workers, then verifies them live
+- **API deploy:** `cloudflare-api-container.yml` — manual; builds `apps/api/Dockerfile` on Depot, deploys the Container Worker, verifies `/health`, `/health/ready` and `/offer/deployment-proof`, and rolls back with `wrangler rollback` on failure
+- **Database:** `postgres-migrate.yml` (auto-apply on `preview`, dry-run drift gate on `production`, manual `main`-only apply), `postgres-backup.yml` (daily encrypted dump to R2), `postgres-restore-drill.yml` (weekly)
+- **Native:** `native-android.yml`, `native-ios.yml` (EAS)
 
-CI/CD:
+See [`.depot/workflows/README.md`](../.depot/workflows/README.md) and
+[deploy lanes](../knowledge/delivery/deploy-lanes.md).
 
-- **CI:** GitHub Actions `ci.yml` — path-filtered per app (Node 26, `npm ci` at root)
-- **Primary deploy:** push/merge to `staging` → `ci-staging.yml` → Railway auto-deploy; changed app code publishes staging OTA only after the reusable app CI gate succeeds
-- **GCP rollback build:** manual `build-staging.yml` from `main` — reviewed-ref preflight, CI gate, selected app(s), exact 40-character SHA image tags, canonical copyable service→digest map
-- **GCP rollback release:** manual `release-staging.yml` from `main` — reviewed-ref preflight, required exact SHA plus canonical selected build digest map, exact registry digest match, Cloud Run health smoke
-- **Native staging scaffold:** manual `deploy-app-native-eas.yml` from `staging`, or a reusable OTA call from `ci-staging.yml` — one non-canceling shared EAS queue; exact paginated Actions run/attempt/aggregate+app-job/SHA proof and current staging-head check; four required Firebase values fail closed; build proof binds the SHA, `preview` profile, `staging` channel, internal distribution, and runtime; SDK 57 OTA preflights the exact channel mapping and requires one Android + one iOS record sharing one group/runtime; build/update only
-- **Alternative artifacts:** Cloud Build configs remain under `cloudbuild/`; they are not the primary Railway path (see `docs/gcp-cicd.md`)
+### 4.4 Rollback and archive
 
-Legacy one-shot GCP workflows (`deploy-{api,admin,app-web}-staging.yml`) were
-retired (#52). GCP rollback remains via `build-staging.yml` +
-`release-staging.yml` only.
+- **Edge, API, worker:** Cloudflare Worker version rollback (`wrangler rollback`).
+- **Database:** Railway `MongoDB` + `mongo-backup` kept as a read-only 7-day archive from 2026-12-10 (eligible for deletion after about 2026-12-17, founder's call). Rolling back to it means `DATA_STORE=mongo`; see [kill switches](../knowledge/delivery/kill-switches.md).
+- **Parked:** GCP Cloud Run (scale to zero) and MongoDB Atlas. See [legacy GCP](../knowledge/delivery/legacy-gcp.md) and [`docs/gcp-cicd.md`](./gcp-cicd.md).
+- Never run schedulers on two stacks at once.
 
-### 4.2 Local development
+### 4.5 Local development
 
-| Service             | Port  | Notes                              |
-| ------------------- | ----- | ---------------------------------- |
-| API                 | 8080  | `npm run start:dev` in `apps/api`  |
-| Admin               | 3000  | `npm run dev` in `apps/admin`      |
-| Customer (Expo web) | 8081  | `npx expo start --web --port 8081` |
-| MongoDB             | 27017 | Docker `gogocash-mongo` or Atlas   |
+| Service             | Port  | Notes                                                                 |
+| ------------------- | ----- | --------------------------------------------------------------------- |
+| API                 | 8080  | `npm run start:dev` in `apps/api`                                     |
+| Admin               | 3000  | `npm run dev` in `apps/admin`                                         |
+| Customer (Expo web) | 8081  | `npx expo start --web --port 8081`                                    |
+| Database            | 27017 | Local Mongo replica set `rs0` (`DATA_STORE` unset); or a local Postgres with `DATA_STORE=postgres` + `POSTGRES_URL` |
 
-See [`docs/E2E_QA_PLAN.md`](./E2E_QA_PLAN.md) for full local E2E setup.
+See [`docs/E2E_QA_PLAN.md`](./E2E_QA_PLAN.md) and [Cursor Cloud](../knowledge/delivery/cursor-cloud.md) for local setup.
 
-### 4.3 Secrets & config
+### 4.6 Secrets & config
 
-Primary Railway staging reads runtime values from Railway service variables.
-The manual GCP rollback API maps these **GCP Secret Manager names** at release:
+Cloudflare Container and Worker deploys read their runtime values from
+Cloudflare (lane-scoped vars and secrets); deploy credentials are Depot CI
+secrets scoped per workflow and branch. Neon connection strings are
+branch-scoped (see [Neon rules](../knowledge/platform/neon.md)). GCP Secret
+Manager only backs the parked Cloud Run services.
 
-- `gogocash-staging-mongo-uri`
-- `gogocash-staging-jwt-secret` / `gogocash-staging-jwt-admin-secret`
-- `gogocash-staging-involve-secret`, `gogocash-staging-involve-postback-secret`
-- Firebase, PostHog, Telegram, Resend, etc.
-
-Runtime env (non-secret): staging URLs for `WEB_APP_URL`, `API_BASE_URL`, and
-`ADMIN_APP_URL`, plus the configured R2 staging media bucket/endpoints.
-
-Admin uses `NEXTAUTH_SECRET` + public `NEXT_PUBLIC_API_URL`. Customer uses `EXPO_PUBLIC_*` baked at build time.
+Admin uses `NEXTAUTH_SECRET`, `CF_ACCESS_TEAM_DOMAIN` / `CF_ACCESS_AUD` and the
+public `NEXT_PUBLIC_API_URL`. Customer uses `EXPO_PUBLIC_*` baked at build time.
 
 ---
 
@@ -229,25 +251,24 @@ Admin uses `NEXTAUTH_SECRET` + public `NEXT_PUBLIC_API_URL`. Customer uses `EXPO
 
 ### 5.1 Primary store
 
-| Environment | Cluster                                       | Tier / version | Database name |
-| ----------- | --------------------------------------------- | -------------- | ------------- |
-| Production  | `gogocash`                                    | M10            | `gogocash`    |
-| Staging     | single-node replica set `rs0` (authenticated) | MongoDB 8.3.4  | `gogocash`    |
-| Dev         | single-node replica set `rs0` (authenticated) | MongoDB 8.0.4  | `gogocash`    |
-| Local       | Docker / Atlas                                | —              | `gogocash`    |
+| Environment | Store                                             | Notes                                                    |
+| ----------- | ------------------------------------------------- | -------------------------------------------------------- |
+| Production  | Neon PostgreSQL 19, project `gogocash`, branch `production` | `DATA_STORE=postgres`, `POSTGRES_PRODUCTION_ENABLED=1` since the 9 Dec 2026 cutover |
+| Preview     | Neon PostgreSQL 19, branch `preview`              | Migrations auto-apply on `preview` pushes                |
+| Local       | Mongo `rs0` or local Postgres                     | Code default is `mongo` when `DATA_STORE` is unset       |
+| Archive     | Railway MongoDB (read-only)                       | Rollback copy only, see §4.4                             |
 
-> Dev/staging conversion to authenticated single-node replica sets completed
-> 2026-07-18; transactions commit (required by quest task-v2).
-
-**Single logical database** — all apps read/write the same MongoDB via the API (admin never talks to Mongo directly in production).
+**Single logical database** — all apps read/write through the API; admin never talks to the database directly.
+Modules reach the database through ports with a Postgres and a Mongo adapter each; see
+[data-access pattern](../knowledge/practice/data-access-pattern.md).
 
 ### 5.2 Media
 
-- **Primary:** Google Cloud Storage (`gogocash-catalog-staging` / prod bucket)
+- **Primary:** Cloudflare R2, per-environment buckets (see [media buckets](../knowledge/delivery/media-buckets.md))
 - **Legacy:** Google Drive file IDs (still render/delete on replace)
 - Served via `StoredMediaService` (`apps/api/src/media/`)
 
-### 5.3 Core domain collections (conceptual)
+### 5.3 Core domains (conceptual)
 
 | Domain          | Examples                                           | Owner module        |
 | --------------- | -------------------------------------------------- | ------------------- |
@@ -260,6 +281,9 @@ Admin uses `NEXTAUTH_SECRET` + public `NEXT_PUBLIC_API_URL`. Customer uses `EXPO
 | Ops             | missing orders, wallet adjustments, search config  | `admin/*`           |
 | GoGoTrack       | merchant detection config                          | `gototrack/`        |
 
+The names are the historical collection names; on Postgres each lives in tables
+created by the numbered migrations.
+
 ---
 
 ## 6. API architecture (NestJS monolith)
@@ -270,6 +294,8 @@ Admin uses `NEXTAUTH_SECRET` + public `NEXT_PUBLIC_API_URL`. Customer uses `EXPO
 apps/api/src/
 ├── main.ts              # bootstrap, CORS, Swagger, ValidationPipe
 ├── app.module.ts        # root wiring
+├── worker.ts            # gogocash-worker entry (schedules, no public HTTP)
+├── data-access/         # ports + Postgres/Mongo adapters, migrations, expiry sweep
 ├── auth/                # customer + shared guards
 ├── user/                # profiles, MyCashback
 ├── offer/               # catalog, favorites, banners, coupons
@@ -280,7 +306,7 @@ apps/api/src/
 ├── point/               # points, quests, referral points
 ├── admin/               # all admin-facing REST (see below)
 ├── analytics/           # PostHog
-├── media/               # GCS uploads (StoredMediaService)
+├── media/               # R2 uploads (StoredMediaService)
 ├── google-drive/        # legacy Drive integration (migration path)
 ├── email/               # Resend
 ├── customer-billing/    # Stripe
@@ -298,7 +324,7 @@ sequenceDiagram
   participant Ctrl as Controller
   participant G as Guard
   participant S as Service
-  participant DB as MongoDB
+  participant DB as Neon Postgres
   participant Ext as External API
 
   C->>Ctrl: HTTP request
@@ -310,7 +336,7 @@ sequenceDiagram
   end
   G->>Ctrl: user context
   Ctrl->>S: business logic
-  S->>DB: Mongoose queries
+  S->>DB: data-access port (pg)
   S->>Ext: optional (Involve, FX, chain, etc.)
   S->>Ctrl: DTO response
   Ctrl->>C: JSON
@@ -326,7 +352,7 @@ Guards: **AuthAdminGuard** (`jwt-auth-admin.guard.ts`), **RolesGuard**, **RateLi
 
 ### 6.4 Background jobs
 
-- **In-process cron** via `@nestjs/schedule` in `withdraw/cronjob/` (conversion sync, points, offer updates)
+- **Cron** via `@nestjs/schedule` in `withdraw/cronjob/` and elsewhere (conversion sync, points, offer updates). Only the `gogocash-worker` container runs them (`CRON_ENABLED=true` with the scheduler lock, `SCHEDULER_LOCK_ENABLED=1`); `gogocash-api` sets `CRON_ENABLED=false`. See [kill switches](../knowledge/delivery/kill-switches.md)
 - **Quest auto-close cron** (`point/quest-auto-close.cron.ts`) — runs every
   minute and stores `status: 'close'` on quests whose end date has passed,
   applying the same date-derived rule (`deriveQuestStatus`) the admin renders
@@ -336,9 +362,10 @@ Guards: **AuthAdminGuard** (`jwt-auth-admin.guard.ts`), **RolesGuard**, **RateLi
   re-strands every month-end until an operator closes the quest by hand.
 - **HTTP triggers** via `TasksController` for admin break-glass (protected by admin auth)
 - **Quest task-v2 outbox consumer** — drains `affiliate_conversion` outbox
-  rows and credits quests transactionally (requires replica-set Mongo); gated
-  by `QUEST_TASK_V2_ENABLED` — true on dev + staging since 2026-07-18, not yet
-  enabled in production. Note: if a required index conflicts (e.g.
+  rows and credits quests transactionally; gated by `QUEST_TASK_V2_ENABLED`.
+  As of 2026-07-18 (Mongo era) it was true on dev + staging and not enabled in
+  production; its state on the Postgres stack was not rechecked for this
+  edition. Note: if a required index conflicts (e.g.
   `conversion_id_1` still unique), `assertReady()` failures are swallowed by
   the drain loop and outbox rows sit `status: pending, attempts: 0` with no
   error logs.
@@ -377,11 +404,14 @@ sequenceDiagram
 ```mermaid
 sequenceDiagram
   participant U as Admin user
+  participant CFA as Cloudflare Access
   participant UI as Next.js admin
   participant NA as NextAuth
   participant API as NestJS API
 
-  U->>UI: email + password /signin
+  U->>CFA: Google Workspace / passkey
+  CFA->>UI: request + Cf-Access-Jwt-Assertion (verified at origin)
+  U->>UI: /signin
   UI->>NA: Credentials provider
   NA->>API: POST /admin/login
   API-->>NA: admin JWT + role
@@ -391,6 +421,7 @@ sequenceDiagram
 
 **Enforcement layers (admin UI):**
 
+0. **Edge** — Cloudflare Access in front of `admin.gogocash.co` and `admin-preview`, re-verified at the origin (`src/lib/cloudflareAccess.ts`)
 1. **UI** — `usePermissions()`, `<Can>`, sidebar filtering
 2. **Route proxy** — `src/proxy.ts` → `/403` by built-in role tiers
 3. **API** — `RolesGuard` + permission checks on write routes
@@ -478,8 +509,11 @@ Example propagation: **Admin enables brand + saves top brands** → `PUT /admin/
 
 | System                      | Role                                                |
 | --------------------------- | --------------------------------------------------- |
-| **Involve Asia / Optimise** | Offer ingestion, commissions, postbacks, deeplinks  |
+| **Involve Asia / Optimise / AccessTrade / Impact** | Offer ingestion, commissions, postbacks, deeplinks |
 | **Firebase**                | Customer phone auth (staging: `gogocash-staging`)   |
+| **Neon**                    | PostgreSQL 19 (production + preview branches)       |
+| **Cloudflare**              | Workers, Containers, R2, Access, DNS/edge           |
+| **Expo push / LINE**        | Push and LINE notifications                         |
 | **Stripe**                  | Customer subscription billing (server-side)         |
 | **Resend**                  | Admin invite, password reset, transactional email   |
 | **PostHog**                 | Product analytics (API truth events + customer app) |
@@ -493,11 +527,12 @@ Example propagation: **Admin enables brand + saves top brands** → `PUT /admin/
 
 | App   | Required gates                                                                                          |
 | ----- | ------------------------------------------------------------------------------------------------------- |
-| API   | **lint** · **unit tests** · **build + boot smoke + Mongo integration** (`withdraw-balance.e2e-spec.ts`) |
-| Admin | **vitest** · **`next build`** — lint runs but is **informational** (~54 react-hooks warnings, #45)      |
-| App   | **typecheck** · **vitest unit** · **vitest render** · **web export** (no `lint` script)                 |
+| API   | **typecheck** · **lint** · **unit tests** (3 shards); real-database suites run outside the PR gate (`postgres-specs.yml` nightly, `mongo-recorded-nightly.yml`) |
+| Admin | **typecheck** · **lint:ci** · **vitest**                                                                 |
+| App   | **typecheck** · **vitest** (3 shards + merge)                                                            |
+| Repo  | knowledge drift guard · Squawk on migrations · knip + links · gitleaks                                   |
 
-Path-filtered in `.github/workflows/ci.yml`. Deploys are **not** in CI — see §4.1 CI/CD pipeline.
+Path-filtered in `.depot/workflows/ci.yml`; every job feeds `CI gate`. Deploys are **not** in CI — see §4.3.
 
 ---
 
@@ -525,37 +560,42 @@ See [`SECURITY_HARDENING.md`](../SECURITY_HARDENING.md) for full register.
 | `packages/tsconfig` — shared TS bases   | Landed (#19) — `base.json` + `react-native.json` presets |
 | BFF for admin token relay + revocation  | Open (#43)                      |
 | Quest task-v2 (transactional quest crediting) | Enabled on dev + staging 2026-07-18 — 18 required indexes + fence doc in place, conversion identity uniqueness moved to composite index, 7/7 exact-once acceptance passed, #353 closed; production NOT yet enabled. Rollback: set `QUEST_TASK_V2_ENABLED=false` (`conversion_id_1` must stay non-unique) |
-| Production cutover                      | Gated — explicit human approval |
+| Production cutover to Neon + Cloudflare | Done — database 9 Dec 2026, API/worker on Cloudflare Containers 10 Dec 2026 |
+| Railway Mongo archive deletion          | Founder's call, after about 2026-12-17 |
 
 ---
 
-## 15. Key version pins (from `package.json`, 2026-07-14)
+## 15. Key version pins (from `package.json`, 2026-12-12)
 
-| Package                        | Version               |
-| ------------------------------ | --------------------- |
-| Node                           | ≥ 24 (LTS)            |
-| npm                            | 12.0.1                |
-| TypeScript                     | ^7.0.2                |
-| React / React DOM              | 19.2.7                |
-| NestJS (`@nestjs/common` etc.) | ^11.1.28              |
-| Mongoose                       | ^9.7.4                |
-| mongodb driver                 | ^7.4.0 (7.5 resolved) |
-| Express                        | ^5.1.0                |
-| firebase-admin (api)           | ^14.1.0               |
-| Next.js (admin)                | 16.2.10 (pinned)      |
-| next-auth                      | ^4.24.13              |
-| firebase (admin / app)         | ^12.16.0 / ^12.16.0   |
-| @mui/material                  | ^9.2.0                |
-| @mui/x-data-grid               | ^9.8.0                |
-| Tailwind CSS (admin)           | ^4.0.0                |
-| Expo (app)                     | ^57.0.4               |
-| expo-router                    | ~57.0.4               |
-| React Native                   | 0.86.0                |
-| react-native-web               | ^0.21.2               |
-| Jest (api)                     | ^30.0.0               |
-| Vitest (admin / app)           | ^4.1.10 / ^4.1.9      |
-| Turbo (root)                   | ^2.10.5               |
-| Lint (API / admin)             | Oxlint ^1.74.0        |
+| Package                        | Version                           |
+| ------------------------------ | --------------------------------- |
+| Node                           | engines ≥ 24; CI/image 26.5.1     |
+| npm                            | 12.0.1                            |
+| TypeScript (workspaces)        | ^7.0.2                            |
+| React / React DOM              | 19.3.0                            |
+| NestJS (`@nestjs/common` etc.) | ^12.6.0                           |
+| pg                             | 8.23.1                            |
+| Mongoose / mongodb driver      | ^9.12.3 / ^7.9.1 (rollback adapters) |
+| Express                        | ^5.1.0                            |
+| firebase-admin (api)           | ^14.5.1                           |
+| expo-server-sdk (api)          | ^8.0.0                            |
+| Next.js (admin)                | 16.4.6 (pinned)                   |
+| @opennextjs/cloudflare         | ^1.20.19                          |
+| wrangler (admin)               | 4.158.0                           |
+| next-auth                      | ^4.24.13                          |
+| firebase (admin / app)         | ^12.19.0 / ^12.19.0               |
+| @mui/material                  | ^9.5.0                            |
+| @mui/x-data-grid               | 9.18.0                            |
+| Tailwind CSS (admin)           | ^4.3.2                            |
+| Expo (app)                     | ~58.0.23                          |
+| expo-router                    | ~58.0.30                          |
+| React Native                   | 0.88.1                            |
+| react-native-web               | ~0.21.4                           |
+| expo-widgets                   | ~58.0.27                          |
+| Jest (api)                     | ^30.5.2                           |
+| Vitest (admin / app)           | ^4.1.12 / ^4.1.12                 |
+| Turbo (root)                   | ^2.11.13                          |
+| Lint (API / admin)             | Oxlint ^1.94.0                    |
 
 Full upgrade history and staged rollout gates: [`UPGRADE_PLAN.md`](../UPGRADE_PLAN.md).
 
@@ -568,5 +608,7 @@ Full upgrade history and staged rollout gates: [`UPGRADE_PLAN.md`](../UPGRADE_PL
 - [`apps/api/README.md`](../apps/api/README.md) — API module deep dive
 - [`apps/app/docs/api-integration.md`](../apps/app/docs/api-integration.md) — customer backend wiring
 - [`apps/admin/docs/RBAC.md`](../apps/admin/docs/RBAC.md) — admin permissions
-- [`docs/gcp-cicd.md`](./gcp-cicd.md) — Cloud Build runbook
+- [`docs/gcp-cicd.md`](./gcp-cicd.md) — Cloud Build runbook (parked GCP path)
+- [`knowledge/delivery/production-cutover-status.md`](../knowledge/delivery/production-cutover-status.md) — live production runtime
+- [`knowledge/platform/neon.md`](../knowledge/platform/neon.md) — Neon rules and the migration runner
 - [`SECURITY_HARDENING.md`](../SECURITY_HARDENING.md) — auth/money hardening

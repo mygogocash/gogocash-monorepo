@@ -3,13 +3,14 @@ type: Environment
 title: Legacy GCP and Firebase
 description: Retained for rollback only. Do not decommission without an explicit signal.
 tags: [audience:internal, delivery]
-timestamp: 2026-07-27T00:00:00Z
+timestamp: 2026-12-12T00:00:00Z
 ---
 
 # Legacy GCP and Firebase
 
 Google Cloud Run is **parked rollback**, not live production. Canonical hosts
-and the money path run on Railway — see
+and the money path run on Cloudflare Workers and Containers with Neon
+PostgreSQL 19 since December 2026 (Railway before that, from July 2026) — see
 [production-cutover-status](./production-cutover-status.md).
 
 ## Parked Cloud Run (verified 2026-07-27)
@@ -26,14 +27,14 @@ Project `cogent-coyote-472808-m1`, services `gogocash` / `admin` /
 
 - **Do not decommission** GCP, Firebase, Atlas, or the `*-beta` aliases until
   the founder explicitly signals teardown.
-- **Do not re-enable Cloud Run schedulers** while Railway owns cron /
-  quest-v2 / withdrawals.
-- **Do not plan a GCP Cloud SQL migration.** The live database is Railway Mongo
-  `rs0`. A move to Neon Postgres was decided on 14 Nov 2026 and follows the Plan
-  on #2137; nothing has moved yet. See [neon](../platform/neon.md). Atlas is the
-  old rollback copy, due for deletion under #3037.
+- **Do not re-enable Cloud Run schedulers** while the Cloudflare Container
+  `gogocash-worker` owns cron / quest-v2 / withdrawals.
+- **Do not plan a GCP Cloud SQL migration.** The live database is Neon
+  PostgreSQL 19 (decided 14 Nov 2026 on #2137, production cutover 9 Dec 2026).
+  See [neon](../platform/neon.md). Railway Mongo is a short read-only archive
+  copy, and Atlas is the older rollback copy, due for deletion under #3037.
 - Legacy `release-staging.yml` / `deploy-*-staging.yml` targeted Cloud Run
-  rollback, not day-to-day Railway. They were deleted with the rest of Actions.
+  rollback, not the day-to-day lane of the time. They were deleted with the rest of Actions.
 
 ## Artifact Registry retention — still dry-run
 

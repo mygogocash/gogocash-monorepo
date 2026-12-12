@@ -101,7 +101,7 @@ Money-path concepts. Getting these wrong costs real money.
 - **Banners and popups** — Banners and CMS Modal popups (image) are stored on the API (Mongo); hardcoded post-login text intro retired. `knowledge/content/banners.md`
 - **Figma assets** — SVGs for Figma need flat coordinates. Brand logos sync through a script, not by hand. `knowledge/content/figma-assets.md`
 - **Learn CMS (retired)** — Payload Learn hub retired — public docs live on docs.gogocash.co. `knowledge/content/learn-cms.md`
-- **Media storage** — GCS in production, a local fallback in dev, and why staging uploads fail without creds. `knowledge/content/media-storage.md`
+- **Media storage** — Cloudflare R2 in preview and production, a local fallback in dev, and why preview uploads fail without R2 settings. `knowledge/content/media-storage.md`
 - **Page headlines** — The back bar carries the Profile menu's section label and the page's own name sits beneath it — the rule, its two shapes, and the gate that holds them. `knowledge/content/page-headlines.md`
 - **Top Brands rail** — The curated home carousel, set by an explicit save — not the per-offer toggle. `knowledge/content/top-brands.md`
 
