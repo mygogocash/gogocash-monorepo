@@ -9,6 +9,20 @@
   ],
   "sites": [
     {
+      "kind": "opening",
+      "file": "point/point-store.mongo.adapter.ts",
+      "enclosing": "MongoPointStoreAdapter.creditPointsUnderMemberLock",
+      "via": "withTransaction",
+      "ordinal": 1,
+      "models": [
+        "pointModel",
+        "userModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [],
+      "unresolved": false
+    },
+    {
       "kind": "wrapper",
       "file": "point/point-store.mongo.adapter.ts",
       "enclosing": "MongoPointStoreAdapter.commitAdminPointGrant",

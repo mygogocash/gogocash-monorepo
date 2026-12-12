@@ -2,6 +2,7 @@ import { Types } from 'mongoose';
 import type { Pool } from 'pg';
 
 import { applyAllMigrations } from 'src/data-access/postgres/money-core.testing';
+import type { PgPoolExecutor } from 'src/data-access/postgres/pg-sql';
 import {
   externalPostgresConfigured,
   postgresTestSkipReason,
@@ -13,6 +14,10 @@ import {
   describeRewardedAdPermitPortContract,
   type RewardedAdPermitContractHarness,
 } from './rewarded-ad-permit.port.contract';
+import {
+  UNSETTLED_READ_MAX_MS,
+  type UnsettledCursor,
+} from './rewarded-ad-permit.port';
 import { PostgresRewardedAdPermitAdapter } from './rewarded-ad-permit.postgres.adapter';
 
 const skipReason = postgresTestSkipReason();
@@ -61,10 +66,13 @@ function createHarness(
         grant_source: string | null;
         grant_key: string | null;
         reward_points: string | null;
+        points_settled_at: Date | null;
+        points_settled_reason: string | null;
       }>(
         `SELECT permit_id, user_id, placement_id, status, day_key, expires_at,
                 ssv_transaction_id, point_idempotency_key, grant_source,
-                grant_key, reward_points
+                grant_key, reward_points, points_settled_at,
+                points_settled_reason
          FROM "${schema}".rewarded_ad_permits
          ORDER BY seq ASC`,
       );
@@ -92,6 +100,12 @@ function createHarness(
         if (row.reward_points !== null) {
           out.reward_points = Number(row.reward_points);
         }
+        if (row.points_settled_at !== null) {
+          out.points_settled_at = row.points_settled_at;
+        }
+        if (row.points_settled_reason !== null) {
+          out.points_settled_reason = row.points_settled_reason;
+        }
         return out;
       });
     },
@@ -105,8 +119,12 @@ function createHarness(
           `INSERT INTO "${schema}".rewarded_ad_permits (
              id, permit_id, user_id, placement_id, status, day_key, expires_at,
              ssv_transaction_id, point_idempotency_key, grant_source,
-             grant_key, reward_points, created_at, updated_at
-           ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
+             grant_key, reward_points, points_settled_at,
+             points_settled_reason, created_at, updated_at
+           ) VALUES (
+             $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15,
+             $16
+           )`,
           [
             new Types.ObjectId().toHexString(),
             permit.permit_id,
@@ -121,6 +139,12 @@ function createHarness(
             permit.grant_key ?? null,
             permit.reward_points !== undefined
               ? String(permit.reward_points)
+              : null,
+            permit.points_settled_at instanceof Date
+              ? permit.points_settled_at
+              : null,
+            typeof permit.points_settled_reason === 'string'
+              ? permit.points_settled_reason
               : null,
             createdAt,
             updatedAt,
@@ -167,6 +191,183 @@ describePostgres('PostgresRewardedAdPermitAdapter on PostgreSQL 19', () => {
   describeRewardedAdPermitPortContract('PostgreSQL 19', () =>
     createHarness(pool, schema, brokenSchema),
   );
+
+  // C1 ships in either order with migration 0067: until it is applied, the
+  // SSV callback still issues, reads and consumes permits (its settle mark
+  // fails and is only logged), and only the settlement sweep's read fails.
+  describe('before migration 0067 adds the settle columns', () => {
+    let pre0067: string;
+
+    beforeAll(async () => {
+      pre0067 = await server.createSchema('rewardedadpermitspre0067');
+      await applyAllMigrations(pool, pre0067);
+      await pool.query(
+        `ALTER TABLE "${pre0067}".rewarded_ad_permits
+           DROP COLUMN points_settled_at,
+           DROP COLUMN points_settled_reason`,
+      );
+    });
+
+    it('serves every method but the settle pair, the SSV callback reads and consumes included', async () => {
+      const port = new PostgresRewardedAdPermitAdapter(pool, pre0067);
+      const member = new Types.ObjectId('6550cc000000000000000001');
+      const now = new Date('2026-11-15T05:00:00.000Z');
+      const day = '2026-11-15';
+      const expiresAt = new Date(now.getTime() + 15 * 60_000);
+      const grant = `daily_checkin:${member.toHexString()}:${day}`;
+
+      await expect(
+        port.issue({
+          permit_id: 'daily',
+          user_id: member,
+          placement_id: 'daily_bonus',
+          status: 'issued',
+          day_key: day,
+          expires_at: expiresAt,
+        }),
+      ).resolves.toBe('issued');
+      await expect(port.findOutstanding(member, now)).resolves.toEqual(
+        expect.objectContaining({ permit_id: 'daily' }),
+      );
+      await expect(
+        port.consumeDailyBonus('daily', now, {
+          ssvTransactionId: 'tx-1',
+          pointIdempotencyKey: 'ssv:tx-1',
+          rewardPoints: 1,
+        }),
+      ).resolves.toEqual(
+        expect.objectContaining({ status: 'consumed', reward_points: 1 }),
+      );
+      await expect(port.findByPermitId('daily')).resolves.toEqual(
+        expect.objectContaining({ status: 'consumed' }),
+      );
+      await expect(port.findLastConsumed(member)).resolves.toEqual(
+        expect.objectContaining({ permit_id: 'daily' }),
+      );
+      await expect(port.countConsumedOnDay(member, day)).resolves.toBe(1);
+
+      await expect(
+        port.issue({
+          permit_id: 'double',
+          user_id: member,
+          placement_id: 'double_reward',
+          status: 'issued',
+          day_key: day,
+          expires_at: expiresAt,
+          grant_source: 'daily_checkin',
+          grant_key: grant,
+          reward_points: 10,
+        }),
+      ).resolves.toBe('issued');
+      await expect(
+        port.consumeDouble('double', now, {
+          ssvTransactionId: 'tx-2',
+          pointIdempotencyKey: `ad_double:v1:${grant}`,
+          rewardPoints: 10,
+        }),
+      ).resolves.toEqual(expect.objectContaining({ outcome: 'consumed' }));
+      await expect(port.isGrantConsumed(grant)).resolves.toBe(true);
+      await expect(port.consumedGrantKeys([grant])).resolves.toEqual([grant]);
+      await expect(port.expire('none')).resolves.toBeUndefined();
+      await expect(port.expireStale(member, now)).resolves.toBeUndefined();
+
+      // 42703: undefined_column (driver errors carry the code, not the text).
+      const undefinedColumn = { code: '42703' };
+      await expect(port.markSettled('daily', now)).rejects.toMatchObject(
+        undefinedColumn,
+      );
+      await expect(
+        port.markSettled('daily', now, 'member_merged'),
+      ).rejects.toMatchObject(undefinedColumn);
+      await expect(
+        port.findUnsettled({ updatedAt: new Date(0), permitId: '' }, now, 10),
+      ).rejects.toMatchObject(undefinedColumn);
+    });
+  });
+
+  // The consume writes updated_at = now(), which keeps microseconds; a Date
+  // keeps milliseconds. The sweep's cursor must still never read a permit
+  // twice or skip one.
+  describe('consume times with microseconds', () => {
+    let micros: string;
+
+    beforeAll(async () => {
+      micros = await server.createSchema('rewardedadpermitsmicros');
+      await applyAllMigrations(pool, micros);
+    });
+
+    it('findUnsettled resumes after the stored time of the cursor permit, so a page boundary inside one millisecond never repeats or skips a permit', async () => {
+      const member = new Types.ObjectId('6550cc000000000000000002');
+      // All inside one millisecond: stored-time order p-c, p-a, p-d, p-b
+      // (p-a and p-d share their microsecond, so permit_id orders them).
+      const consumed: Array<[string, string]> = [
+        ['p-a', '04:30:00.000400'],
+        ['p-b', '04:30:00.000700'],
+        ['p-c', '04:30:00.000100'],
+        ['p-d', '04:30:00.000400'],
+      ];
+      for (const [permitId, time] of consumed) {
+        await pool.query(
+          `INSERT INTO "${micros}".rewarded_ad_permits (
+             id, permit_id, user_id, placement_id, status, day_key,
+             expires_at, ssv_transaction_id, point_idempotency_key,
+             created_at, updated_at
+           ) VALUES (
+             $1, $2, $3, 'daily_bonus', 'consumed', '2026-11-15',
+             '2026-11-15T04:45:00Z'::timestamptz, $4, $5,
+             $6::timestamptz, $6::timestamptz
+           )`,
+          [
+            new Types.ObjectId().toHexString(),
+            permitId,
+            member.toHexString(),
+            `tx-${permitId}`,
+            `ssv:tx-${permitId}`,
+            `2026-11-15T${time}Z`,
+          ],
+        );
+      }
+      const port = new PostgresRewardedAdPermitAdapter(pool, micros);
+      const before = new Date('2026-11-15T04:50:00.000Z');
+
+      for (const limit of [1, 2, 3]) {
+        const seen: string[] = [];
+        let cursor: UnsettledCursor = { updatedAt: new Date(0), permitId: '' };
+        for (let page = 0; page < 10; page += 1) {
+          const rows = await port.findUnsettled(cursor, before, limit);
+          seen.push(...rows.map((row) => row.permit_id));
+          const last = rows[rows.length - 1];
+          if (rows.length < limit || !(last?.updatedAt instanceof Date)) break;
+          cursor = { updatedAt: last.updatedAt, permitId: last.permit_id };
+        }
+        expect({ limit, seen }).toEqual({
+          limit,
+          seen: ['p-c', 'p-a', 'p-d', 'p-b'],
+        });
+      }
+    });
+  });
+
+  describe('the settlement sweep read (#9046 review)', () => {
+    it('runs under a statement timeout of UNSETTLED_READ_MAX_MS, in a transaction of its own', async () => {
+      const port = new PostgresRewardedAdPermitAdapter(pool, schema);
+      const db = (port as unknown as { db: PgPoolExecutor }).db;
+      const bounded = jest.spyOn(db, 'runWithStatementTimeout');
+
+      await expect(
+        port.findUnsettled(
+          { updatedAt: new Date(0), permitId: '' },
+          new Date(),
+          10,
+        ),
+      ).resolves.toEqual(expect.any(Array));
+      expect(bounded).toHaveBeenCalledTimes(1);
+      expect(bounded).toHaveBeenCalledWith(
+        `${UNSETTLED_READ_MAX_MS}ms`,
+        expect.any(Function),
+      );
+    });
+  });
 
   describeZones(`non-UTC TimeZone (${ZONE})`, () => {
     let zonedPool: Pool;
