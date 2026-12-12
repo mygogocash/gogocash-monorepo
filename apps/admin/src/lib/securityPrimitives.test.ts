@@ -98,6 +98,20 @@ describe("securityPrimitives", () => {
     expect(safeMediaSrc("blob:javascript:alert(1)")).toBeNull();
   });
 
+  it("never returns a quote that could end an HTML attribute", () => {
+    for (const value of [
+      "https://a.test/x'onerror='alert(1)",
+      "https://a.test/x?q='a'#'b'",
+      "/x'y?z='1'#'f'",
+      'https://a.test/x"y',
+    ]) {
+      const result = safeMediaSrc(value);
+      expect(result).not.toBeNull();
+      expect(result).not.toMatch(/['"<>]/);
+    }
+    expect(safeMediaSrc("https://a.test/x'y")).toBe("https://a.test/x%27y");
+  });
+
   it("handles pathological trailing-delimiter inputs in linear time", () => {
     const slashes = `a${"/".repeat(30_000)}`;
     const hyphens = `${"-".repeat(20_000)}a${"-".repeat(20_000)}`;

@@ -170,6 +170,14 @@ export function safeHttpUrl(value: string | null | undefined): string | null {
 }
 
 /**
+ * The URL parser percent-encodes `"`, `<` and `>` but keeps `'`, so encode it
+ * too: the result then carries no character that can end an HTML attribute.
+ */
+function encodeSingleQuotes(url: string): string {
+  return url.replaceAll("'", "%27");
+}
+
+/**
  * A blob: URL's path is opaque, so the URL parser keeps any markup in it.
  * Browsers mint `blob:<origin>/<uuid>`; accept only URL-safe characters so the
  * result can never carry markup into an attribute or HTML.
@@ -197,7 +205,9 @@ export function safeMediaSrc(
     try {
       const parsed = new URL(trimmed, "https://relative.local");
       if (parsed.origin !== "https://relative.local") return null;
-      return `${parsed.pathname}${parsed.search}${parsed.hash}`;
+      return encodeSingleQuotes(
+        `${parsed.pathname}${parsed.search}${parsed.hash}`,
+      );
     } catch {
       return null;
     }
@@ -212,7 +222,7 @@ export function safeMediaSrc(
   try {
     const url = new URL(trimmed);
     if (url.protocol === "https:" || url.protocol === "http:") {
-      return url.href;
+      return encodeSingleQuotes(url.href);
     }
     if (url.protocol === "blob:" && options.allowBlob !== false) {
       return safeBlobUrl(url.href);
