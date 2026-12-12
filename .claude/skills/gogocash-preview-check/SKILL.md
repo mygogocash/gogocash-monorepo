@@ -556,11 +556,13 @@ file paths and a few status lines, never the password.
 - **What the images prove.** A published directory comes from one completed
   run: the sign-in was accepted, the app left `/login`, no captured page sent
   the member back to `/login`, and sign-out was proven afterwards. It does not
-  prove that each image shows the member view you wanted. The home route can
-  draw a neutral loading state when the shot is taken, and a public route looks
-  the same with or without a session. Look at every image before using it; the
-  home image should show the username and its initials and nothing else
-  personal.
+  prove that each image shows the member view you wanted. Before each shot the
+  script waits up to 15 seconds for the app's loading indicator
+  (`role="progressbar"`) to go, and prints `warn: <page> still showed a loading
+  indicator ...` when one stays; it cannot wait for an indicator that has not
+  rendered yet, and a public route looks the same with or without a session.
+  Look at every image before using it; the home image should show the username
+  and its initials and nothing else personal.
 - **Do not loop.** A refused sign-in means the keychain or the account is
   wrong. Fix that, do not retry.
 - **Delete the member** (preview only). Signed in as the member, Profile →

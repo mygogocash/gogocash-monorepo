@@ -231,6 +231,44 @@ export function makeRouteHandler({ projectConfigFor, say = () => {} }) {
 }
 
 /**
+ * How the app marks a screen that is still loading: `CustomerRouteState` and
+ * the skeleton wrappers set `accessibilityRole="progressbar"`, which React
+ * Native Web renders as `role="progressbar"`. On the wallet screen it is on
+ * screen from the first render until the data calls answer.
+ */
+export const LOADING_SELECTOR = '[role="progressbar"]';
+
+/** How long a screen may keep its loading indicator before the run gives up waiting. */
+export const LOADING_WAIT_MS = 15_000;
+
+/**
+ * Runs inside the page (Playwright serializes it, so it must stay
+ * self-contained): true when nothing matching `selector` is on screen.
+ */
+export function noLoadingIndicator(selector) {
+  return !document.querySelector(selector);
+}
+
+/**
+ * Wait until the page shows no loading indicator, so a screen is not saved
+ * while it is still drawing its skeleton (a fixed sleep is not enough when the
+ * preview API is slow). Returns true once none is left and false when one is
+ * still there after `timeoutMs` or the page went away. It never throws: the
+ * caller reports a screen that did not settle and still decides what to do.
+ * It only covers an indicator that is already on screen when it starts, which
+ * the caller's fixed wait after the page loads makes the normal case; it does
+ * not wait for one that has not rendered yet.
+ */
+export async function waitForLoadingToEnd(page, timeoutMs = LOADING_WAIT_MS) {
+  try {
+    await page.waitForFunction(noLoadingIndicator, LOADING_SELECTOR, { timeout: timeoutMs });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * The browser may talk to the preview web, the preview API, and the
  * third-party hosts the sign-in page itself loads. Production is refused.
  */

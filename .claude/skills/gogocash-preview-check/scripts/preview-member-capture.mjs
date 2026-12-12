@@ -45,6 +45,7 @@ import { parseArgs } from "node:util";
 import {
   DEFAULT_MEMBER_EMAIL,
   KEYCHAIN_SERVICE,
+  LOADING_WAIT_MS,
   PREVIEW_API_ORIGIN,
   RefusedError,
   assertDistinctShots,
@@ -55,6 +56,7 @@ import {
   makeRouteHandler,
   safeLine,
   shotName,
+  waitForLoadingToEnd,
 } from "./preview-member-lib.mjs";
 import { scrubDebugEnv } from "./preview-check-lib.mjs";
 
@@ -205,6 +207,12 @@ async function capture({ base, email, width, height, pages, stage }) {
       failedCalls = new Set();
       await page.goto(`${base}${path}`, { waitUntil: "networkidle", timeout: 60_000 });
       await page.waitForTimeout(2_000);
+      // A screen still drawing its loading skeleton is not worth saving. Give
+      // the app's own loading indicator time to go; a slow preview API can
+      // outlast the fixed wait above. A screen that never settles is saved
+      // anyway, with a warning below.
+      const settled = await waitForLoadingToEnd(page);
+      if (settled) await page.waitForTimeout(300);
       // A logged-out screen is never kept as a member screen.
       if (new URL(page.url()).pathname.startsWith("/login")) {
         throw new RefusedError(`${path} sent the member to /login: the session is gone, so nothing is kept`);
@@ -213,6 +221,9 @@ async function capture({ base, email, width, height, pages, stage }) {
       await page.screenshot({ path: join(stage, name) });
       shots.push(name);
       say(`captured ${path}`);
+      if (!settled) {
+        say(`warn: ${path} still showed a loading indicator after ${LOADING_WAIT_MS / 1000} s, so the screenshot may be a loading view`);
+      }
       if (failedCalls.size > 0) {
         say(`warn: ${path} loaded with failed calls, so the screenshot may show an error state: ${[...failedCalls].join(", ")}`);
       }

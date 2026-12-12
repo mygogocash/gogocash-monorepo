@@ -4,6 +4,8 @@ import test from "node:test";
 import {
   DEFAULT_MEMBER_EMAIL,
   KEYCHAIN_SERVICE,
+  LOADING_SELECTOR,
+  LOADING_WAIT_MS,
   PREVIEW_API_ORIGIN,
   RefusedError,
   STAGING_FIREBASE_PROJECT_NUMBER,
@@ -18,8 +20,10 @@ import {
   firebaseProblem,
   isStagingProject,
   makeRouteHandler,
+  noLoadingIndicator,
   safeLine,
   shotName,
+  waitForLoadingToEnd,
 } from "./preview-member-lib.mjs";
 
 const goodFacts = () => ({
@@ -299,6 +303,55 @@ test("screenshot file names are the documented ones", () => {
   assert.equal(shotName("/wallet"), "member-wallet.png");
   assert.equal(shotName("/profile"), "member-profile.png");
   assert.equal(shotName("/shop/abc"), "member-shop-abc.png");
+});
+
+test("the page-side question is true only when no loading indicator is on screen", () => {
+  const hadDocument = "document" in globalThis;
+  const realDocument = globalThis.document;
+  try {
+    const asked = [];
+    globalThis.document = {
+      querySelector: (selector) => {
+        asked.push(selector);
+        return selector === '[role="progressbar"]' ? {} : null;
+      },
+    };
+    assert.equal(noLoadingIndicator(LOADING_SELECTOR), false, "a progressbar is on screen");
+    assert.deepEqual(asked, ['[role="progressbar"]']);
+    globalThis.document = { querySelector: () => null };
+    assert.equal(noLoadingIndicator(LOADING_SELECTOR), true, "nothing is loading");
+  } finally {
+    if (hadDocument) globalThis.document = realDocument;
+    else delete globalThis.document;
+  }
+});
+
+test("waiting for the loading indicator reports a slow screen instead of throwing", async () => {
+  const seen = [];
+  const settles = {
+    waitForFunction: async (fn, arg, options) => {
+      seen.push({ fn, arg, options });
+    },
+  };
+  assert.equal(await waitForLoadingToEnd(settles, 1234), true);
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0].fn, noLoadingIndicator, "the page was asked a different question");
+  assert.equal(seen[0].arg, LOADING_SELECTOR);
+  assert.equal(seen[0].options.timeout, 1234);
+
+  await waitForLoadingToEnd(settles);
+  assert.equal(seen[1].options.timeout, LOADING_WAIT_MS, "the default wait is the documented one");
+
+  // A screen that never settles (Playwright's timeout) or a page that went
+  // away is "not settled" for the caller to report, never an exception.
+  for (const message of ["Timeout 1234ms exceeded.", "Target page, context or browser has been closed"]) {
+    const stuck = {
+      waitForFunction: async () => {
+        throw new Error(message);
+      },
+    };
+    assert.equal(await waitForLoadingToEnd(stuck, 1), false, message);
+  }
 });
 
 test("two pages may not save to the same file, letter case included", () => {
