@@ -124,6 +124,9 @@ describeLocalMongo('MongoReferralReconcileAdapter on a real MongoDB', () => {
         _id: id,
         view_id: `view-${id.toHexString()}`,
         converted_user_id: visit.converted_user_id ?? null,
+        ...(visit.converted_at === undefined
+          ? {}
+          : { converted_at: visit.converted_at }),
         referral_code: visit.referral_code ?? 'REF000',
         device: 'web',
         first_seen_at: visit.first_seen_at ?? new Date(),
@@ -132,6 +135,12 @@ describeLocalMongo('MongoReferralReconcileAdapter on a real MongoDB', () => {
         steps_reached: visit.steps_reached ?? [],
         trail: [],
       });
+    },
+    setUnfollowableMergePointer: async (userId, pointer) => {
+      await users.collection.updateOne(
+        { _id: userId },
+        { $set: { merged_into_user_id: pointer } },
+      );
     },
     seedActivation: async (userId, status) => {
       await connection
