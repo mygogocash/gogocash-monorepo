@@ -2,6 +2,7 @@ import { Types } from 'mongoose';
 import type { Pool } from 'pg';
 
 import { applyAllMigrations } from 'src/data-access/postgres/money-core.testing';
+import type { PgPoolExecutor } from 'src/data-access/postgres/pg-sql';
 import {
   externalPostgresConfigured,
   postgresTestSkipReason,
@@ -13,7 +14,10 @@ import {
   describeRewardedAdPermitPortContract,
   type RewardedAdPermitContractHarness,
 } from './rewarded-ad-permit.port.contract';
-import type { UnsettledCursor } from './rewarded-ad-permit.port';
+import {
+  UNSETTLED_READ_MAX_MS,
+  type UnsettledCursor,
+} from './rewarded-ad-permit.port';
 import { PostgresRewardedAdPermitAdapter } from './rewarded-ad-permit.postgres.adapter';
 
 const skipReason = postgresTestSkipReason();
@@ -327,6 +331,27 @@ describePostgres('PostgresRewardedAdPermitAdapter on PostgreSQL 19', () => {
           seen: ['p-c', 'p-a', 'p-d', 'p-b'],
         });
       }
+    });
+  });
+
+  describe('the settlement sweep read (#9046 review)', () => {
+    it('runs under a statement timeout of UNSETTLED_READ_MAX_MS, in a transaction of its own', async () => {
+      const port = new PostgresRewardedAdPermitAdapter(pool, schema);
+      const db = (port as unknown as { db: PgPoolExecutor }).db;
+      const bounded = jest.spyOn(db, 'runWithStatementTimeout');
+
+      await expect(
+        port.findUnsettled(
+          { updatedAt: new Date(0), permitId: '' },
+          new Date(),
+          10,
+        ),
+      ).resolves.toEqual(expect.any(Array));
+      expect(bounded).toHaveBeenCalledTimes(1);
+      expect(bounded).toHaveBeenCalledWith(
+        `${UNSETTLED_READ_MAX_MS}ms`,
+        expect.any(Function),
+      );
     });
   });
 

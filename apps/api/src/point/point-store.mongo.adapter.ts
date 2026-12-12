@@ -13,7 +13,10 @@ import {
   AdminCountrySet,
   mergeMarketScope,
 } from 'src/admin/scope/admin-geo-scope';
-import { MEMBER_CREDIT_STATE_PROJECTION } from 'src/admin/wallets/frozen-wallet-refusal';
+import {
+  isAccountClosed,
+  MEMBER_CREDIT_STATE_PROJECTION,
+} from 'src/admin/wallets/frozen-wallet-refusal';
 import { Brand } from 'src/brand/schemas/brand.schema';
 import { approvedConversionStatusMongoMatch } from 'src/common/conversion-status';
 import { resolveDataStoreConfig } from 'src/config/data-store.config';
@@ -45,7 +48,9 @@ import {
   DeeplinkSummaryRow,
   InsertPointNoKeyInput,
   LegacyQuestExtraOffer,
+  MemberLockedCreditRefusals,
   MemberLockedPointCreditResult,
+  MemberMergeState,
   LegacyQuestRankParts,
   MirrorActiveQuestExtraPointsInput,
   PointStorePort,
@@ -72,6 +77,17 @@ const ACTIVE_OFFER_FILTER = {
   status: { $nin: ['pending_review', 'rejected'] },
   ...CASHBACK_ALLOWED_CLAUSE,
 };
+
+/**
+ * Thrown inside `creditPointsUnderMemberLock`'s transaction to abort it when
+ * the locked member holds a merge pointer or is closed, and answered as that
+ * outcome once it has aborted, so the refusal leaves no lock bump.
+ */
+class MemberCreditRefused extends Error {
+  constructor(readonly outcome: 'merged' | 'closed') {
+    super(`member_credit_refused_${outcome}`);
+  }
+}
 
 const QUEST_TASK_OFFER_SELECT =
   'offer_id merchant_id offer_name offer_name_display logo logo_circle logo_mobile logo_desktop tracking_link preview_url disabled status extra_point countries_iso countries';
@@ -147,6 +163,7 @@ export class MongoPointStoreAdapter extends PointStorePort {
 
   async creditPointsUnderMemberLock(
     input: UpsertIdempotentPointInput,
+    refusals: MemberLockedCreditRefusals,
   ): Promise<MemberLockedPointCreditResult> {
     const memberId = new Types.ObjectId(input.userId);
     const pointEntry = {
@@ -179,7 +196,14 @@ export class MongoPointStoreAdapter extends PointStorePort {
           .findOneAndUpdate(
             { _id: memberId, ...NOT_MERGED },
             { $inc: { withdraw_lock_seq: 1 } },
-            { returnDocument: 'after', session, projection: { _id: 1 } },
+            {
+              returnDocument: 'after',
+              session,
+              projection: {
+                ...MEMBER_CREDIT_STATE_PROJECTION,
+                merged_into_user_id: 1,
+              },
+            },
           )
           .lean()
           .exec();
@@ -197,6 +221,14 @@ export class MongoPointStoreAdapter extends PointStorePort {
           };
           return;
         }
+        // NOT_MERGED's null also matches a malformed pointer such as [null],
+        // so any stored pointer is refused on the locked row too (#9046
+        // review). Then closed, when refused: the house order. The throw
+        // aborts the transaction, so the refusal leaves no lock bump.
+        if (hasMergePointer(member)) throw new MemberCreditRefused('merged');
+        if (refusals.closed && isAccountClosed(member)) {
+          throw new MemberCreditRefused('closed');
+        }
         const [created] = await this.pointModel.create([pointEntry], {
           session,
         });
@@ -208,6 +240,9 @@ export class MongoPointStoreAdapter extends PointStorePort {
         };
       });
     } catch (error) {
+      if (error instanceof MemberCreditRefused) {
+        return { outcome: error.outcome };
+      }
       if (!isPointLedgerDuplicateKeyError(error)) throw error;
       const winner = await this.pointModel.findOne(keyFilter).lean().exec();
       if (!winner) throw error;
@@ -260,6 +295,17 @@ export class MongoPointStoreAdapter extends PointStorePort {
   async findUserIdById(id: string): Promise<string | null> {
     const byId = await this.userModel.findById(id).select('_id').lean().exec();
     return byId ? String((byId as { _id: unknown })._id) : null;
+  }
+
+  async memberMergeState(userId: string): Promise<MemberMergeState> {
+    // Lean, so a malformed pointer Mongoose cannot cast still reads as merged.
+    const row = await this.userModel
+      .findOne({ _id: new Types.ObjectId(userId) })
+      .select({ merged_into_user_id: 1 })
+      .lean()
+      .exec();
+    if (!row) return 'missing';
+    return hasMergePointer(row) ? 'merged' : 'open';
   }
 
   async findUsersByFieldIn(

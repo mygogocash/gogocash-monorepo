@@ -36,14 +36,27 @@ export type UpsertIdempotentPointResult = {
 
 /**
  * `creditPointsUnderMemberLock`: `inserted` or `replayed` carry the ledger row
- * under the key; `merged` (the member holds a merge pointer) and `missing` (no
- * such member) wrote nothing.
+ * under the key; `merged` (the member holds a merge pointer), `closed`
+ * (`isAccountClosed`: anonymized, or a deletion scheduled; only when the
+ * caller refuses closed members) and `missing` (no such member) wrote
+ * nothing, the lock included.
  */
 export type MemberLockedPointCreditResult =
   | { outcome: 'inserted'; value: Record<string, unknown> }
   | { outcome: 'replayed'; value: Record<string, unknown> }
   | { outcome: 'merged' }
+  | { outcome: 'closed' }
   | { outcome: 'missing' };
+
+/**
+ * What a locked credit refuses besides a merged or missing member: a closed
+ * member (`isAccountClosed`) only when `closed` is true. The settlement sweep
+ * refuses closed members; the SSV callback still pays them (#9046).
+ */
+export type MemberLockedCreditRefusals = { closed: boolean };
+
+/** `memberMergeState`: a stored merge pointer of any shape is `merged`. */
+export type MemberMergeState = 'merged' | 'open' | 'missing';
 
 export type InsertPointNoKeyInput = {
   userId: string;
@@ -205,16 +218,27 @@ export abstract class PointStorePort {
   ): Promise<UpsertIdempotentPointResult>;
 
   /**
-   * A keyed points credit that never lands on a merged account. In one
-   * transaction: a row already under the key answers first (`replayed`, no
-   * second write, wherever a merge has moved it); else the member row is
-   * locked (`withdraw_lock_seq`, as the admin grant does) with NOT_MERGED and
-   * the row is inserted. A merged or missing member writes nothing, the lock
-   * included. A rival insert of the same key answers `replayed` with its row.
+   * A keyed points credit that never lands on a merged account, nor on a
+   * closed one when `refusals.closed`. In one transaction: a row already
+   * under the key answers first (`replayed`, no second write, wherever a
+   * merge has moved it); else the member row is locked (`withdraw_lock_seq`,
+   * as the admin grant does) with NOT_MERGED, any stored merge pointer and
+   * then (when refused) a closed member are refused on the locked row, and
+   * the row is inserted. A refused or missing member writes nothing, the lock
+   * included (a refusal on the locked row rolls the lock back). A row under
+   * the key that a rival committed meanwhile, or a rival insert of the same
+   * key, answers `replayed` with its row, before any refusal.
    */
   abstract creditPointsUnderMemberLock(
     input: UpsertIdempotentPointInput,
+    refusals: MemberLockedCreditRefusals,
   ): Promise<MemberLockedPointCreditResult>;
+
+  /**
+   * Whether the member holds a merge pointer, read lean (any stored shape is
+   * `merged`), or `missing` when there is no such member.
+   */
+  abstract memberMergeState(userId: string): Promise<MemberMergeState>;
 
   abstract insertPointIfNoLegacyDuplicate(
     input: InsertPointNoKeyInput,

@@ -9,18 +9,14 @@ import { RewardedAdsService, describeError } from './rewarded-ads.service';
  * How long one run may hold the in-flight guard. A healthy run takes seconds.
  * A read or write the database never answers would otherwise hold the guard,
  * and stop every later run, until the process restarts (#9046 review). When
- * the bound passes the guard is freed, so the next tick resumes from the
- * stored cursor. The stuck run, if it ever resumes, repeats only keyed
- * writes. Below the 10-minute tick, so the next tick is not skipped.
+ * the bound passes, the run is told to stop and the guard is freed, so the
+ * next tick resumes from the stored place. The run given up on stops before
+ * its next page read or permit and leaves the walk's place alone; a write
+ * already under way may still finish, under its permit's own key, so it
+ * never pays twice. Below the 10-minute tick, so the next tick is not
+ * skipped.
  */
 export const SETTLEMENT_RUN_BOUND_MS = 5 * 60_000;
-
-class SettlementRunTimedOut extends Error {
-  constructor() {
-    super('rewarded_ads_settlement_run_timed_out');
-    this.name = 'SettlementRunTimedOut';
-  }
-}
 
 /**
  * Every 10 minutes, finishes the rewarded-ad permits the SSV callback consumed
@@ -43,27 +39,31 @@ export class RewardedAdsSettlementCron {
   async run(): Promise<void> {
     if (!isLegacyCronEnabled()) return;
     if (this.runInFlight) return;
+    const stop = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const bound = new Promise<never>((_, reject) => {
-      timer = setTimeout(
-        () => reject(new SettlementRunTimedOut()),
-        SETTLEMENT_RUN_BOUND_MS,
-      );
+    const bound = new Promise<'timed_out'>((resolve) => {
+      timer = setTimeout(() => {
+        stop.abort();
+        resolve('timed_out');
+      }, SETTLEMENT_RUN_BOUND_MS);
     });
-    this.runInFlight = Promise.race([
-      this.ads.settleUnsettledPermits(),
+    const outcome = Promise.race([
+      this.ads.settleUnsettledPermits(new Date(), { signal: stop.signal }),
       bound,
     ]).finally(() => {
       clearTimeout(timer);
       this.runInFlight = undefined;
     });
+    this.runInFlight = outcome;
     try {
-      await this.runInFlight;
+      if ((await outcome) === 'timed_out') {
+        this.logger.error(
+          `rewarded_ads_settlement_run_timed_out bound_ms=${SETTLEMENT_RUN_BOUND_MS}`,
+        );
+      }
     } catch (error) {
       this.logger.error(
-        error instanceof SettlementRunTimedOut
-          ? `rewarded_ads_settlement_run_timed_out bound_ms=${SETTLEMENT_RUN_BOUND_MS}`
-          : `rewarded_ads_settlement_run_failed ${describeError(error)}`,
+        `rewarded_ads_settlement_run_failed ${describeError(error)}`,
       );
     }
   }

@@ -11,6 +11,7 @@ import {
   isEmptyCountryAssignment,
   isHqCountrySet,
 } from 'src/admin/scope/admin-geo-scope';
+import { isAccountClosed } from 'src/admin/wallets/frozen-wallet-refusal';
 import { DuplicateKeyError } from 'src/data-access/duplicate-key.error';
 import {
   DirectPgTransactionAdapter,
@@ -47,7 +48,9 @@ import {
   DeeplinkSummaryRow,
   InsertPointNoKeyInput,
   LegacyQuestExtraOffer,
+  MemberLockedCreditRefusals,
   MemberLockedPointCreditResult,
+  MemberMergeState,
   LegacyQuestRankParts,
   MirrorActiveQuestExtraPointsInput,
   PointStorePort,
@@ -69,6 +72,13 @@ import {
 } from './quest-postgres.mapper';
 import { questTaskV2LedgerKeyPrefix } from './quest-task-v2-leaderboard';
 import { QuestType } from './quest-type';
+
+/**
+ * Thrown inside `creditPointsUnderMemberLock`'s transaction to roll it back
+ * when the locked member is closed, and answered as `closed` after the
+ * rollback.
+ */
+class ClosedMemberCreditRefused extends Error {}
 
 const ACTIVE_OFFER_SQL_FILTER = pgSql`
   disabled IS NOT TRUE
@@ -500,6 +510,7 @@ export class PostgresPointStoreAdapter extends PointStorePort {
 
   async creditPointsUnderMemberLock(
     input: UpsertIdempotentPointInput,
+    refusals: MemberLockedCreditRefusals,
   ): Promise<MemberLockedPointCreditResult> {
     const userHex = toObjectIdHex(input.userId);
     const readSpent = (db: PgQueryExecutor) =>
@@ -517,14 +528,29 @@ export class PostgresPointStoreAdapter extends PointStorePort {
           if (spent) {
             return { outcome: 'replayed', value: this.rowToPoint(spent) };
           }
-          const locked = await db.queryOne<{ id: string }>(pgSql`
+          const locked = await db.queryOne<{
+            id: string;
+            anonymized_at: Date | null;
+            deletion_scheduled_for: Date | null;
+          }>(pgSql`
           UPDATE ${this.users}
           SET withdraw_lock_seq = COALESCE(withdraw_lock_seq, 0) + 1
           WHERE id = ${userHex}
             AND merged_into_user_id IS NULL
-          RETURNING id
+          RETURNING id, anonymized_at, deletion_scheduled_for
         `);
           if (!locked) {
+            // READ COMMITTED: this new statement sees a key a rival committed
+            // after the first read (the callback, or another run), before a
+            // merge made the lock miss. That key is paid: answer the replay,
+            // never merged or missing (#9046 review).
+            const spentSince = await readSpent(db);
+            if (spentSince) {
+              return {
+                outcome: 'replayed',
+                value: this.rowToPoint(spentSince),
+              };
+            }
             const member = await db.queryOne<{
               merged_into_user_id: string | null;
             }>(pgSql`
@@ -539,6 +565,12 @@ export class PostgresPointStoreAdapter extends PointStorePort {
                   ? 'merged'
                   : 'missing',
             };
+          }
+          // Refused on the locked row, after merged (the house order), and
+          // only when the caller refuses closed members. The throw rolls
+          // back, so the refusal leaves no lock bump.
+          if (refusals.closed && isAccountClosed(locked)) {
+            throw new ClosedMemberCreditRefused();
           }
           const nowIso = new Date().toISOString();
           const created = await db.queryOne<Record<string, unknown>>(pgSql`
@@ -574,6 +606,15 @@ export class PostgresPointStoreAdapter extends PointStorePort {
         },
       );
     } catch (error) {
+      if (error instanceof ClosedMemberCreditRefused) {
+        // A key a rival committed after the first read is paid: the replay
+        // answers before the refusal (the house order).
+        const spentSince = await readSpent(this.db);
+        if (spentSince) {
+          return { outcome: 'replayed', value: this.rowToPoint(spentSince) };
+        }
+        return { outcome: 'closed' };
+      }
       if (
         !(error instanceof DuplicateKeyError) &&
         !isPgUniqueViolation(error)
@@ -639,6 +680,19 @@ export class PostgresPointStoreAdapter extends PointStorePort {
     }
 
     return { row: this.rowToPoint(inserted), inserted: true };
+  }
+
+  async memberMergeState(userId: string): Promise<MemberMergeState> {
+    const row = await this.db.queryOne<{
+      merged_into_user_id: string | null;
+    }>(pgSql`
+      SELECT merged_into_user_id
+      FROM ${this.users}
+      WHERE id = ${toObjectIdHex(userId)}
+      LIMIT 1
+    `);
+    if (!row) return 'missing';
+    return row.merged_into_user_id !== null ? 'merged' : 'open';
   }
 
   async findUserIdById(id: string): Promise<string | null> {

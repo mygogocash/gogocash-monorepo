@@ -100,10 +100,12 @@ describeLocalMongo(
         await permits.deleteMany({});
         const member = new Types.ObjectId('6550dd000000000000000001');
         const now = new Date('2026-11-15T05:00:00.000Z');
-        const addPointsToUser = jest.fn().mockResolvedValue({});
+        const addPointsUnderMemberLock = jest
+          .fn()
+          .mockResolvedValue('inserted');
         const service = new RewardedAdsService(
           new MongoRewardedAdPermitAdapter(permits as never),
-          { addPointsToUser } as never,
+          { addPointsUnderMemberLock } as never,
           { verify: async (query: string) => JSON.parse(query) } as never,
           {} as never,
         );
@@ -124,8 +126,8 @@ describeLocalMongo(
           }),
         ).resolves.toEqual({ ok: true, minted: true });
 
-        expect(addPointsToUser).toHaveBeenCalledTimes(1);
-        const mintKey = addPointsToUser.mock.calls[0][4];
+        expect(addPointsUnderMemberLock).toHaveBeenCalledTimes(1);
+        const mintKey = addPointsUnderMemberLock.mock.calls[0][4];
         expect(mintKey).toBe('ssv:tx-key');
         await expect(
           connection

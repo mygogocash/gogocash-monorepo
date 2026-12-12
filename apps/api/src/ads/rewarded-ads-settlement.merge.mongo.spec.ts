@@ -1,4 +1,9 @@
 import { Logger } from '@nestjs/common';
+import type {
+  CommandFailedEvent,
+  CommandStartedEvent,
+  CommandSucceededEvent,
+} from 'mongodb';
 import mongoose, { Types, type Connection, type Model } from 'mongoose';
 
 import { MongoPointStoreAdapter } from 'src/point/point-store.mongo.adapter';
@@ -12,6 +17,7 @@ import { User, UserSchema } from 'src/user/schemas/user.schema';
 
 import { MongoAdDoubleLedgerAdapter } from './ad-double-ledger.mongo.adapter';
 import { MongoRewardedAdPermitAdapter } from './rewarded-ad-permit.mongo.adapter';
+import { UNSETTLED_READ_MAX_MS } from './rewarded-ad-permit.port';
 import { RewardedAdsDoubleService } from './rewarded-ads-double.service';
 import { RewardedAdsService } from './rewarded-ads.service';
 import {
@@ -26,8 +32,13 @@ import {
  * point adapters and the member row's lock (`withdraw_lock_seq` with
  * NOT_MERGED): the sweep writes nothing to a member merged after the consume
  * and marks the permit final once; an open member is paid under the lock; a
- * key paid before the merge never pays twice. Skipped unless
- * QA_LOCAL_MONGO_URI is a loopback URI (`npm run test:mongo`).
+ * key paid before the merge never pays twice. The review of that round adds:
+ * a merge pointer stored as `[null]`, which the lock's NOT_MERGED filter
+ * matches, refused on the locked row; a closed member refused there when the
+ * caller asks (the sweep does); the held merge proven by the driver's own
+ * command events, not a timer; and the sweep's page read bounded on the
+ * server. Skipped unless QA_LOCAL_MONGO_URI is a loopback URI
+ * (`npm run test:mongo`).
  */
 const baseMongoUri = optionalLocalMongoUri(process.env.QA_LOCAL_MONGO_URI);
 const describeLocalMongo = baseMongoUri ? describe : describe.skip;
@@ -35,6 +46,8 @@ const describeLocalMongo = baseMongoUri ? describe : describe.skip;
 const MINUTE = 60_000;
 const OUR_UNIT = 'ca-app-pub-1111/2222';
 const NONE = { scanned: 0, settled: 0, final: 0, failed: 0, deferred: 0 };
+/** What the sweep refuses: a closed member too (brief B, 11 Dec 2026). */
+const SWEEP_REFUSALS = { closed: true };
 
 describeLocalMongo(
   'rewarded-ad settlement for a member merged since the consume, on a real MongoDB (#9046)',
@@ -55,6 +68,7 @@ describeLocalMongo(
         .createConnection(localMongoDatabaseUri(baseMongoUri!, database), {
           autoIndex: false,
           autoCreate: false,
+          monitorCommands: true,
         })
         .asPromise();
       users = connection.model(User.name, UserSchema) as never;
@@ -158,6 +172,60 @@ describeLocalMongo(
           points_settled_at?: Date;
         } | null
       )?.points_settled_at;
+
+    /**
+     * What the server answered the next member-row lock (`findAndModify` on
+     * users) the driver sends: `ok`, or the refusal's code. Read from the
+     * driver's command events, so a test waits on the server, not on a timer
+     * (#9046 review).
+     */
+    function nextUsersLockAnswer(): Promise<'ok' | { code: unknown }> {
+      const client = connection.getClient();
+      const usersName = users.collection.collectionName;
+      let requestId: number | undefined;
+      return new Promise((resolve) => {
+        function settle(answer: 'ok' | { code: unknown }) {
+          client.off('commandStarted', started);
+          client.off('commandSucceeded', succeeded);
+          client.off('commandFailed', failed);
+          resolve(answer);
+        }
+        function started(event: CommandStartedEvent) {
+          if (
+            requestId === undefined &&
+            event.commandName === 'findAndModify' &&
+            event.command.findAndModify === usersName
+          ) {
+            requestId = event.requestId;
+          }
+        }
+        function succeeded(event: CommandSucceededEvent) {
+          if (event.requestId === requestId) settle('ok');
+        }
+        function failed(event: CommandFailedEvent) {
+          if (event.requestId === requestId) {
+            settle({ code: (event.failure as { code?: unknown }).code });
+          }
+        }
+        client.on('commandStarted', started);
+        client.on('commandSucceeded', succeeded);
+        client.on('commandFailed', failed);
+      });
+    }
+
+    const creditUnderLock = (
+      member: Types.ObjectId,
+      key: string,
+      refusals = SWEEP_REFUSALS,
+    ) =>
+      pointService.addPointsUnderMemberLock(
+        String(member),
+        3,
+        0,
+        'ad_reward',
+        key,
+        refusals,
+      );
 
     it('writes nothing to a member merged after the consume, never locks the merged row, and marks the permit final once', async () => {
       const error = jest
@@ -308,15 +376,7 @@ describeLocalMongo(
       await users.collection.insertOne({ _id: member, withdraw_lock_seq: 0 });
 
       const outcomes = await Promise.all(
-        [0, 1].map(() =>
-          pointService.addPointsUnderMemberLock(
-            String(member),
-            3,
-            0,
-            'ad_reward',
-            'ssv:tx-twice',
-          ),
-        ),
+        [0, 1].map(() => creditUnderLock(member, 'ssv:tx-twice')),
       );
 
       expect([...outcomes].sort()).toEqual(['inserted', 'replayed']);
@@ -344,14 +404,11 @@ describeLocalMongo(
           },
           { session: merge },
         );
-        const credit = pointService.addPointsUnderMemberLock(
-          String(member),
-          3,
-          0,
-          'ad_reward',
-          'ssv:tx-held',
-        );
-        await new Promise((resolve) => setTimeout(resolve, 250));
+        const firstTry = nextUsersLockAnswer();
+        const credit = creditUnderLock(member, 'ssv:tx-held');
+        // The lock's first try meets the row the merge holds: a write
+        // conflict (112), which the transaction retries until the merge ends.
+        await expect(firstTry).resolves.toEqual({ code: 112 });
         await merge.commitTransaction();
 
         await expect(credit).resolves.toBe('merged');
@@ -361,6 +418,131 @@ describeLocalMongo(
       expect(await points.countDocuments({})).toBe(0);
       // Only the merge's own bump: the refused write left no lock behind.
       expect(await lockSeqOf(member)).toBe(1);
+    });
+
+    it('reads any stored merge pointer as merged, [null] included, and leaves no lock behind', async () => {
+      // NOT_MERGED (`merged_into_user_id: null`) also matches [null], so that
+      // row locks: the locked row's own pointer check refuses it, and the
+      // refusal undoes the lock. The other values miss the lock filter.
+      const pointers: unknown[] = [[null], '', 0, {}];
+      for (const [n, pointer] of pointers.entries()) {
+        const member = new Types.ObjectId();
+        await users.collection.insertOne({
+          _id: member,
+          withdraw_lock_seq: 5,
+          merged_into_user_id: pointer,
+        });
+        await expect(
+          creditUnderLock(member, `ssv:tx-pointer-${n}`),
+        ).resolves.toBe('merged');
+        expect(await lockSeqOf(member)).toBe(5);
+        await expect(
+          pointService.memberMergeState(String(member)),
+        ).resolves.toBe('merged');
+      }
+      expect(await points.countDocuments({})).toBe(0);
+    });
+
+    it('answers missing for a member the store lacks, and open for one never merged', async () => {
+      const open = new Types.ObjectId();
+      const gone = new Types.ObjectId();
+      await users.collection.insertOne({
+        _id: open,
+        withdraw_lock_seq: 0,
+        merged_into_user_id: null,
+      });
+
+      await expect(creditUnderLock(gone, 'ssv:tx-gone')).resolves.toBe(
+        'missing',
+      );
+      await expect(pointService.memberMergeState(String(gone))).resolves.toBe(
+        'missing',
+      );
+      await expect(pointService.memberMergeState(String(open))).resolves.toBe(
+        'open',
+      );
+      expect(await points.countDocuments({})).toBe(0);
+    });
+
+    it('refuses a closed member on the locked row when asked, pays one when not, and replays a paid key first', async () => {
+      const anonymized = new Types.ObjectId();
+      const deleting = new Types.ObjectId();
+      await users.collection.insertMany([
+        { _id: anonymized, withdraw_lock_seq: 1, anonymized_at: new Date() },
+        {
+          _id: deleting,
+          withdraw_lock_seq: 1,
+          deletion_scheduled_for: new Date(),
+        },
+      ]);
+
+      for (const member of [anonymized, deleting]) {
+        const key = `ssv:tx-closed-${String(member)}`;
+        await expect(creditUnderLock(member, key)).resolves.toBe('closed');
+        expect(await lockSeqOf(member)).toBe(1);
+        expect(await points.countDocuments({ user_id: member })).toBe(0);
+
+        await expect(
+          creditUnderLock(member, key, { closed: false }),
+        ).resolves.toBe('inserted');
+        expect(await lockSeqOf(member)).toBe(2);
+
+        // Paid: the key replays before the closed refusal, and locks nothing.
+        await expect(creditUnderLock(member, key)).resolves.toBe('replayed');
+        expect(await lockSeqOf(member)).toBe(2);
+        expect(await points.countDocuments({ user_id: member })).toBe(1);
+      }
+    });
+
+    it('marks final a permit whose member was closed since the consume, and writes nothing', async () => {
+      const error = jest
+        .spyOn(Logger.prototype, 'error')
+        .mockImplementation(() => undefined);
+      const member = new Types.ObjectId();
+      await users.collection.insertOne({ _id: member, withdraw_lock_seq: 2 });
+      const { permitId, at } = await consumedPermit(member, 'tx-closed');
+      await users.collection.updateOne(
+        { _id: member },
+        { $set: { deletion_scheduled_for: new Date() } },
+      );
+
+      const later = new Date(at.getTime() + 30 * MINUTE);
+      await expect(service.settleUnsettledPermits(later)).resolves.toEqual({
+        ...NONE,
+        scanned: 1,
+        final: 1,
+      });
+      expect(await points.countDocuments({})).toBe(0);
+      expect(await lockSeqOf(member)).toBe(2);
+      expect(await settledAtOf(permitId)).toEqual(later);
+      expect(error).toHaveBeenCalledWith(
+        'rewarded_ads_settlement_final reason=member_closed',
+      );
+    });
+
+    it("bounds the sweep's page read on the server", async () => {
+      const permitsName = permitModel.collection.collectionName;
+      const reads: CommandStartedEvent[] = [];
+      const record = (event: CommandStartedEvent) => {
+        if (
+          event.commandName === 'find' &&
+          event.command.find === permitsName
+        ) {
+          reads.push(event);
+        }
+      };
+      const client = connection.getClient();
+      client.on('commandStarted', record);
+      try {
+        await expect(
+          service.settleUnsettledPermits(new Date()),
+        ).resolves.toEqual(NONE);
+      } finally {
+        client.off('commandStarted', record);
+      }
+      expect(reads.map((read) => read.command.maxTimeMS)).toEqual([
+        UNSETTLED_READ_MAX_MS,
+      ]);
     });
   },
 );

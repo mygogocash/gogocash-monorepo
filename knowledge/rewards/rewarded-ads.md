@@ -95,23 +95,43 @@ consumed permit that paid nothing, and Google's retry was answered
   (#9046). So a key already paid replays first (no second row, wherever a
   merge moved it), and a new row takes the member lock in its own
   transaction (`withdraw_lock_seq` with `NOT_MERGED`, as the admin points
-  grant does). A merged member, or one that no longer exists, gets nothing.
-  The callback's own write does not take the member lock yet (a follow-up).
+  grant does). Any stored merge pointer is refused on the locked row (in
+  MongoDB `NOT_MERGED` also matches a pointer stored as `[null]`). A merged
+  member, one that no longer exists, and one whose account is closed
+  (anonymized, or a deletion scheduled) get nothing.
+- The callback writes through the same locked write. A merged or missing
+  member gets nothing: the callback answers `minted: false` with
+  `member_merged` or `member_missing`, marks the permit so the sweep leaves
+  it, and logs `rewarded_ads_ssv_unpaid reason=<reason>` without ids. The
+  callback still pays a closed member: whether it should refuse one too is
+  an open product decision (#9046).
 - A permit that can never be paid is marked and logged once as
   `rewarded_ads_settlement_final reason=<reason>`: a person has to look at it.
   `key_conflict`: its key is already bound to another amount
   (`POINT_IDEMPOTENCY_KEY_CONFLICT`), which a merge that moved the paid row to
   the kept account also gives. `double_incomplete`: a double with no amount,
-  key or source. `member_merged` and `member_missing`: as above; the points
-  were never given, as with a scheduled reward of a merged account, so an
-  admin can grant them to the kept account. A failed write logs
+  key or source. `member_merged`, `member_missing` and `member_closed`: as
+  above; the points were never given, as with a scheduled reward of a merged
+  account, so an admin can grant them to the kept account.
+  `double_reversal_unverified`: a quest double paid here whose member was
+  merged before the check that reverses a double of a reversed quest reward
+  could be trusted (the merge moves the reward's row to the kept account).
+  Its points stand, for a person to check on the kept account; the callback
+  logs `rewarded_ads_double_reversal_unverified` in the same case. A failed
+  write logs
   `rewarded_ads_settlement_failed` with the error class and code only, and is
   tried again on the next run.
 - A run that the database never answers is given up after 5 minutes
   (`SETTLEMENT_RUN_BOUND_MS`): it logs
   `rewarded_ads_settlement_run_timed_out bound_ms=300000`, and the next tick
-  starts a new run. The write it left waiting is not cancelled; if it lands,
-  it lands under its key, so the next run adds no row.
+  starts a new run. The run is also told to stop: it reads no further page
+  and starts no further permit, logs `rewarded_ads_settlement_stopped` with
+  its counts, and leaves the walk's place as it was, for the run that took
+  over. A write already under way is not cancelled; if it lands, it lands
+  under its key, so the next run adds no row. Each page read is also bounded
+  on the database at 20 seconds (`UNSETTLED_READ_MAX_MS`: MongoDB
+  `maxTimeMS`, PostgreSQL `statement_timeout`), so a read with no answer
+  fails the run instead of holding it.
 
 No settlement log carries a member, permit or transaction id. A run that found
 work logs `rewarded_ads_settlement scanned= settled= final= failed= deferred=`.
@@ -131,7 +151,9 @@ WHERE status = 'consumed'
 
 The store does not keep a final's reason, so a final reads as settled. Count
 the marked permits with no points row under their key (read-only, Postgres):
-the `member_merged`, `member_missing` and `double_incomplete` finals.
+the `member_merged`, `member_missing`, `member_closed` and
+`double_incomplete` finals, and the callbacks answered unpaid for a merged or
+missing member.
 `key_conflict` finals have a row under their key, at another amount or on
 another account, and are not counted:
 

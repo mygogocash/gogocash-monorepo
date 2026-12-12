@@ -270,13 +270,39 @@ describePostgres('PointStorePort Postgres contract (PG19)', () => {
     });
   }
 
+  /** A new schema, with the member-lock credit and its lock counter (#9046). */
+  async function memberLockFixture(pool: Pool) {
+    const { schema, adapter } = await setupSchema(pool);
+    const db = toPgExecutor(pool);
+    const usersTable = pgTable('users', schema);
+    const pointsTable = pgTable('points', schema);
+    // withdraw_lock_seq is a bigint: pg reads it back as text.
+    const lockSeq = async (id: string) =>
+      (
+        await db.queryOne<{ seq: number | null }>(pgSql`
+          SELECT withdraw_lock_seq::int AS seq FROM ${usersTable} WHERE id = ${id}
+        `)
+      )?.seq;
+    const credit = (userId: string, key: string, refusals = { closed: true }) =>
+      adapter.creditPointsUnderMemberLock(
+        {
+          userId,
+          point: 3,
+          conversion_id: 0,
+          type: 'add',
+          action: 'ad_reward',
+          idempotency_key: key,
+        },
+        refusals,
+      );
+    return { schema, adapter, db, usersTable, pointsTable, lockSeq, credit };
+  }
+
   it('credits points under the member lock: a spent key replays first, a merged or missing member writes nothing, one key sent twice at once is one row (#9046)', async () => {
     const pool = pg.newPool(4);
     try {
-      const { schema, adapter } = await setupSchema(pool);
-      const db = toPgExecutor(pool);
-      const usersTable = pgTable('users', schema);
-      const pointsTable = pgTable('points', schema);
+      const { db, usersTable, pointsTable, lockSeq, credit } =
+        await memberLockFixture(pool);
       const memberId = newHexId();
       const keptId = newHexId();
       const mergedId = newHexId();
@@ -292,13 +318,6 @@ describePostgres('PointStorePort Postgres contract (PG19)', () => {
         INSERT INTO ${usersTable} (id, id_firebase, email, merged_into_user_id, withdraw_lock_seq)
         VALUES (${mergedId}, ${`fb-${mergedId}`}, 'merged@example.com', ${keptId}, 5)
       `);
-      // withdraw_lock_seq is a bigint: pg reads it back as text.
-      const lockSeq = async (id: string) =>
-        (
-          await db.queryOne<{ seq: number | null }>(pgSql`
-            SELECT withdraw_lock_seq::int AS seq FROM ${usersTable} WHERE id = ${id}
-          `)
-        )?.seq;
       const pointRows = () =>
         db.query<{ user_id: string; point: number; idempotency_key: string }>(
           pgSql`
@@ -307,16 +326,6 @@ describePostgres('PointStorePort Postgres contract (PG19)', () => {
             ORDER BY idempotency_key
           `,
         );
-      const credit = (userId: string, key: string) =>
-        adapter.creditPointsUnderMemberLock({
-          userId,
-          point: 3,
-          conversion_id: 0,
-          type: 'add',
-          action: 'ad_reward',
-          idempotency_key: key,
-        });
-
       const first = await credit(memberId, 'ssv:pg-1');
       expect(first).toMatchObject({
         outcome: 'inserted',
@@ -364,6 +373,148 @@ describePostgres('PointStorePort Postgres contract (PG19)', () => {
         { user_id: keptId, point: 3, idempotency_key: 'ssv:pg-4' },
       ]);
     } finally {
+      await pool.end();
+    }
+  });
+
+  it('refuses a closed member on the locked row when asked, pays one when not, replays a paid key first, and reads the merge state (#9046 review)', async () => {
+    const pool = pg.newPool(2);
+    try {
+      const { adapter, db, usersTable, lockSeq, credit } =
+        await memberLockFixture(pool);
+      const anonymizedId = newHexId();
+      const deletingId = newHexId();
+      const keptId = newHexId();
+      const mergedId = newHexId();
+      await db.execute(pgSql`
+        INSERT INTO ${usersTable} (id, id_firebase, email, withdraw_lock_seq, anonymized_at)
+        VALUES (${anonymizedId}, ${`fb-${anonymizedId}`}, 'anonymized@example.com', 1, now())
+      `);
+      await db.execute(pgSql`
+        INSERT INTO ${usersTable} (id, id_firebase, email, withdraw_lock_seq, deletion_scheduled_for)
+        VALUES (${deletingId}, ${`fb-${deletingId}`}, 'deleting@example.com', 1, now())
+      `);
+      await db.execute(pgSql`
+        INSERT INTO ${usersTable} (id, id_firebase, email)
+        VALUES (${keptId}, ${`fb-${keptId}`}, 'kept@example.com')
+      `);
+      await db.execute(pgSql`
+        INSERT INTO ${usersTable} (id, id_firebase, email, merged_into_user_id)
+        VALUES (${mergedId}, ${`fb-${mergedId}`}, 'merged@example.com', ${keptId})
+      `);
+
+      for (const id of [anonymizedId, deletingId]) {
+        const key = `ssv:pg-closed-${id}`;
+        // Refused: the throw rolls the lock bump back.
+        await expect(credit(id, key)).resolves.toEqual({ outcome: 'closed' });
+        expect(await lockSeq(id)).toBe(1);
+        await expect(credit(id, key, { closed: false })).resolves.toMatchObject(
+          { outcome: 'inserted', value: { idempotency_key: key } },
+        );
+        expect(await lockSeq(id)).toBe(2);
+        // Paid: the key replays before the closed refusal, and locks nothing.
+        await expect(credit(id, key)).resolves.toMatchObject({
+          outcome: 'replayed',
+          value: { idempotency_key: key },
+        });
+        expect(await lockSeq(id)).toBe(2);
+      }
+
+      await expect(adapter.memberMergeState(keptId)).resolves.toBe('open');
+      await expect(adapter.memberMergeState(mergedId)).resolves.toBe('merged');
+      await expect(adapter.memberMergeState(newHexId())).resolves.toBe(
+        'missing',
+      );
+    } finally {
+      await pool.end();
+    }
+  });
+
+  it('answers the replay, never merged, when a rival paid the key and a merge then made the lock miss (#9046 review)', async () => {
+    // Three sessions on one member row. A rival credit holds it, its key
+    // written but not committed; a merge queues behind the rival; this
+    // credit reads no key, then queues behind both. The rival commits, the
+    // merge sets the pointer and commits, and this credit's lock misses. Its
+    // next statement sees the rival's key (READ COMMITTED): the key is paid.
+    const pool = pg.newPool(6);
+    const rival = await pool.connect();
+    const merge = await pool.connect();
+    try {
+      const { schema, db, usersTable, pointsTable, lockSeq, credit } =
+        await memberLockFixture(pool);
+      const memberId = newHexId();
+      const keptId = newHexId();
+      await db.execute(pgSql`
+        INSERT INTO ${usersTable} (id, id_firebase, email, withdraw_lock_seq)
+        VALUES (${memberId}, ${`fb-${memberId}`}, 'raced@example.com', 2)
+      `);
+      await db.execute(pgSql`
+        INSERT INTO ${usersTable} (id, id_firebase, email)
+        VALUES (${keptId}, ${`fb-${keptId}`}, 'kept@example.com')
+      `);
+      // Sessions waiting on a lock, on this schema's tables only.
+      const untilWaiting = async (sessions: number) => {
+        for (let tries = 0; ; tries += 1) {
+          const waiting = await db.queryOne<{ n: number }>(pgSql`
+            SELECT count(*)::int AS n
+            FROM pg_stat_activity
+            WHERE wait_event_type = 'Lock'
+              AND query LIKE ${`%"${schema}".%`}
+          `);
+          if ((waiting?.n ?? 0) >= sessions) return;
+          if (tries >= 500) {
+            throw new Error(`${sessions} session(s) never waited on the row`);
+          }
+          await new Promise((resolve) => setTimeout(resolve, 10));
+        }
+      };
+
+      const rivalDb = toPgExecutor(rival);
+      await rivalDb.execute(pgSql`BEGIN`);
+      await rivalDb.execute(pgSql`
+        UPDATE ${usersTable}
+        SET withdraw_lock_seq = withdraw_lock_seq + 1
+        WHERE id = ${memberId}
+      `);
+      await rivalDb.execute(pgSql`
+        INSERT INTO ${pointsTable} (
+          id, user_id, user_id_kind, point, conversion_id, "type", action,
+          idempotency_key, created_at, updated_at
+        ) VALUES (
+          ${new Types.ObjectId().toHexString()}, ${memberId}, 'objectid', 3, 0,
+          'add', 'ad_reward', 'ssv:pg-raced', now(), now()
+        )
+      `);
+
+      const mergeDb = toPgExecutor(merge);
+      await mergeDb.execute(pgSql`BEGIN`);
+      const merging = mergeDb.execute(pgSql`
+        UPDATE ${usersTable} SET merged_into_user_id = ${keptId} WHERE id = ${memberId}
+      `);
+      await untilWaiting(1);
+
+      const answer = credit(memberId, 'ssv:pg-raced');
+      await untilWaiting(2);
+
+      await rivalDb.execute(pgSql`COMMIT`);
+      await merging;
+      await mergeDb.execute(pgSql`COMMIT`);
+
+      await expect(answer).resolves.toMatchObject({
+        outcome: 'replayed',
+        value: { idempotency_key: 'ssv:pg-raced' },
+      });
+      // Only the rival's bump: the missed lock took none.
+      expect(await lockSeq(memberId)).toBe(3);
+      await expect(
+        db.queryOne<{ n: number }>(pgSql`
+          SELECT count(*)::int AS n FROM ${pointsTable}
+        `),
+      ).resolves.toEqual({ n: 1 });
+    } finally {
+      // Destroyed, not returned: a failed test may leave either open.
+      rival.release(true);
+      merge.release(true);
       await pool.end();
     }
   });

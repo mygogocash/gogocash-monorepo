@@ -6,9 +6,9 @@ import {
   pgRaw,
   pgSql,
   pgTable,
-  toPgExecutor,
-  type PgConnection,
-  type PgQueryExecutor,
+  toPgPoolExecutor,
+  type PgPoolConnection,
+  type PgPoolExecutor,
   type PgRawSql,
 } from 'src/data-access/postgres/pg-sql';
 
@@ -20,6 +20,7 @@ import {
   type NewRewardedAdPermit,
   type StoredRewardedAdPermit,
   type UnsettledCursor,
+  UNSETTLED_READ_MAX_MS,
 } from './rewarded-ad-permit.port';
 import type { RewardedAdPermitStatus } from './schemas/rewarded-ad-permit.schema';
 
@@ -100,12 +101,12 @@ function mapPermitRow(row: PermitSqlRow): StoredRewardedAdPermit {
  */
 @Injectable()
 export class PostgresRewardedAdPermitAdapter extends RewardedAdPermitPort {
-  private readonly db: PgQueryExecutor;
+  private readonly db: PgPoolExecutor;
   private readonly table: PgRawSql;
 
-  constructor(connection: PgConnection, schema?: string) {
+  constructor(connection: PgPoolConnection, schema?: string) {
     super();
-    this.db = toPgExecutor(connection);
+    this.db = toPgPoolExecutor(connection);
     this.table = pgTable('rewarded_ad_permits', schema);
   }
 
@@ -312,8 +313,13 @@ export class PostgresRewardedAdPermitAdapter extends RewardedAdPermitPort {
     // milliseconds, so the cursor's copy can sit before the stored time and
     // read the permit again. A cursor with no stored permit (the start) uses
     // its own time. A consumed permit's updated_at never changes.
-    const rows = await this.db.query<PermitSqlRow>(
-      pgSql`SELECT ${PERMIT_COLUMNS}
+    // statement_timeout ends a read the database never answers (#9046
+    // review): the sweep then fails this run and the next tick retries.
+    const rows = await this.db.runWithStatementTimeout(
+      `${UNSETTLED_READ_MAX_MS}ms`,
+      (tx) =>
+        tx.query<PermitSqlRow>(
+          pgSql`SELECT ${PERMIT_COLUMNS}
             FROM ${this.table}
             WHERE status = 'consumed'
               AND points_settled_at IS NULL
@@ -330,6 +336,7 @@ export class PostgresRewardedAdPermitAdapter extends RewardedAdPermitPort {
               AND updated_at < ${before.toISOString()}::timestamptz
             ORDER BY updated_at ASC, permit_id ASC
             LIMIT ${limit}`,
+        ),
     );
     return rows.map(mapPermitRow);
   }

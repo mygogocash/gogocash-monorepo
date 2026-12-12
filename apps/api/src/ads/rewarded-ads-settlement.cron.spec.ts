@@ -23,6 +23,17 @@ function deferredSettlement() {
   };
 }
 
+/** The stop signal the cron handed to the run it started `n`th (from 0). */
+function signalOf(
+  ads: ReturnType<typeof deferredSettlement>,
+  n: number,
+): AbortSignal {
+  const call = ads.settleUnsettledPermits.mock.calls[n] as unknown[];
+  const limits = call[1] as { signal?: AbortSignal } | undefined;
+  if (!limits?.signal) throw new Error('the cron passes the run a stop signal');
+  return limits.signal;
+}
+
 describe('RewardedAdsSettlementCron', () => {
   const previous = process.env.CRON_ENABLED;
 
@@ -115,6 +126,32 @@ describe('RewardedAdsSettlementCron', () => {
       expect(ads.settleUnsettledPermits).toHaveBeenCalledTimes(2);
       ads.finish();
       await next;
+    });
+
+    it('tells the run to stop at its bound, so it starts nothing more once a later run may own the walk', async () => {
+      jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+      const ads = deferredSettlement();
+      const cron = new RewardedAdsSettlementCron(ads as never);
+
+      const stuck = cron.run();
+      const stop = signalOf(ads, 0);
+      await jest.advanceTimersByTimeAsync(SETTLEMENT_RUN_BOUND_MS - 1);
+      expect(stop.aborted).toBe(false);
+      await jest.advanceTimersByTimeAsync(1);
+      expect(stop.aborted).toBe(true);
+      await stuck;
+    });
+
+    it('never tells a run that finished in time to stop', async () => {
+      const ads = deferredSettlement();
+      const cron = new RewardedAdsSettlementCron(ads as never);
+
+      const run = cron.run();
+      const stop = signalOf(ads, 0);
+      ads.finish();
+      await run;
+      await jest.advanceTimersByTimeAsync(SETTLEMENT_RUN_BOUND_MS);
+      expect(stop.aborted).toBe(false);
     });
 
     it('bounds a run under the 10-minute tick, and leaves no timer behind a run that finishes', async () => {

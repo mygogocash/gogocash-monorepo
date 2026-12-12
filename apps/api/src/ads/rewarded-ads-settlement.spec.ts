@@ -3,6 +3,7 @@ import { Types } from 'mongoose';
 
 import { MongoAdDoubleLedgerAdapter } from './ad-double-ledger.mongo.adapter';
 import { MongoRewardedAdPermitAdapter } from './rewarded-ad-permit.mongo.adapter';
+import { UNSETTLED_READ_MAX_MS } from './rewarded-ad-permit.port';
 import { RewardedAdsDoubleService } from './rewarded-ads-double.service';
 import { RewardedAdsService } from './rewarded-ads.service';
 import {
@@ -219,7 +220,7 @@ describe('rewarded-ad points settlement (C1)', () => {
         'daily_bonus',
         NOW,
       );
-      h.store.pointService.addPointsToUser.mockRejectedValueOnce(
+      h.store.pointService.addPointsUnderMemberLock.mockRejectedValueOnce(
         new Error('write failed'),
       );
       await expect(h.ssv(permitId, 'tx-1')).rejects.toThrow('write failed');
@@ -342,7 +343,7 @@ describe('rewarded-ad points settlement (C1)', () => {
         NOW,
         { source: 'daily_checkin' },
       );
-      h.store.pointService.addPointsToUser.mockRejectedValueOnce(
+      h.store.pointService.addPointsUnderMemberLock.mockRejectedValueOnce(
         new Error('write failed'),
       );
       await expect(h.ssv(permitId, 'tx-1')).rejects.toThrow('write failed');
@@ -358,6 +359,110 @@ describe('rewarded-ad points settlement (C1)', () => {
         expect.objectContaining({ point: 20, idempotency_key: DOUBLE_KEY }),
       ]);
       expect(permitRow(h.store, permitId)?.points_settled_at).toEqual(NOW);
+    });
+
+    describe('a member the locked write refuses (#9046 review)', () => {
+      it('pays a member merged into another account nothing: answers unminted, marks the permit, and logs without ids', async () => {
+        process.env.REWARDED_ADS_POINTS = '3';
+        const error = jest
+          .spyOn(Logger.prototype, 'error')
+          .mockImplementation(() => undefined);
+        const h = makeHarness();
+        const { permitId } = await h.service.issuePermit(
+          USER,
+          'daily_bonus',
+          NOW,
+        );
+        h.store.members.merged.add(USER);
+
+        const unpaid = { ok: true, minted: false, reason: 'member_merged' };
+        await expect(h.ssv(permitId, 'tx-1')).resolves.toEqual(unpaid);
+        expect(adRows(h.store)).toEqual([]);
+        expect(h.store.members.lockSeq.get(USER)).toBeUndefined();
+        expect(permitRow(h.store, permitId)).toMatchObject({
+          status: 'consumed',
+          points_settled_at: NOW,
+        });
+        expect(error).toHaveBeenCalledWith(
+          'rewarded_ads_ssv_unpaid reason=member_merged',
+        );
+        expect(logged(error)).not.toContain(USER);
+        expect(logged(error)).not.toContain(permitId);
+
+        // Google's retry gets the same answer, and the sweep leaves the permit.
+        await expect(h.ssv(permitId, 'tx-1')).resolves.toEqual(unpaid);
+        await expect(
+          h.service.settleUnsettledPermits(
+            new Date(NOW.getTime() + 30 * MINUTE),
+          ),
+        ).resolves.toEqual(NONE);
+        expect(adRows(h.store)).toEqual([]);
+      });
+
+      it('pays a member who no longer exists nothing, and marks the permit', async () => {
+        jest
+          .spyOn(Logger.prototype, 'error')
+          .mockImplementation(() => undefined);
+        const h = makeHarness();
+        const { permitId } = await h.service.issuePermit(
+          USER,
+          'daily_bonus',
+          NOW,
+        );
+        h.store.members.missing.add(USER);
+
+        await expect(h.ssv(permitId, 'tx-1')).resolves.toEqual({
+          ok: true,
+          minted: false,
+          reason: 'member_missing',
+        });
+        expect(adRows(h.store)).toEqual([]);
+        expect(permitRow(h.store, permitId)?.points_settled_at).toEqual(NOW);
+      });
+
+      it('still pays a member whose account is closed, under the member lock: the callback refuses no closed member', async () => {
+        process.env.REWARDED_ADS_POINTS = '3';
+        const h = makeHarness();
+        const { permitId } = await h.service.issuePermit(
+          USER,
+          'daily_bonus',
+          NOW,
+        );
+        h.store.members.closed.add(USER);
+
+        await expect(h.ssv(permitId, 'tx-1')).resolves.toEqual({
+          ok: true,
+          minted: true,
+        });
+        expect(adRows(h.store)).toEqual([
+          expect.objectContaining({ point: 3, idempotency_key: 'ssv:tx-1' }),
+        ]);
+        expect(h.store.members.lockSeq.get(USER)).toBe(1);
+        expect(permitRow(h.store, permitId)?.points_settled_at).toEqual(NOW);
+      });
+
+      it('pays a double to a merged member nothing, on the first callback and on its retry, and marks the permit', async () => {
+        process.env.REWARDED_ADS_DOUBLE_ENABLED = '1';
+        jest
+          .spyOn(Logger.prototype, 'error')
+          .mockImplementation(() => undefined);
+        const h = makeHarness();
+        seedCheckinPoints(h.store);
+        const { permitId } = await h.service.issuePermit(
+          USER,
+          'double_reward',
+          NOW,
+          { source: 'daily_checkin' },
+        );
+        h.store.members.merged.add(USER);
+
+        const unpaid = { ok: true, minted: false, reason: 'member_merged' };
+        await expect(h.ssv(permitId, 'tx-1')).resolves.toEqual(unpaid);
+        await expect(h.ssv(permitId, 'tx-1')).resolves.toEqual(unpaid);
+        expect(doubleRows(h.store)).toEqual([]);
+        expect(h.store.members.lockSeq.get(USER)).toBeUndefined();
+        expect(permitRow(h.store, permitId)?.points_settled_at).toEqual(NOW);
+      });
     });
   });
 
@@ -643,7 +748,7 @@ describe('rewarded-ad points settlement (C1)', () => {
       );
     });
 
-    describe('a member merged or gone since the consume (#9046 review)', () => {
+    describe('a member merged, closed or gone since the consume (#9046 review)', () => {
       const adRowsByMember = (store: FakeAdsStore) =>
         adRows(store).map((row) => ({
           user: String(row.user_id),
@@ -696,6 +801,68 @@ describe('rewarded-ad points settlement (C1)', () => {
           NONE,
         );
         expect(adRows(h.store)).toHaveLength(1);
+      });
+
+      it('pays a closed member nothing, leaves its lock as it was, marks the permit final, and still pays the others', async () => {
+        const error = jest
+          .spyOn(Logger.prototype, 'error')
+          .mockImplementation(() => undefined);
+        const h = makeHarness();
+        seedConsumedDaily(h.store, {
+          id: 'p1',
+          tx: 'tx-1',
+          at: ago(40),
+          points: 3,
+        });
+        seedConsumedDaily(h.store, {
+          id: 'p2',
+          tx: 'tx-2',
+          at: ago(30),
+          points: 3,
+          userId: OTHER,
+        });
+        h.store.members.closed.add(USER);
+
+        await expect(h.service.settleUnsettledPermits(NOW)).resolves.toEqual({
+          ...NONE,
+          scanned: 2,
+          settled: 1,
+          final: 1,
+        });
+        expect(adRowsByMember(h.store)).toEqual([
+          { user: OTHER, point: 3, key: 'ssv:tx-2' },
+        ]);
+        expect(h.store.members.lockSeq.get(USER)).toBeUndefined();
+        expect(h.store.members.lockSeq.get(OTHER)).toBe(1);
+        expect(permitRow(h.store, 'p1')?.points_settled_at).toEqual(NOW);
+        expect(error).toHaveBeenCalledWith(
+          'rewarded_ads_settlement_final reason=member_closed',
+        );
+        expect(logged(error)).not.toMatch(
+          new RegExp(`${USER}|${OTHER}|p1|tx-1`),
+        );
+      });
+
+      it('pays no double to a closed member, and marks the double final', async () => {
+        const error = jest
+          .spyOn(Logger.prototype, 'error')
+          .mockImplementation(() => undefined);
+        process.env.REWARDED_ADS_DOUBLE_ENABLED = '1';
+        const h = makeHarness();
+        seedConsumedDouble(h.store, { at: ago(30), points: 20 });
+        h.store.members.closed.add(USER);
+
+        await expect(h.service.settleUnsettledPermits(NOW)).resolves.toEqual({
+          ...NONE,
+          scanned: 1,
+          final: 1,
+        });
+        expect(doubleRows(h.store)).toEqual([]);
+        expect(h.store.members.lockSeq.get(USER)).toBeUndefined();
+        expect(permitRow(h.store, 'double-1')?.points_settled_at).toEqual(NOW);
+        expect(error).toHaveBeenCalledWith(
+          'rewarded_ads_settlement_final reason=member_closed',
+        );
       });
 
       it('pays a member who no longer exists nothing, and marks the permit final', async () => {
@@ -1083,6 +1250,159 @@ describe('rewarded-ad points settlement (C1)', () => {
         { ...NONE, scanned: 2, settled: 1, failed: 1 },
         { ...NONE, scanned: 2, settled: 2 },
       ]);
+    });
+
+    describe('a run told to stop (#9046 review)', () => {
+      /** Aborts `stop` while the write for `key` runs; every write for `failKey` fails. */
+      function abortDuring(
+        h: ReturnType<typeof makeHarness>,
+        stop: AbortController,
+        key: string,
+        failKey?: string,
+      ) {
+        const write = h.store.pointService.addPointsUnderMemberLock;
+        const ledger = write.getMockImplementation();
+        if (!ledger) throw new Error('the fake ledger writes for itself');
+        write.mockImplementation(async (...args) => {
+          if (args[4] === key) stop.abort();
+          if (args[4] === failKey) throw new Error('write failed');
+          return ledger(...args);
+        });
+      }
+
+      it('reads nothing once its signal is aborted, and says it stopped, in counts only', async () => {
+        const warn = jest
+          .spyOn(Logger.prototype, 'warn')
+          .mockImplementation(() => undefined);
+        const h = makeHarness();
+        seedConsumedDaily(h.store, {
+          id: 'p1',
+          tx: 'tx-1',
+          at: ago(40),
+          points: 1,
+        });
+
+        await expect(
+          h.service.settleUnsettledPermits(NOW, {
+            signal: AbortSignal.abort(),
+          }),
+        ).resolves.toEqual({ ...NONE, stopped: 'deadline' });
+        expect(h.store.permits.readBounds).toEqual([]);
+        expect(adRows(h.store)).toEqual([]);
+        expect(warn).toHaveBeenCalledWith(
+          'rewarded_ads_settlement_stopped scanned=0 settled=0 final=0 failed=0 deferred=0',
+        );
+      });
+
+      it('finishes the write under way, starts no other permit, and stops', async () => {
+        jest
+          .spyOn(Logger.prototype, 'warn')
+          .mockImplementation(() => undefined);
+        const h = makeHarness();
+        for (const n of [1, 2, 3]) {
+          seedConsumedDaily(h.store, {
+            id: `p${n}`,
+            tx: `tx-${n}`,
+            at: ago(50 - n),
+            points: 1,
+          });
+        }
+        const stop = new AbortController();
+        abortDuring(h, stop, 'ssv:tx-1');
+
+        await expect(
+          h.service.settleUnsettledPermits(NOW, {
+            pageSize: 3,
+            signal: stop.signal,
+          }),
+        ).resolves.toEqual({
+          ...NONE,
+          scanned: 1,
+          settled: 1,
+          stopped: 'deadline',
+        });
+        expect(adRows(h.store)).toEqual([
+          expect.objectContaining({ idempotency_key: 'ssv:tx-1' }),
+        ]);
+        expect(h.store.permits.readBounds).toEqual([UNSETTLED_READ_MAX_MS]);
+      });
+
+      it('stops even when the write under way was the last of the walk', async () => {
+        jest
+          .spyOn(Logger.prototype, 'warn')
+          .mockImplementation(() => undefined);
+        const h = makeHarness();
+        seedConsumedDaily(h.store, {
+          id: 'p1',
+          tx: 'tx-1',
+          at: ago(40),
+          points: 1,
+        });
+        const stop = new AbortController();
+        abortDuring(h, stop, 'ssv:tx-1');
+
+        await expect(
+          h.service.settleUnsettledPermits(NOW, { signal: stop.signal }),
+        ).resolves.toEqual({
+          ...NONE,
+          scanned: 1,
+          settled: 1,
+          stopped: 'deadline',
+        });
+      });
+
+      it("leaves the walk's place as it was, for the run that took over", async () => {
+        jest
+          .spyOn(Logger.prototype, 'warn')
+          .mockImplementation(() => undefined);
+        const h = makeHarness();
+        seedConsumedDaily(h.store, {
+          id: 'a',
+          tx: 'tx-a',
+          at: ago(50),
+          points: 1,
+        });
+        seedConsumedDaily(h.store, {
+          id: 'b',
+          tx: 'tx-b',
+          at: ago(40),
+          points: 1,
+        });
+        seedConsumedDaily(h.store, {
+          id: 'c',
+          tx: 'tx-c',
+          at: ago(30),
+          points: 1,
+        });
+        const stop = new AbortController();
+        // a's write keeps failing; the stop comes while b's runs.
+        abortDuring(h, stop, 'ssv:tx-b', 'ssv:tx-a');
+
+        await expect(
+          h.service.settleUnsettledPermits(NOW, {
+            pageSize: 1,
+            signal: stop.signal,
+          }),
+        ).resolves.toEqual({
+          ...NONE,
+          scanned: 2,
+          settled: 1,
+          failed: 1,
+          stopped: 'deadline',
+        });
+        // Two page reads, each bounded on the database, and no third.
+        expect(h.store.permits.readBounds).toEqual([
+          UNSETTLED_READ_MAX_MS,
+          UNSETTLED_READ_MAX_MS,
+        ]);
+
+        // The next run starts where the stopped one did, at the oldest: a
+        // again, not past it.
+        await expect(
+          h.service.settleUnsettledPermits(NOW, { pageSize: 1, maxPages: 1 }),
+        ).resolves.toEqual({ ...NONE, scanned: 1, failed: 1 });
+        expect(permitRow(h.store, 'c')?.points_settled_at).toBeUndefined();
+      });
     });
   });
 });

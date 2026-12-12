@@ -1,7 +1,7 @@
 {
   "file": "point/point-store.mongo.adapter.ts",
   "module": "point",
-  "calls": 57,
+  "calls": 58,
   "inTransaction": 11,
   "moved": true,
   "locked": true,
@@ -18,7 +18,7 @@
     },
     {
       "model": "User",
-      "calls": 8,
+      "calls": 9,
       "passingSession": 3
     },
     {

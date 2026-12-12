@@ -1,3 +1,4 @@
+import { BadRequestException } from '@nestjs/common';
 import { Types } from 'mongoose';
 
 import { assertSamePointLedgerEffect } from 'src/point/point-ledger-idempotency';
@@ -244,12 +245,14 @@ class FakeQuery<T> implements PromiseLike<T> {
   private sortSpec?: Record<string, 1 | -1>;
   private limitCount?: number;
   private isLean = false;
+  private maxTimeMs?: number;
 
   constructor(
     private readonly run: (options: {
       sort?: Record<string, 1 | -1>;
       limit?: number;
       lean: boolean;
+      maxTimeMS?: number;
     }) => T,
   ) {}
 
@@ -272,6 +275,17 @@ class FakeQuery<T> implements PromiseLike<T> {
     return this;
   }
 
+  /** Kept for the caller to read back: the fake answers at once, so it never ends a read. */
+  maxTimeMS(ms: number): this {
+    if (!Number.isSafeInteger(ms) || ms < 1) {
+      throw new Error(
+        `fake-ads-store: maxTimeMS ${String(ms)} is not modelled`,
+      );
+    }
+    this.maxTimeMs = ms;
+    return this;
+  }
+
   /** Not modelled: a projection changes what MongoDB answers. */
   select(): never {
     throw new Error('fake-ads-store: select() is not modelled');
@@ -288,6 +302,7 @@ class FakeQuery<T> implements PromiseLike<T> {
       sort: this.sortSpec,
       limit: this.limitCount,
       lean: this.isLean,
+      maxTimeMS: this.maxTimeMs,
     });
   }
 
@@ -308,6 +323,8 @@ function withoutUndefined(doc: Doc): Doc {
 
 export class FakeCollection {
   readonly docs: Doc[] = [];
+  /** The `maxTimeMS` each `find` ran under, in order (#9046 review). */
+  readonly readBounds: (number | undefined)[] = [];
 
   constructor(
     readonly name: string,
@@ -420,7 +437,8 @@ function permitModel(collection: FakeCollection) {
       });
     },
     find(filter: Record<string, unknown>) {
-      return new FakeQuery(({ sort, limit, lean }) => {
+      return new FakeQuery(({ sort, limit, lean, maxTimeMS }) => {
+        collection.readBounds.push(maxTimeMS);
         const rows = sortDocs(collection.find(filter), sort);
         return (limit === undefined ? rows : rows.slice(0, limit)).map((row) =>
           lean ? { ...row } : new FakeDocument({ ...row }),
@@ -553,20 +571,22 @@ function pointModel(collection: FakeCollection) {
 }
 
 /**
- * The members the sweep's locked write sees (#9046 round 3): a merged or a
- * missing member refuses a new row, and each new row bumps the member's lock
- * count, as `withdraw_lock_seq` does on the real member row.
+ * The members the locked write sees (#9046 round 3): a merged or a missing
+ * member refuses a new row, a closed one too when the caller refuses closed
+ * members, and each new row bumps the member's lock count, as
+ * `withdraw_lock_seq` does on the real member row.
  */
 type FakeAdsMembers = {
   merged: Set<string>;
+  closed: Set<string>;
   missing: Set<string>;
   lockSeq: Map<string, number>;
 };
 
 /**
  * The idempotent branch of `PointService.addPointsToUser`,
- * `PointService.addPointsUnderMemberLock` and
- * `PointService.netPointsForAction`, over the fake ledger.
+ * `PointService.addPointsUnderMemberLock`, `PointService.memberMergeState`
+ * and `PointService.netPointsForAction`, over the fake ledger.
  */
 function pointService(collection: FakeCollection, members: FakeAdsMembers) {
   return {
@@ -608,9 +628,11 @@ function pointService(collection: FakeCollection, members: FakeAdsMembers) {
       },
     ),
     /**
-     * The real order: a row already under the key replays first (and must
-     * hold this effect, or 409), then a merged or missing member writes
-     * nothing, then the lock is taken and the row inserted.
+     * The real order: the key is trimmed and must be 1 to 512 characters
+     * (400), a row already under it replays first (and must hold this
+     * effect, or 409), then a merged or missing member writes nothing, then
+     * a closed member, when the caller refuses one, is refused on the locked
+     * row (its lock rolled back), then the row is inserted.
      */
     addPointsUnderMemberLock: jest.fn(
       async (
@@ -619,7 +641,14 @@ function pointService(collection: FakeCollection, members: FakeAdsMembers) {
         conversionId: number,
         action: string,
         idempotencyKey: string,
-      ): Promise<'inserted' | 'replayed' | 'merged' | 'missing'> => {
+        refusals: { closed: boolean },
+      ): Promise<'inserted' | 'replayed' | 'merged' | 'closed' | 'missing'> => {
+        const key = idempotencyKey.trim();
+        if (!key || key.length > 512) {
+          throw new BadRequestException(
+            'idempotencyKey must be a nonempty string',
+          );
+        }
         await yieldTurn();
         const effect = {
           user_id: new Types.ObjectId(userId),
@@ -627,25 +656,34 @@ function pointService(collection: FakeCollection, members: FakeAdsMembers) {
           conversion_id: conversionId,
           type: 'add',
           action,
-          idempotency_key: idempotencyKey,
+          idempotency_key: key,
         };
-        const [spent] = collection.find({ idempotency_key: idempotencyKey });
+        const [spent] = collection.find({ idempotency_key: key });
         if (spent) {
           assertSamePointLedgerEffect(spent, effect);
           return 'replayed';
         }
         if (members.merged.has(userId)) return 'merged';
         if (members.missing.has(userId)) return 'missing';
+        if (refusals.closed && members.closed.has(userId)) return 'closed';
         members.lockSeq.set(userId, (members.lockSeq.get(userId) ?? 0) + 1);
         try {
           collection.insert(effect);
           return 'inserted';
         } catch (error) {
           if ((error as { code?: number }).code !== 11000) throw error;
-          const [winner] = collection.find({ idempotency_key: idempotencyKey });
+          const [winner] = collection.find({ idempotency_key: key });
           assertSamePointLedgerEffect(winner, effect);
           return 'replayed';
         }
+      },
+    ),
+    /** Any merge pointer reads as merged; a member the store lacks is missing. */
+    memberMergeState: jest.fn(
+      async (userId: string): Promise<'merged' | 'open' | 'missing'> => {
+        await yieldTurn();
+        if (members.merged.has(userId)) return 'merged';
+        return members.missing.has(userId) ? 'missing' : 'open';
       },
     ),
   };
@@ -692,6 +730,7 @@ export function createFakeAdsStore(clock: () => Date) {
   );
   const members: FakeAdsMembers = {
     merged: new Set(),
+    closed: new Set(),
     missing: new Set(),
     lockSeq: new Map(),
   };

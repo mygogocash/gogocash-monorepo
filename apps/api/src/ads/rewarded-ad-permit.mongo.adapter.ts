@@ -10,6 +10,7 @@ import {
   type NewRewardedAdPermit,
   type StoredRewardedAdPermit,
   type UnsettledCursor,
+  UNSETTLED_READ_MAX_MS,
 } from './rewarded-ad-permit.port';
 import {
   RewardedAdPermit,
@@ -231,6 +232,7 @@ export class MongoRewardedAdPermitAdapter extends RewardedAdPermitPort {
       })
       .sort({ updatedAt: 1, permit_id: 1 })
       .limit(limit)
+      .maxTimeMS(UNSETTLED_READ_MAX_MS)
       .exec();
     return docs.flatMap((doc) => toPlainPermit(doc) ?? []);
   }

@@ -156,9 +156,9 @@ function reverseAwardBeforeNextMint(
   store: FakeAdsStore,
   compensationKey: string,
 ) {
-  const mint = store.pointService.addPointsToUser;
+  const mint = store.pointService.addPointsUnderMemberLock;
   let armed = true;
-  store.pointService.addPointsToUser = jest.fn(
+  store.pointService.addPointsUnderMemberLock = jest.fn(
     async (...args: Parameters<typeof mint>) => {
       if (armed) {
         armed = false;
@@ -763,7 +763,9 @@ describe('rewarded-ad double reward', () => {
         minted: false,
         reason: 'expired',
       });
-      expect(h.store.pointService.addPointsToUser).not.toHaveBeenCalled();
+      expect(
+        h.store.pointService.addPointsUnderMemberLock,
+      ).not.toHaveBeenCalled();
     });
   });
 
@@ -970,6 +972,121 @@ describe('rewarded-ad double reward', () => {
           ([message]) => message === 'rewarded_ads_double_reversed_after_mint',
         ),
       ).toHaveLength(1);
+    });
+  });
+
+  describe('a member merged before the reversal check could be trusted (#9046 review)', () => {
+    afterEach(() => {
+      jest.restoreAllMocks();
+    });
+
+    /** Every line a spy logged, as text, to check no id reached the log. */
+    const logged = (spy: jest.SpyInstance) =>
+      spy.mock.calls.map((call) => call.map(String).join(' ')).join('\n');
+    const permitRow = (store: FakeAdsStore, id: string) =>
+      store.permits.docs.find((doc) => doc.permit_id === id);
+    const QUEST_DOUBLE = expect.objectContaining({
+      idempotency_key: `ad_double:v1:${QUEST_IDENTITY}`,
+      type: 'add',
+      point: 30,
+    });
+
+    it('keeps a double paid just before its member was merged, and logs it for review without ids', async () => {
+      const error = jest
+        .spyOn(Logger.prototype, 'error')
+        .mockImplementation(() => undefined);
+      const h = makeHarness();
+      seedQuestTask(h.store, 30);
+      const permit = await h.service.issuePermit(
+        USER,
+        'double_reward',
+        NOW,
+        QUEST_REF,
+      );
+      // The merge lands between the paying write and the reversal check.
+      h.store.pointService.memberMergeState.mockResolvedValueOnce('merged');
+
+      await expect(
+        h.ssv({ permitId: permit.permitId, tx: 'tx-1' }),
+      ).resolves.toEqual({ ok: true, minted: true });
+
+      expect(doubles(h.store)).toEqual([QUEST_DOUBLE]);
+      expect(error).toHaveBeenCalledWith(
+        'rewarded_ads_double_reversal_unverified',
+      );
+      expect(logged(error)).not.toMatch(
+        new RegExp(`${USER}|${permit.permitId}`),
+      );
+      expect(permitRow(h.store, permit.permitId)?.points_settled_at).toEqual(
+        NOW,
+      );
+    });
+
+    it('logs it again on a Google retry once the member is merged, and answers the replay', async () => {
+      const error = jest
+        .spyOn(Logger.prototype, 'error')
+        .mockImplementation(() => undefined);
+      const h = makeHarness();
+      seedQuestTask(h.store, 30);
+      const permit = await h.service.issuePermit(
+        USER,
+        'double_reward',
+        NOW,
+        QUEST_REF,
+      );
+      await expect(
+        h.ssv({ permitId: permit.permitId, tx: 'tx-1' }),
+      ).resolves.toEqual({ ok: true, minted: true });
+      expect(error).not.toHaveBeenCalled();
+
+      h.store.members.merged.add(USER);
+      await expect(
+        h.ssv({ permitId: permit.permitId, tx: 'tx-1' }),
+      ).resolves.toEqual({ ok: true, minted: true, replay: true });
+
+      expect(doubles(h.store)).toEqual([QUEST_DOUBLE]);
+      expect(error).toHaveBeenCalledWith(
+        'rewarded_ads_double_reversal_unverified',
+      );
+    });
+
+    it('marks a sweep repayment final when the member was merged before its check, and keeps the double', async () => {
+      const error = jest
+        .spyOn(Logger.prototype, 'error')
+        .mockImplementation(() => undefined);
+      const h = makeHarness();
+      seedQuestTask(h.store, 30);
+      const permit = await h.service.issuePermit(
+        USER,
+        'double_reward',
+        NOW,
+        QUEST_REF,
+      );
+      h.store.pointService.addPointsUnderMemberLock.mockRejectedValueOnce(
+        new Error('write failed'),
+      );
+      await expect(
+        h.ssv({ permitId: permit.permitId, tx: 'tx-1' }),
+      ).rejects.toThrow('write failed');
+      expect(doubles(h.store)).toEqual([]);
+
+      const later = new Date(NOW.getTime() + 30 * 60_000);
+      h.store.pointService.memberMergeState.mockResolvedValueOnce('merged');
+      await expect(h.service.settleUnsettledPermits(later)).resolves.toEqual({
+        scanned: 1,
+        settled: 0,
+        final: 1,
+        failed: 0,
+        deferred: 0,
+      });
+
+      expect(doubles(h.store)).toEqual([QUEST_DOUBLE]);
+      expect(error).toHaveBeenCalledWith(
+        'rewarded_ads_settlement_final reason=double_reversal_unverified',
+      );
+      expect(permitRow(h.store, permit.permitId)?.points_settled_at).toEqual(
+        later,
+      );
     });
   });
 

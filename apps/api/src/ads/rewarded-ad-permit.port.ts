@@ -22,6 +22,13 @@ import type { RewardedAdPermitStatus } from './schemas/rewarded-ad-permit.schema
  * keeps them another way maps them in its adapter.
  */
 
+/**
+ * How long the settlement sweep's page read may run on the database (#9046
+ * review). Its index serves the read in milliseconds; this only ends a read
+ * the database never answers, well inside the cron's run bound.
+ */
+export const UNSETTLED_READ_MAX_MS = 20_000;
+
 /** A permit as stored. */
 export type StoredRewardedAdPermit = {
   permit_id: string;
@@ -191,7 +198,9 @@ export abstract class RewardedAdPermitPort {
    * The settlement sweep's read: consumed permits that carry a ledger key
    * and no settled record, with `updatedAt` strictly before `before`, in
    * (`updatedAt`, `permit_id`) order strictly after `after`, at most `limit`
-   * of them.
+   * of them. Bounded by the database: a read past `UNSETTLED_READ_MAX_MS`
+   * is cancelled and throws (MongoDB `maxTimeMS`, PostgreSQL
+   * `statement_timeout`), so a run never waits on it for good.
    */
   abstract findUnsettled(
     after: UnsettledCursor,
