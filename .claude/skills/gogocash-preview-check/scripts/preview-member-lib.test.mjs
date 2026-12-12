@@ -535,30 +535,52 @@ test("the capture's Chrome arguments refuse every production name, and test rule
 
 const chromium = () => createRequire(import.meta.url)("playwright").chromium;
 
-/** A local server standing in for every host; it records the host and path of each request. */
+/**
+ * A local server standing in for every host. It records the host and path of
+ * each request, and counts every connection made to it, a failed TLS one too.
+ */
 async function standIn(serve = () => false) {
   const hits = [];
+  let connections = 0;
   const server = createServer((req, res) => {
     hits.push(`${req.headers.host} ${req.url}`);
     if (serve(req, res, server.address().port)) return;
     res.writeHead(200, { "content-type": "text/html" });
     res.end("<p>stand-in</p>");
   });
+  server.on("connection", () => {
+    connections += 1;
+  });
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
-  return { hits, port: server.address().port, close: () => new Promise((done) => server.close(done)) };
+  return {
+    hits,
+    get connections() {
+      return connections;
+    },
+    port: server.address().port,
+    close: () => new Promise((done) => server.close(done)),
+  };
 }
 
 /** Every other name goes to the stand-in, so nothing leaves this machine even if a production rule were missing. */
 const STAND_IN = ["MAP * 127.0.0.1"];
 
-/** False only when Chrome could not resolve the URL's host. */
-async function resolves(context, url) {
+/**
+ * How a navigation to `url` ended: "refused" when Chrome could not resolve the
+ * name, "loaded" when the page loaded, or "connected" when Chrome upgraded the
+ * URL to https (HSTS does so for every .app name) and its TLS handshake met
+ * the stand-in's plain HTTP port, which it reached only because the name
+ * resolved. Any other failure, such as a timeout, proves nothing and is thrown.
+ */
+async function navigate(context, url) {
   const page = await context.newPage();
   try {
-    return await page.goto(url, { timeout: 10_000 }).then(
-      () => true,
-      (err) => !/net::ERR_NAME_NOT_RESOLVED/.test(err.message),
-    );
+    await page.goto(url, { timeout: 10_000 });
+    return "loaded";
+  } catch (err) {
+    if (/net::ERR_NAME_NOT_RESOLVED/.test(err.message)) return "refused";
+    if (/net::ERR_SSL_PROTOCOL_ERROR/.test(err.message)) return "connected";
+    throw err;
   } finally {
     await page.close();
   }
@@ -590,13 +612,24 @@ test("in Chrome launched as the capture launches it, no production host resolves
     const browser = await launchMemberBrowser(chromium(), { extraRules: STAND_IN });
     try {
       const context = await browser.newContext();
-      for (const host of [...production, ...others]) {
-        const refused = production.includes(host);
-        assert.equal(isProductionHost(host), refused, `isProductionHost(${host})`);
-        assert.equal(await resolves(context, `http://${host}:${server.port}/`), !refused, host);
+      for (const host of production) {
+        assert.equal(isProductionHost(host), true, `isProductionHost(${host})`);
+        assert.equal(await navigate(context, `http://${host}:${server.port}/`), "refused", host);
+      }
+      // Each other host shows its own proof of reaching the stand-in.
+      for (const host of others) {
+        assert.equal(isProductionHost(host), false, `isProductionHost(${host})`);
+        const before = server.connections;
+        const outcome = await navigate(context, `http://${host}:${server.port}/`);
+        if (outcome === "loaded") {
+          assert.ok(server.hits.includes(`${host}:${server.port} /`), `${host} loaded, but not from the stand-in`);
+        } else {
+          assert.equal(outcome, "connected", host);
+          assert.ok(server.connections > before, `${host} failed TLS without reaching the stand-in`);
+        }
       }
       const reached = server.hits.map((hit) => hit.split(" ")[0].replace(/:\d+$/, ""));
-      assert.ok(reached.length > 0 && !reached.some((host) => isProductionHost(host)), reached.join(" "));
+      assert.ok(!reached.some((host) => isProductionHost(host)), reached.join(" "));
     } finally {
       await browser.close();
     }
