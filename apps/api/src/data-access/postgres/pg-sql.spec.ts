@@ -4,6 +4,7 @@ import { DuplicateKeyError } from '../duplicate-key.error';
 import type { TransactionToken } from '../transaction.port';
 import {
   DirectPgTransactionAdapter,
+  PgClientDeadlineError,
   isPgUniqueViolation,
   pgDirectDuplicateIn,
   pgDirectExecutorOf,
@@ -11,6 +12,7 @@ import {
   pgRaw,
   pgSql,
   pgTable,
+  statementTimeoutMsOf,
   toPgExecutor,
   toPgPoolExecutor,
   wrapPgExecutor,
@@ -504,5 +506,143 @@ describe('toPgExecutor / toPgPoolExecutor / wrapPgPool', () => {
     expect(releasedWith).toHaveLength(1);
     expect(releasedWith[0]).toBeInstanceOf(Error);
     expect(releasedWith[0]?.message).toBe('rollback timeout');
+  });
+});
+
+describe('a client-side deadline on a pooled run (#9046 review)', () => {
+  /**
+   * A pool whose `options.statement_timeout` is `poolTimeoutMs` (as pg's
+   * Pool keeps it), and whose client answers each statement through
+   * `answer`: a value, or a promise that may never settle.
+   */
+  function makeDeadlinePool(
+    poolTimeoutMs: number | undefined,
+    answer: (sql: string) => unknown,
+  ) {
+    const sent: string[] = [];
+    const releasedWith: Array<Error | undefined> = [];
+    let connects = 0;
+    const pool = {
+      options:
+        poolTimeoutMs === undefined ? {} : { statement_timeout: poolTimeoutMs },
+      query: (async () => fakeResult([], 1)) as unknown as Pool['query'],
+      connect: (async () => {
+        connects += 1;
+        const client: Pick<PoolClient, 'query' | 'release'> = {
+          query: (async (sql: string) => {
+            sent.push(sql);
+            const res = answer(sql);
+            if (res instanceof Promise) return await res;
+            return res ?? fakeResult([], 1);
+          }) as unknown as PoolClient['query'],
+          release: (err?: Error | boolean) => {
+            releasedWith.push(err instanceof Error ? err : undefined);
+          },
+        };
+        return client as PoolClient;
+      }) as unknown as Pool['connect'],
+    };
+    return { pool, sent, releasedWith, connects: () => connects };
+  }
+
+  const never = () => new Promise<never>(() => undefined);
+  const after = (ms: number) =>
+    new Promise((resolve) => setTimeout(() => resolve(fakeResult([], 1)), ms));
+
+  it('gives up on a statement left unanswered past the statement timeout plus the grace, destroys the connection once, sends nothing more, and rolls nothing back', async () => {
+    const { pool, sent, releasedWith } = makeDeadlinePool(10, (sql) =>
+      sql === 'SELECT stalled' ? never() : undefined,
+    );
+    const wrapped = wrapPgPool(pool, { clientDeadlineGraceMs: 10 });
+    let second: unknown;
+
+    await expect(
+      wrapped.runInPoolTransaction(async (tx) => {
+        try {
+          await tx.query(pgSql`SELECT stalled`);
+        } catch (error) {
+          // A caller that swallows it and goes on is refused at once.
+          second = await tx
+            .query(pgSql`SELECT after`)
+            .catch((later: unknown) => later);
+          throw error;
+        }
+      }),
+    ).rejects.toBeInstanceOf(PgClientDeadlineError);
+
+    expect(second).toBeInstanceOf(PgClientDeadlineError);
+    expect(sent).toEqual(['BEGIN', 'SELECT stalled']);
+    expect(releasedWith).toHaveLength(1);
+    expect(releasedWith[0]).toBeInstanceOf(PgClientDeadlineError);
+  });
+
+  it("allows a statement the run's longer timeout covers: the deadline is the longer of the run's and the pool's, plus the grace", async () => {
+    const { pool, releasedWith } = makeDeadlinePool(10, (sql) =>
+      sql === 'SELECT slow' ? after(40) : undefined,
+    );
+    const wrapped = wrapPgPool(pool, { clientDeadlineGraceMs: 10 });
+
+    await expect(
+      wrapped.runWithStatementTimeout('60ms', async (tx) => {
+        await tx.query(pgSql`SELECT slow`);
+        return 'done';
+      }),
+    ).resolves.toBe('done');
+    expect(releasedWith).toEqual([undefined]);
+  });
+
+  it('sets no deadline when the run turns the timeout off, or when neither the run nor the pool sets one', async () => {
+    for (const [poolTimeout, runTimeout] of [
+      [10, '0'],
+      [undefined, undefined],
+    ] as const) {
+      const { pool, releasedWith } = makeDeadlinePool(poolTimeout, (sql) =>
+        sql === 'SELECT slow' ? after(40) : undefined,
+      );
+      const wrapped = wrapPgPool(pool, { clientDeadlineGraceMs: 5 });
+      const run = (tx: PgQueryExecutor) =>
+        tx.query(pgSql`SELECT slow`).then(() => 'done');
+      await expect(
+        runTimeout === undefined
+          ? wrapped.runInPoolTransaction(run)
+          : wrapped.runWithStatementTimeout(runTimeout, run),
+      ).resolves.toBe('done');
+      expect(releasedWith).toEqual([undefined]);
+    }
+  });
+
+  it('gives up on a DirectPgTransactionAdapter statement the same way, and does not retry it', async () => {
+    const { pool, sent, releasedWith, connects } = makeDeadlinePool(
+      10,
+      (sql) => (sql === 'SELECT stalled' ? never() : undefined),
+    );
+    const adapter = new DirectPgTransactionAdapter(pool, {
+      clientDeadlineGraceMs: 10,
+    });
+
+    await expect(
+      adapter.run(async (tx) => {
+        await pgDirectExecutorOf(tx).query(pgSql`SELECT stalled`);
+      }),
+    ).rejects.toBeInstanceOf(PgClientDeadlineError);
+
+    expect(connects()).toBe(1);
+    expect(sent).not.toContain('ROLLBACK');
+    expect(sent).not.toContain('COMMIT');
+    expect(releasedWith).toHaveLength(1);
+    expect(releasedWith[0]).toBeInstanceOf(PgClientDeadlineError);
+  });
+
+  it('reads statement_timeout settings as PostgreSQL does', () => {
+    expect(statementTimeoutMsOf('20000ms')).toBe(20_000);
+    expect(statementTimeoutMsOf('5s')).toBe(5_000);
+    expect(statementTimeoutMsOf('1min')).toBe(60_000);
+    expect(statementTimeoutMsOf('2500')).toBe(2_500);
+    expect(statementTimeoutMsOf(' 3 S ')).toBe(3_000);
+    expect(statementTimeoutMsOf(1_500)).toBe(1_500);
+    expect(statementTimeoutMsOf('0')).toBe(0);
+    expect(statementTimeoutMsOf('soon')).toBeUndefined();
+    expect(statementTimeoutMsOf('-5s')).toBeUndefined();
+    expect(statementTimeoutMsOf(undefined)).toBeUndefined();
   });
 });
