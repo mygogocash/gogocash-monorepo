@@ -6,7 +6,8 @@
  * package-lock.json moves (knip 6.41, expo 58, …) but node_modules stays on the
  * snapshot, `npm exec -- knip` in pre-push fails for the wrong reason and agents
  * push with `--no-verify`. This script names the drift and prints one fix per
- * problem (`bun install` or `npm ci`, remove a stray bun.lock, install gitleaks, switch Node).
+ * problem (`npm ci`, or `bun install` when Bun is on PATH and package-lock.json matches the
+ * merge base with origin/main; remove a stray bun.lock, install gitleaks, switch Node).
  *
  * Exit 0 clean, 1 drift / missing tool, 2 usage error.
  */
@@ -15,6 +16,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { scrubGitEnv } from "./lib/scrub-git-env.mjs";
 
 export const LOCK_HASH_STAMP = "node_modules/.lock-hash";
 export const WATCHED_PACKAGES = Object.freeze(["knip", "turbo", "expo"]);
@@ -60,15 +62,54 @@ function nodeSatisfiesEngines(nodeVersion, enginesNode) {
 }
 
 /**
- * @returns {{ id: string, message: string, fix: string }[]}
- */
-/**
  * The command that makes node_modules match package-lock.json. Local checkouts install with
  * Bun (stage 1 of the Bun adoption; bunfig.toml rebuilds Bun's lock from package-lock.json on
- * every run). A machine without Bun, such as a Cursor cloud VM, keeps `npm ci`.
+ * every run), with two exceptions that keep `npm ci`:
+ *
+ * - A machine without Bun, such as a Cursor cloud VM.
+ * - A lockfile that is not known to be the one at the merge base with origin/main. Bun runs the
+ *   install scripts of a package in trustedDependencies at whatever version the lockfile names,
+ *   while npm's allowScripts approves exact versions, and the hygiene check that compares the
+ *   two runs at pre-push and in CI, after an install. A branch that changes package-lock.json
+ *   can name a version nobody approved, so it is installed with npm ci, and so is a checkout
+ *   where the comparison cannot be made (see lockfileMatchesMergeBase).
+ *
+ * `lockfileMatchesBase` has to be exactly `true` for Bun: anything else, including no answer,
+ * counts as "not known to match".
  */
-export function installFix(bunOnPath) {
-  return bunOnPath ? "bun install" : "npm ci";
+export function installFix(bunOnPath, lockfileMatchesBase = false) {
+  return bunOnPath && lockfileMatchesBase === true ? "bun install" : "npm ci";
+}
+
+/**
+ * True when the package-lock.json in `root` (the working-tree file, so an uncommitted edit
+ * counts) is identical to the one at the merge base of HEAD and origin/main: the checkout has
+ * not changed what an install would put on disk. False when it differs, and false whenever that
+ * cannot be told: no origin/main, no merge base (a shallow clone), a merge base without the
+ * file, git missing, or `root` not a repository. The caller then names npm ci.
+ *
+ * Git runs without the GIT_* variables a hook sets, so the answer is about `root` itself, and
+ * without optional locks, so a read-only check never writes to the repository.
+ */
+export function lockfileMatchesMergeBase(root) {
+  const git = (...args) =>
+    execFileSync("git", ["--no-optional-locks", "-C", root, ...args], {
+      encoding: "utf8",
+      env: scrubGitEnv(),
+      stdio: ["ignore", "pipe", "ignore"],
+      timeout: 10_000,
+    });
+  try {
+    const base = git("merge-base", "HEAD", "origin/main").trim();
+    if (!base) return false;
+    // An untracked package-lock.json would not show in git diff, so the base must have the file.
+    git("cat-file", "-e", `${base}:package-lock.json`);
+    // Exit 0 when the same. A difference exits 1, which throws like any error, and means false.
+    git("diff", "--quiet", "--no-ext-diff", base, "--", "package-lock.json");
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 // Bun's own lockfiles. bunfig.toml never writes one, and a Bun that finds one reads it INSTEAD
@@ -76,6 +117,9 @@ export function installFix(bunOnPath) {
 // keeps installing the versions it was written for after package-lock.json has moved on.
 export const BUN_LOCKFILES = Object.freeze(["bun.lock", "bun.lockb"]);
 
+/**
+ * @returns {{ id: string, message: string, fix: string }[]}
+ */
 export function diagnose({
   nodeVersion,
   enginesNode,
@@ -84,14 +128,16 @@ export function diagnose({
   gitleaksOnPath,
   bunOnPath = false,
   bunLockfiles = [],
+  lockfileMatchesBase = false,
 }) {
   const problems = [];
+  const installCommand = installFix(bunOnPath, lockfileMatchesBase);
 
   if (bunOnPath && bunLockfiles.length > 0) {
     problems.push({
       id: "bun-lockfile",
       message: `${bunLockfiles.join(" and ")} exists, so Bun installs from it and not from package-lock.json.`,
-      fix: `rm ${bunLockfiles.join(" ")} && ${installFix(bunOnPath)}`,
+      fix: `rm ${bunLockfiles.join(" ")} && ${installCommand}`,
     });
   }
 
@@ -114,7 +160,7 @@ export function diagnose({
           actual == null
             ? `${name} is missing from node_modules (lockfile pins ${expected}).`
             : `${name} is ${actual} but package-lock.json pins ${expected}.`,
-        fix: installFix(bunOnPath),
+        fix: installCommand,
       });
     }
   }
@@ -189,14 +235,17 @@ function collectLiveDiagnosis(root = repoRootFromHere) {
   const installed = Object.fromEntries(
     WATCHED_PACKAGES.map((name) => [name, readInstalledVersion(root, name)]),
   );
+  const bunOnPath = bunPresent();
   return diagnose({
     nodeVersion: process.version,
     enginesNode: manifest.engines?.node ?? null,
     lockfile,
     installed,
     gitleaksOnPath: gitleaksPresent(),
-    bunOnPath: bunPresent(),
+    bunOnPath,
     bunLockfiles: BUN_LOCKFILES.filter((name) => existsSync(resolve(root, name))),
+    // Only a machine with Bun can be offered bun install, so only there is the git call worth it.
+    lockfileMatchesBase: bunOnPath && lockfileMatchesMergeBase(root),
   });
 }
 

@@ -29,9 +29,12 @@ npm workspaces **hoist inconsistently** in this repo.
   locked copy of a trusted package is an approved version, but it runs at pre-push
   and in CI, so it cannot undo a script that an earlier `bun install` already ran.
   On a branch that changes `package-lock.json`, install with **`npm ci`**, or run
-  that check before the first `bun install`. Delete `bun.lock` and `bun.lockb`
-  before any `bun install`: Bun reads them instead of `package-lock.json`, and
-  agent-doctor refuses to pass while one exists.
+  that check before the first `bun install`. agent-doctor follows the same rule:
+  the fix it prints is `npm ci` when `package-lock.json` differs from the merge
+  base with `origin/main`, when that cannot be told, or when Bun is not installed,
+  and `bun install` otherwise. Delete `bun.lock` and `bun.lockb` before any
+  `bun install`: Bun reads them instead of `package-lock.json`, and agent-doctor
+  refuses to pass while one exists.
 - If a `-w <workspace>` command fails module resolution, run it from inside
   `apps/app` or `apps/admin` instead.
 - To run the built API when resolution breaks:

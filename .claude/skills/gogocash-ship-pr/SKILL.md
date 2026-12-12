@@ -106,11 +106,15 @@ gh api repos/mygogocash/gogocash-monorepo --jq .permissions.push   # true
   subagent hands the branch, the SHA, the failing step and the failing test
   names to the main session; the main session reports the same to the founder.
   A test that also fails when run alone is a bug to fix, not a retry. An
-  agent-doctor failure means run the printed fix (`bun install`, `npm ci` where
-  Bun is absent, or `rm bun.lock && bun install` when a Bun lockfile is in the
-  way) and push once that finishes; it is not one of
-  the 3 flaky retries. No `--no-verify` unless the
-  founder says so.
+  agent-doctor failure means run the printed fix and push once that finishes;
+  it is not one of the 3 flaky retries. The printed fix is `npm ci` when
+  `package-lock.json` differs from the merge base with `origin/main` (this
+  branch changes it), when that cannot be told (no `origin/main`, a shallow
+  clone), or when Bun is not on PATH; otherwise it is `bun install`. Bun runs
+  install scripts by package name and npm by exact version, which is why a
+  branch that changes the lockfile gets `npm ci`. A leftover `bun.lock` or
+  `bun.lockb` puts `rm <the file or files> &&` in front. No `--no-verify`
+  unless the founder says so.
 - **Confirm it landed.** Exit codes lie here:
   `git fetch origin <branch> && test "$(git rev-parse HEAD)" = "$(git rev-parse origin/<branch>)"`
 
