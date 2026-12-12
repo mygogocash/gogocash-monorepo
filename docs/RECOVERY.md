@@ -20,11 +20,17 @@ live here** — every credential is referenced by env-var name or dashboard loca
 > The Railway table above and the Railway steps below are historical: Railway
 > MongoDB is now a read-only archive copy, not the live database. The rewrite of
 > this page for the Cloudflare and Neon stack is tracked in #6430. Until then,
-> three parts of it are stale or incomplete:
+> four parts of it are stale or incomplete:
 >
 > - Section 1 (point-in-time recovery) verifies a recovery with a parity script
 >   that compares Postgres with the Mongo archive, so it reports drift for any
 >   write made after the cut-over.
+> - Section 1 also swaps `POSTGRES_URL` via stop-start without naming the
+>   services that hold it. `gogocash-api` and `gogocash-worker` each read it
+>   from a secret on their own Worker (see
+>   [postgres-access-and-rotation](runbooks/postgres-access-and-rotation.md)),
+>   so repointing only one leaves the other on the old branch. The page does not
+>   say how to stop, repoint and resume both.
 > - Section 2 (offsite R2 restore) documents the encrypted R2 dump and a restore
 >   drill into a throwaway database. It has no step for restoring into a
 >   production target.
