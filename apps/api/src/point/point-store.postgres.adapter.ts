@@ -74,11 +74,17 @@ import { questTaskV2LedgerKeyPrefix } from './quest-task-v2-leaderboard';
 import { QuestType } from './quest-type';
 
 /**
- * Thrown inside `creditPointsUnderMemberLock`'s transaction to roll it back
- * when the locked member is closed, and answered as `closed` after the
- * rollback.
+ * Thrown inside `creditPointsUnderMemberLock`'s transaction to roll it back:
+ * for a closed member the caller keeps no record of, for a refusal the
+ * caller's record already holds, and for a key a rival paid while this credit
+ * waited for the lock. After the rollback a row under the key answers
+ * `replayed` (the house order), and otherwise `answer` does.
  */
-class ClosedMemberCreditRefused extends Error {}
+class LockedCreditRolledBack extends Error {
+  constructor(readonly answer: MemberLockedPointCreditResult) {
+    super(`locked_credit_rolled_back_${answer.outcome}`);
+  }
+}
 
 /**
  * True when the users row holds a merge pointer of any shape, as Mongo's
@@ -599,11 +605,36 @@ export class PostgresPointStoreAdapter extends PointStorePort {
           `);
             return { outcome: member?.merged === true ? 'merged' : 'missing' };
           }
+          const record = refusals.record;
+          if (record) {
+            // READ COMMITTED: this statement sees a key a rival paid while
+            // this credit waited for the lock. A paid key answers before the
+            // record is read or written (the house order).
+            const spentSince = await readSpent(db);
+            if (spentSince) {
+              throw new LockedCreditRolledBack({
+                outcome: 'replayed',
+                value: this.rowToPoint(spentSince),
+              });
+            }
+            // Under the lock, so a refusal stored by an earlier credit of
+            // the same record stands, whatever the member is now (#9095
+            // follow-up).
+            if (await record.refusedBefore(tx)) {
+              throw new LockedCreditRolledBack({ outcome: 'refused' });
+            }
+          }
           // Refused on the locked row, after merged (the house order), and
-          // only when the caller refuses closed members. The throw rolls
-          // back, so the refusal leaves no lock bump.
+          // only when the caller refuses closed members. Without a record
+          // the throw rolls back, so the refusal leaves no lock bump. With
+          // one, the refusal is stored in this transaction and commits with
+          // the lock bump, so no later credit of the record can pass it.
           if (refusals.closed && isAccountClosed(closedFieldsOf(locked))) {
-            throw new ClosedMemberCreditRefused();
+            if (!record) {
+              throw new LockedCreditRolledBack({ outcome: 'closed' });
+            }
+            await record.storeClosedRefusal(tx);
+            return { outcome: 'closed' };
           }
           const nowIso = new Date().toISOString();
           const created = await db.queryOne<Record<string, unknown>>(pgSql`
@@ -635,18 +666,20 @@ export class PostgresPointStoreAdapter extends PointStorePort {
           if (!created) {
             throw new Error('point_credit_under_member_lock_not_inserted');
           }
+          // The paid mark commits with the row, or neither does.
+          await record?.markPaid(tx);
           return { outcome: 'inserted', value: this.rowToPoint(created) };
         },
       );
     } catch (error) {
-      if (error instanceof ClosedMemberCreditRefused) {
+      if (error instanceof LockedCreditRolledBack) {
         // A key a rival committed after the first read is paid: the replay
         // answers before the refusal (the house order).
         const spentSince = await readSpent(this.db);
         if (spentSince) {
           return { outcome: 'replayed', value: this.rowToPoint(spentSince) };
         }
-        return { outcome: 'closed' };
+        return error.answer;
       }
       if (
         !(error instanceof DuplicateKeyError) &&

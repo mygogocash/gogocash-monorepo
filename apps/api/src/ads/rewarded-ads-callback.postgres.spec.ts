@@ -45,6 +45,15 @@ function newHexId(): string {
   return randomBytes(12).toString('hex');
 }
 
+/** A promise a test settles by hand, to hold one step until another ran. */
+function deferred(): { promise: Promise<void>; resolve: () => void } {
+  let resolve: () => void = () => undefined;
+  const promise = new Promise<void>((settle) => {
+    resolve = settle;
+  });
+  return { promise, resolve };
+}
+
 describePostgres(
   'the rewarded-ad callback and a closed member, on a real Postgres',
   () => {
@@ -109,6 +118,7 @@ describePostgres(
       );
       return {
         service,
+        permits,
         addMember: (id: string, email: string) =>
           db.execute(pgSql`
             INSERT INTO ${usersTable} (id, id_firebase, email, withdraw_lock_seq)
@@ -192,7 +202,7 @@ describePostgres(
       };
     }
 
-    it('pays a member closed since the ad started nothing, anonymized or with a deletion scheduled: the lock as it was, the permit marked, on the retry too', async () => {
+    it('pays a member closed since the ad started nothing, anonymized or with a deletion scheduled: the refusal stored under one lock, the permit marked, on the retry too', async () => {
       const error = jest
         .spyOn(Logger.prototype, 'error')
         .mockImplementation(() => undefined);
@@ -215,7 +225,9 @@ describePostgres(
         // Google's retry gets the same answer.
         await expect(h.ssv(id, permitId, tx)).resolves.toEqual(unpaid);
         expect(await h.rowsUnder(`ssv:${tx}`)).toBe(0);
-        expect(await h.lockSeq(id)).toBe(1);
+        // One lock, committed with the refusal it stored (#9095 follow-up);
+        // the retry reads the refusal and takes none.
+        expect(await h.lockSeq(id)).toBe(2);
         expect(await h.permitOf(permitId)).toMatchObject({
           status: 'consumed',
           points_settled_at: expect.any(Date),
@@ -272,7 +284,7 @@ describePostgres(
           reason: 'member_closed',
         });
         expect(await h.rowsUnder(`ssv:${tx}`)).toBe(0);
-        expect(await h.lockSeq(id)).toBe(1);
+        expect(await h.lockSeq(id)).toBe(2);
         expect(await h.permitOf(permitId)).toMatchObject({
           points_settled_reason: 'member_closed',
         });
@@ -307,7 +319,7 @@ describePostgres(
         h.ssv(memberId, refusedPermit, 'pg-tx-reopened'),
       ).resolves.toEqual(unpaid);
       expect(await h.rowsUnder('ssv:pg-tx-reopened')).toBe(0);
-      expect(await h.lockSeq(memberId)).toBe(1);
+      expect(await h.lockSeq(memberId)).toBe(2);
       await expect(h.service.getStatus(memberId)).resolves.toMatchObject({
         lastGrantAt: null,
       });
@@ -369,6 +381,244 @@ describePostgres(
         h.ssv(openId, openPermit, 'pg-tx-pre0067-open'),
       ).resolves.toEqual({ ok: true, minted: true });
       expect(await h.rowsUnder('ssv:pg-tx-pre0067-open')).toBe(1);
+    });
+
+    // The founder's choice of 12 Dec 2026 (#9095 follow-up): the refusal
+    // residuals close. A refusal stored while another delivery, or the
+    // sweep, was between its refusal check and its locked write is read
+    // again under the member lock, in that write's own transaction.
+    describe('a refusal stored while another write was on its way (#9095 follow-up)', () => {
+      const unpaid = { ok: true, minted: false, reason: 'member_closed' };
+
+      it("pays nothing on Google's retry that read no refusal before the first delivery stored one, though the member cancelled the deletion before the retry wrote", async () => {
+        jest
+          .spyOn(Logger.prototype, 'error')
+          .mockImplementation(() => undefined);
+        jest
+          .spyOn(Logger.prototype, 'warn')
+          .mockImplementation(() => undefined);
+        const h = harness();
+        const memberId = newHexId();
+        await h.addMember(memberId, 'two-deliveries@example.com');
+        const permitId = await h.issued(memberId);
+        await h.scheduleDeletion(memberId);
+        const tx = 'pg-tx-two-deliveries';
+
+        // The first delivery waits once it has consumed the permit.
+        const consumed = deferred();
+        const goOn = deferred();
+        const consume = h.permits.consumeDailyBonus.bind(h.permits);
+        jest
+          .spyOn(h.permits, 'consumeDailyBonus')
+          .mockImplementationOnce(async (...args) => {
+            const claimed = await consume(...args);
+            consumed.resolve();
+            await goOn.promise;
+            return claimed;
+          });
+        const first = h.ssv(memberId, permitId, tx);
+        await consumed.promise;
+
+        // Google's retry reads no refusal yet. Before it writes, the first
+        // delivery refuses the closed member and answers, and then the
+        // member cancels the deletion.
+        let firstAnswer: unknown;
+        const read = h.permits.findSettledReason.bind(h.permits);
+        jest
+          .spyOn(h.permits, 'findSettledReason')
+          .mockImplementationOnce(async (...args) => {
+            const before = await read(...args);
+            goOn.resolve();
+            firstAnswer = await first;
+            await h.cancelDeletion(memberId);
+            return before;
+          });
+        const retry = await h.ssv(memberId, permitId, tx);
+
+        expect(firstAnswer).toEqual(unpaid);
+        expect(retry).toEqual(unpaid);
+        expect(await h.rowsUnder(`ssv:${tx}`)).toBe(0);
+        expect(await h.permitOf(permitId)).toMatchObject({
+          points_settled_reason: 'member_closed',
+        });
+      });
+
+      it('pays nothing in the sweep over a refusal a retried callback stored after the sweep read none, though the member cancelled the deletion before the sweep wrote', async () => {
+        jest
+          .spyOn(Logger.prototype, 'error')
+          .mockImplementation(() => undefined);
+        const warn = jest
+          .spyOn(Logger.prototype, 'warn')
+          .mockImplementation(() => undefined);
+        const h = harness();
+        const memberId = newHexId();
+        await h.addMember(memberId, 'sweep-race@example.com');
+        const permitId = await h.issued(memberId);
+        const tx = 'pg-tx-sweep-race';
+        await expect(
+          h.permits.consumeDailyBonus(permitId, new Date(), {
+            ssvTransactionId: tx,
+            pointIdempotencyKey: `ssv:${tx}`,
+            rewardPoints: 10,
+          }),
+        ).resolves.toMatchObject({ status: 'consumed' });
+        await h.scheduleDeletion(memberId);
+
+        // The sweep reads no refusal. Before it writes, Google's retry
+        // refuses the closed member and answers, and then the member
+        // cancels the deletion.
+        let retryAnswer: unknown;
+        const read = h.permits.findSettledReason.bind(h.permits);
+        jest
+          .spyOn(h.permits, 'findSettledReason')
+          .mockImplementationOnce(async (...args) => {
+            const before = await read(...args);
+            retryAnswer = await h.ssv(memberId, permitId, tx);
+            await h.cancelDeletion(memberId);
+            return before;
+          });
+        await expect(
+          h.service.settleUnsettledPermits(new Date(Date.now() + 11 * 60_000)),
+        ).resolves.toEqual({
+          scanned: 1,
+          settled: 0,
+          final: 1,
+          failed: 0,
+          deferred: 0,
+        });
+
+        expect(retryAnswer).toEqual(unpaid);
+        expect(await h.rowsUnder(`ssv:${tx}`)).toBe(0);
+        expect(await h.permitOf(permitId)).toMatchObject({
+          points_settled_reason: 'member_closed',
+        });
+        expect(warn).toHaveBeenCalledWith(
+          'rewarded_ads_settlement_refusal_stands reason=member_closed',
+        );
+      });
+    });
+
+    // CodeRabbit on #9095 (review of d4443fc24): a paid ad read as no grant
+    // until its mark was written. The mark now commits with the points.
+    describe('the paid mark, written in the transaction of the points (#9095 follow-up)', () => {
+      it('reports a paid ad as the last grant though the mark after the write fails', async () => {
+        jest
+          .spyOn(Logger.prototype, 'warn')
+          .mockImplementation(() => undefined);
+        const h = harness();
+        const memberId = newHexId();
+        await h.addMember(memberId, 'paid-mark@example.com');
+        const permitId = await h.issued(memberId);
+        // Only a mark outside the write's transaction fails.
+        const mark = h.permits.markSettled.bind(h.permits);
+        jest
+          .spyOn(h.permits, 'markSettled')
+          .mockImplementation(async (...args) =>
+            args[3]
+              ? mark(...args)
+              : Promise.reject(new Error('settle store down')),
+          );
+
+        await expect(
+          h.ssv(memberId, permitId, 'pg-tx-paid-mark'),
+        ).resolves.toEqual({ ok: true, minted: true });
+        expect(await h.rowsUnder('ssv:pg-tx-paid-mark')).toBe(1);
+        const permit = await h.permitOf(permitId);
+        expect(permit).toMatchObject({
+          points_settled_at: expect.any(Date),
+          points_settled_reason: null,
+        });
+        await expect(h.service.getStatus(memberId)).resolves.toMatchObject({
+          lastGrantAt: permit?.updated_at.toISOString(),
+        });
+      });
+
+      it('writes no points when the paid mark cannot be written with them, and pays on the retry', async () => {
+        jest
+          .spyOn(Logger.prototype, 'error')
+          .mockImplementation(() => undefined);
+        const h = harness();
+        const memberId = newHexId();
+        await h.addMember(memberId, 'paid-mark-fails@example.com');
+        const permitId = await h.issued(memberId);
+        const mark = h.permits.markSettled.bind(h.permits);
+        jest
+          .spyOn(h.permits, 'markSettled')
+          .mockImplementationOnce(async (...args) =>
+            args[3]
+              ? Promise.reject(new Error('settle store down'))
+              : mark(...args),
+          );
+
+        await expect(
+          h.ssv(memberId, permitId, 'pg-tx-paid-mark-fails'),
+        ).rejects.toThrow('settle store down');
+        expect(await h.rowsUnder('ssv:pg-tx-paid-mark-fails')).toBe(0);
+        expect(await h.lockSeq(memberId)).toBe(1);
+        expect(await h.permitOf(permitId)).toMatchObject({
+          status: 'consumed',
+          points_settled_at: null,
+        });
+
+        await expect(
+          h.ssv(memberId, permitId, 'pg-tx-paid-mark-fails'),
+        ).resolves.toEqual({ ok: true, minted: true, replay: true });
+        expect(await h.rowsUnder('ssv:pg-tx-paid-mark-fails')).toBe(1);
+        expect(await h.permitOf(permitId)).toMatchObject({
+          points_settled_at: expect.any(Date),
+          points_settled_reason: null,
+        });
+      });
+
+      it('counts a permit the sweep paid as settled though a mark after the write would fail: the paid mark committed with the points (#9164 review)', async () => {
+        const warn = jest
+          .spyOn(Logger.prototype, 'warn')
+          .mockImplementation(() => undefined);
+        // A schema of its own: the sweep reads every unsettled permit.
+        const own = await server.createSchema('rewardedadcallbacksweepmark');
+        await applyAllMigrations(pool, own);
+        const h = harness(own);
+        const memberId = newHexId();
+        await h.addMember(memberId, 'sweep-paid-mark@example.com');
+        const permitId = await h.issued(memberId);
+        const tx = 'pg-tx-sweep-paid-mark';
+        await expect(
+          h.permits.consumeDailyBonus(permitId, new Date(), {
+            ssvTransactionId: tx,
+            pointIdempotencyKey: `ssv:${tx}`,
+            rewardPoints: 10,
+          }),
+        ).resolves.toMatchObject({ status: 'consumed' });
+        // Only a mark outside the write's transaction fails.
+        const mark = h.permits.markSettled.bind(h.permits);
+        const marks = jest
+          .spyOn(h.permits, 'markSettled')
+          .mockImplementation(async (...args) =>
+            args[3]
+              ? mark(...args)
+              : Promise.reject(new Error('settle store down')),
+          );
+
+        await expect(
+          h.service.settleUnsettledPermits(new Date(Date.now() + 11 * 60_000)),
+        ).resolves.toEqual({
+          scanned: 1,
+          settled: 1,
+          final: 0,
+          failed: 0,
+          deferred: 0,
+        });
+        expect(await h.rowsUnder(`ssv:${tx}`)).toBe(1);
+        expect(await h.permitOf(permitId)).toMatchObject({
+          points_settled_at: expect.any(Date),
+          points_settled_reason: null,
+        });
+        // One mark, in the write's transaction; none after it.
+        expect(marks.mock.calls.map((args) => args[3] !== null)).toEqual([
+          true,
+        ]);
+        expect(warn).not.toHaveBeenCalled();
+      });
     });
   },
 );

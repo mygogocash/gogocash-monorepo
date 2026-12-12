@@ -1,5 +1,9 @@
 import { Types } from 'mongoose';
 
+import type {
+  TransactionPort,
+  TransactionToken,
+} from 'src/data-access/transaction.port';
 import { expectPlainRow } from 'src/test-support/mongo-port-contract';
 import type {
   NewRewardedAdPermit,
@@ -608,10 +612,40 @@ export function describeRewardedAdPermitPortContract(
       await expect(port.findSettledReason('unsettled')).resolves.toBeNull();
       await expect(port.findSettledReason('none')).resolves.toBeNull();
       // markSettled's reason reads back.
-      await port.markSettled('unsettled', NOW, 'member_merged');
+      await port.markSettled('unsettled', NOW, 'member_merged', null);
       await expect(port.findSettledReason('unsettled')).resolves.toBe(
         'member_merged',
       );
+    });
+
+    it('findSettleMark reads the stored reason, and whether the store holds a settle mark, outside a transaction (#9095 follow-up)', async () => {
+      await h.store(
+        row({
+          permit_id: 'refused',
+          points_settled_at: NOW,
+          points_settled_reason: 'member_closed',
+        }),
+        row({ permit_id: 'paid', points_settled_at: NOW }),
+        row({ permit_id: 'unsettled' }),
+      );
+      const port = h.port();
+      await expect(port.findSettleMark('refused', null)).resolves.toEqual({
+        reason: 'member_closed',
+        markable: true,
+      });
+      await expect(port.findSettleMark('paid', null)).resolves.toEqual({
+        reason: null,
+        markable: true,
+      });
+      await expect(port.findSettleMark('unsettled', null)).resolves.toEqual({
+        reason: null,
+        markable: true,
+      });
+      // No such permit: nothing to mark.
+      await expect(port.findSettleMark('none', null)).resolves.toEqual({
+        reason: null,
+        markable: false,
+      });
     });
 
     it('markSettled records the settle time on a consumed permit and keeps its updatedAt, the member last grant time', async () => {
@@ -625,7 +659,7 @@ export function describeRewardedAdPermitPortContract(
         }),
       );
       const port = h.port();
-      await port.markSettled('used', NOW);
+      await port.markSettled('used', NOW, null, null);
       const [stored] = await h.stored();
       expect(stored?.points_settled_at).toEqual(NOW);
       const settled = await port.findByPermitId('used');
@@ -650,10 +684,10 @@ export function describeRewardedAdPermitPortContract(
         }),
       );
       const port = h.port();
-      await port.markSettled('used', NOW);
+      await port.markSettled('used', NOW, null, null);
       const first = await h.stored();
       expect(first[0]?.points_settled_at).toEqual(NOW);
-      await port.markSettled('used', LATER(MINUTE));
+      await port.markSettled('used', LATER(MINUTE), null, null);
       expect(await h.stored()).toEqual(first);
     });
 
@@ -671,8 +705,8 @@ export function describeRewardedAdPermitPortContract(
         }),
       );
       const port = h.port();
-      await port.markSettled('refused', NOW, 'member_merged');
-      await port.markSettled('paid', NOW);
+      await port.markSettled('refused', NOW, 'member_merged', null);
+      await port.markSettled('paid', NOW, null, null);
       const first = await h.stored();
       expect(first.map((stored) => stored.points_settled_reason)).toEqual([
         'member_merged',
@@ -683,8 +717,8 @@ export function describeRewardedAdPermitPortContract(
         NOW,
       ]);
       // A later mark, with or without a reason, changes neither.
-      await port.markSettled('refused', LATER(MINUTE), 'key_conflict');
-      await port.markSettled('paid', LATER(MINUTE), 'double_incomplete');
+      await port.markSettled('refused', LATER(MINUTE), 'key_conflict', null);
+      await port.markSettled('paid', LATER(MINUTE), 'double_incomplete', null);
       expect(await h.stored()).toEqual(first);
     });
 
@@ -695,9 +729,9 @@ export function describeRewardedAdPermitPortContract(
       );
       const port = h.port();
       const before = await h.stored();
-      await port.markSettled('live', NOW);
-      await port.markSettled('old', NOW);
-      await port.markSettled('none', NOW);
+      await port.markSettled('live', NOW, null, null);
+      await port.markSettled('old', NOW, null, null);
+      await port.markSettled('none', NOW, null, null);
       expect(await h.stored()).toEqual(before);
     });
 
@@ -886,7 +920,7 @@ export function describeRewardedAdPermitPortContract(
         }),
       );
       const port = h.port();
-      await port.markSettled('a', NOW);
+      await port.markSettled('a', NOW, null, null);
       const left = await port.findUnsettled(FROM_OLDEST, NOW, 10);
       expect(idsOf(left)).toEqual(['b']);
     });
@@ -913,8 +947,111 @@ export function describeRewardedAdPermitPortContract(
       ).rejects.toThrow();
       await expect(port.isGrantConsumed(GRANT)).rejects.toThrow();
       await expect(port.findSettledReason('permit-a')).rejects.toThrow();
-      await expect(port.markSettled('permit-a', NOW)).rejects.toThrow();
+      await expect(port.findSettleMark('permit-a', null)).rejects.toThrow();
+      await expect(
+        port.markSettled('permit-a', NOW, null, null),
+      ).rejects.toThrow();
       await expect(port.findUnsettled(FROM_OLDEST, NOW, 10)).rejects.toThrow();
+    });
+  });
+}
+
+/** A harness whose store runs transactions (#9095 follow-up). */
+export interface RewardedAdPermitTransactionHarness extends RewardedAdPermitContractHarness {
+  /**
+   * Runs `work` in one transaction of the store, then commits it, or rolls
+   * it back when `outcome` is `rollback`.
+   */
+  inTransaction(
+    work: (tx: TransactionToken) => Promise<void>,
+    outcome: 'commit' | 'rollback',
+  ): Promise<void>;
+}
+
+/**
+ * `inTransaction` over a store's own transaction port: the rollback is a
+ * throw the port passes back unchanged, so any other error still fails the
+ * test.
+ */
+export async function inTransactionOf(
+  transactions: TransactionPort,
+  work: (tx: TransactionToken) => Promise<void>,
+  outcome: 'commit' | 'rollback',
+): Promise<void> {
+  const rollback = new Error('rolled back by the contract');
+  try {
+    await transactions.run(async (tx) => {
+      await work(tx);
+      if (outcome === 'rollback') throw rollback;
+    });
+  } catch (error) {
+    if (error !== rollback) throw error;
+  }
+}
+
+/**
+ * The part of the contract a store with transactions keeps (#9095
+ * follow-up): the locked rewarded-ad points write reads a permit's settle
+ * mark, and writes a closed member's refusal or the paid mark, in its own
+ * transaction, so each commits or rolls back with the points write.
+ */
+export function describeRewardedAdPermitTransactionContract(
+  name: string,
+  harness: () => RewardedAdPermitTransactionHarness,
+): void {
+  describe(`RewardedAdPermitPort transaction contract: ${name}`, () => {
+    let h: RewardedAdPermitTransactionHarness;
+    beforeEach(async () => {
+      h = harness();
+      await h.reset();
+    });
+
+    it("markSettled in a caller's transaction commits with it, reason included, and findSettleMark reads the mark inside it before the commit", async () => {
+      await h.store(row({ permit_id: 'refused' }), row({ permit_id: 'paid' }));
+      const port = h.port();
+      await h.inTransaction(async (tx) => {
+        await port.markSettled('refused', NOW, 'member_closed', tx);
+        await port.markSettled('paid', NOW, null, tx);
+        await expect(port.findSettleMark('refused', tx)).resolves.toEqual({
+          reason: 'member_closed',
+          markable: true,
+        });
+      }, 'commit');
+
+      await expect(port.findSettledReason('refused')).resolves.toBe(
+        'member_closed',
+      );
+      expect(await h.stored()).toEqual([
+        row({
+          permit_id: 'refused',
+          points_settled_at: NOW,
+          points_settled_reason: 'member_closed',
+        }),
+        row({ permit_id: 'paid', points_settled_at: NOW }),
+      ]);
+    });
+
+    it("markSettled in a caller's transaction that rolls back leaves the permit unmarked", async () => {
+      await h.store(row({ permit_id: 'dropped' }));
+      const port = h.port();
+      await h.inTransaction(async (tx) => {
+        await port.markSettled('dropped', NOW, 'member_closed', tx);
+      }, 'rollback');
+
+      await expect(port.findSettleMark('dropped', null)).resolves.toEqual({
+        reason: null,
+        markable: true,
+      });
+      expect(await h.stored()).toEqual([row({ permit_id: 'dropped' })]);
+      // Still the first mark's to take.
+      await port.markSettled('dropped', LATER(MINUTE), null, null);
+      await expect(port.findSettleMark('dropped', null)).resolves.toEqual({
+        reason: null,
+        markable: true,
+      });
+      expect(await h.stored()).toEqual([
+        row({ permit_id: 'dropped', points_settled_at: LATER(MINUTE) }),
+      ]);
     });
   });
 }

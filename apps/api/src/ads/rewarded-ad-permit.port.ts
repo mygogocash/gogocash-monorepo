@@ -1,5 +1,7 @@
 import type { Types } from 'mongoose';
 
+import type { TransactionToken } from 'src/data-access/transaction.port';
+
 import type { RewardedAdPermitStatus } from './schemas/rewarded-ad-permit.schema';
 
 /**
@@ -49,6 +51,17 @@ export type PermitSettledReason =
  * (#9095): every other reason means nothing was paid.
  */
 export const PAID_SETTLED_REASON = 'double_reversal_unverified' as const;
+
+/**
+ * A permit's settle mark as one read sees it (#9095 follow-up): the reason
+ * stored with it (null for no mark, or a mark with no reason), and whether
+ * the store can hold a mark at all (false only on a Postgres database that
+ * migration 0067 has not reached, or for no such permit).
+ */
+export type PermitSettleMark = {
+  reason: PermitSettledReason | null;
+  markable: boolean;
+};
 
 /** A permit as stored. */
 export type StoredRewardedAdPermit = {
@@ -222,8 +235,21 @@ export abstract class RewardedAdPermitPort {
   ): Promise<PermitSettledReason | null>;
 
   /**
+   * The permit's settle mark as `tx` sees it, read in the caller's
+   * transaction (null: on its own) (#9095 follow-up). The rewarded-ad points
+   * write reads it under the member lock, in its own transaction: a refusal
+   * another write stored before that lock is seen, and the write knows
+   * whether the store can take the paid mark it writes with its points.
+   */
+  abstract findSettleMark(
+    permitId: string,
+    tx: TransactionToken | null,
+  ): Promise<PermitSettleMark>;
+
+  /**
    * Records that this consumed permit's points write finished, at `at`, with
-   * `reason` when it ended without its points or needs a person to look.
+   * `reason` when it ended without its points or needs a person to look
+   * (else `null`).
    * Only a consumed permit with no such record changes: the first record,
    * reason included, stays. The permit's `updatedAt` stays the consume time,
    * the member's last grant time the status reports. A settled permit drops
@@ -231,12 +257,18 @@ export abstract class RewardedAdPermitPort {
    * the record back, and operators read the reason in the store. Only this
    * method and `findUnsettled` need the store to hold it: a Postgres
    * database before migration 0067 serves every other method, those two
-   * reads included.
+   * reads included. With a token, the record is written in the caller's
+   * transaction and commits or rolls back with it (#9095 follow-up: the
+   * rewarded-ad points write stores its paid mark, or a closed member's
+   * refusal, with its own write); with `null` it is written on its own. The
+   * token is required, so a caller inside a transaction cannot leave it out
+   * by mistake and write outside it (#6557).
    */
   abstract markSettled(
     permitId: string,
     at: Date,
-    reason?: PermitSettledReason,
+    reason: PermitSettledReason | null,
+    tx: TransactionToken | null,
   ): Promise<void>;
 
   /**

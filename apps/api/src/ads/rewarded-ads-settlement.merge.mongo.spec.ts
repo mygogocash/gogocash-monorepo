@@ -6,7 +6,13 @@ import type {
 } from 'mongodb';
 import mongoose, { Types, type Connection, type Model } from 'mongoose';
 
+import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
+import type { TransactionToken } from 'src/data-access/transaction.port';
 import { MongoPointStoreAdapter } from 'src/point/point-store.mongo.adapter';
+import type {
+  MemberLockedCreditRecord,
+  MemberLockedCreditRefusals,
+} from 'src/point/point-store.port';
 import { PointService } from 'src/point/point.service';
 import { Point, PointSchema } from 'src/point/schemas/point.schema';
 import {
@@ -225,7 +231,7 @@ describeLocalMongo(
     const creditUnderLock = (
       member: Types.ObjectId,
       key: string,
-      refusals = SWEEP_REFUSALS,
+      refusals: MemberLockedCreditRefusals = SWEEP_REFUSALS,
     ) =>
       pointService.addPointsUnderMemberLock(
         String(member),
@@ -423,6 +429,57 @@ describeLocalMongo(
       expect(await lockSeqOf(member)).toBe(4);
     });
 
+    it("marks a permit whose write ran its attempt again and replayed a key paid in between: the first attempt's paid mark rolled back with it (#9164 review)", async () => {
+      const error = jest
+        .spyOn(Logger.prototype, 'error')
+        .mockImplementation(() => undefined);
+      const member = new Types.ObjectId();
+      await users.collection.insertOne({ _id: member, withdraw_lock_seq: 5 });
+      const { permitId, at } = await consumedPermit(member, 'tx-retried');
+      const mark = permits.markSettled.bind(permits);
+      const ended: string[] = [];
+      jest
+        .spyOn(permits, 'markSettled')
+        .mockImplementation(async (id, markedAt, reason, tx) => {
+          await mark(id, markedAt, reason, tx);
+          if (tx === null || ended.length > 0) return;
+          // The server ends the attempt's transaction once its paid mark is
+          // written: its commit then fails as transient (NoSuchTransaction),
+          // and the driver runs the attempt again. The row, the lock bump
+          // and the mark roll back.
+          await connection.db!.admin().command({
+            killSessions: [mongoSessionOf(tx).id],
+          });
+          ended.push(id);
+          // A writer of an older release pays the key before the attempt
+          // runs again, and writes no mark.
+          await pointService.addPointsToUser(
+            String(member),
+            3,
+            0,
+            'ad_reward',
+            'ssv:tx-retried',
+          );
+        });
+
+      const later = new Date(at.getTime() + 30 * MINUTE);
+      await expect(service.settleUnsettledPermits(later)).resolves.toEqual({
+        ...NONE,
+        scanned: 1,
+        settled: 1,
+      });
+      expect(ended).toEqual([permitId]);
+      expect(
+        await points.countDocuments({ idempotency_key: 'ssv:tx-retried' }),
+      ).toBe(1);
+      // The attempt run again replayed the key before the lock; the first
+      // attempt's bump rolled back.
+      expect(await lockSeqOf(member)).toBe(5);
+      // The sweep's own mark, written after the replay.
+      expect(await settledAtOf(permitId)).toEqual(later);
+      expect(error).not.toHaveBeenCalled();
+    });
+
     it('waits out a merge that holds the member row, then writes nothing', async () => {
       const member = new Types.ObjectId();
       const kept = new Types.ObjectId();
@@ -550,7 +607,7 @@ describeLocalMongo(
       }
     });
 
-    it('marks final a permit whose member was closed since the consume, and writes nothing', async () => {
+    it('marks final a permit whose member was closed since the consume, and writes no points: the refusal stored under one lock', async () => {
       const error = jest
         .spyOn(Logger.prototype, 'error')
         .mockImplementation(() => undefined);
@@ -569,14 +626,15 @@ describeLocalMongo(
         final: 1,
       });
       expect(await points.countDocuments({})).toBe(0);
-      expect(await lockSeqOf(member)).toBe(2);
+      // One lock, committed with the refusal it stored (#9095 follow-up).
+      expect(await lockSeqOf(member)).toBe(3);
       expect(await settledAtOf(permitId)).toEqual(later);
       expect(error).toHaveBeenCalledWith(
         'rewarded_ads_settlement_final reason=member_closed',
       );
     });
 
-    it('refuses at the callback a member closed since the ad started, as the sweep does: nothing written, the lock as it was, the permit marked; a key paid before the close replays (founder, 12 Dec 2026)', async () => {
+    it('refuses at the callback a member closed since the ad started, as the sweep does: no points written, the refusal stored under one lock, the permit marked; a key paid before the close replays (founder, 12 Dec 2026)', async () => {
       const error = jest
         .spyOn(Logger.prototype, 'error')
         .mockImplementation(() => undefined);
@@ -636,7 +694,9 @@ describeLocalMongo(
         // Google's retry gets the same answer.
         await expect(ssv(member, permitId, tx)).resolves.toEqual(unpaid);
         expect(await points.countDocuments({ user_id: member })).toBe(0);
-        expect(await lockSeqOf(member)).toBe(1);
+        // One lock, committed with the refusal it stored (#9095 follow-up);
+        // the retry reads the refusal and takes none.
+        expect(await lockSeqOf(member)).toBe(2);
         expect(await permitOf(permitId)).toMatchObject({
           status: 'consumed',
           points_settled_at: expect.any(Date),
@@ -737,8 +797,8 @@ describeLocalMongo(
       ).resolves.toEqual(unpaid);
       expect(await points.countDocuments({ user_id: reopened })).toBe(0);
       expect(await points.countDocuments({ user_id: textClosed })).toBe(0);
-      expect(await lockSeqOf(reopened)).toBe(1);
-      expect(await lockSeqOf(textClosed)).toBe(1);
+      expect(await lockSeqOf(reopened)).toBe(2);
+      expect(await lockSeqOf(textClosed)).toBe(2);
       await expect(callback.getStatus(String(reopened))).resolves.toMatchObject(
         { lastGrantAt: null },
       );
@@ -895,6 +955,537 @@ describeLocalMongo(
       // Only the unsettled permits are read, not the 330 others.
       expect(stats.totalDocsExamined).toBeLessThanOrEqual(5);
       expect(stats.totalKeysExamined).toBeLessThanOrEqual(10);
+    });
+
+    // The founder's choice of 12 Dec 2026 (#9095 follow-up): the refusal
+    // residuals close. A refusal stored while another delivery, or the
+    // sweep, was between its refusal check and its locked write is read
+    // again in that write's own transaction, which a write to the member
+    // row orders against the refusal's.
+    describe('a refusal stored while another write was on its way (#9095 follow-up)', () => {
+      const unpaid = { ok: true, minted: false, reason: 'member_closed' };
+
+      /** The callback, whose verifier reads the test's query as Google's. */
+      function callbackService() {
+        const callback = new RewardedAdsService(
+          permits,
+          pointService,
+          {
+            verify: jest.fn(async (query: string) => JSON.parse(query)),
+          } as never,
+          new RewardedAdsDoubleService(
+            new MongoAdDoubleLedgerAdapter(points as never),
+            permits,
+          ),
+        );
+        const ssv = (member: Types.ObjectId, permitId: string, tx: string) =>
+          callback.handleSsv({
+            queryString: JSON.stringify({
+              custom_data: permitId,
+              transaction_id: tx,
+              user_id: String(member),
+              ad_unit: OUR_UNIT,
+            }),
+          });
+        return { callback, ssv };
+      }
+
+      function deferred(): { promise: Promise<void>; resolve: () => void } {
+        let resolve: () => void = () => undefined;
+        const promise = new Promise<void>((settle) => {
+          resolve = settle;
+        });
+        return { promise, resolve };
+      }
+
+      const reasonOf = async (permitId: string) =>
+        (
+          (await permitModel.collection.findOne({ permit_id: permitId })) as {
+            points_settled_reason?: string;
+          } | null
+        )?.points_settled_reason;
+
+      it("pays nothing on Google's retry that read no refusal before the first delivery stored one, though the member cancelled the deletion before the retry wrote", async () => {
+        jest
+          .spyOn(Logger.prototype, 'error')
+          .mockImplementation(() => undefined);
+        jest
+          .spyOn(Logger.prototype, 'warn')
+          .mockImplementation(() => undefined);
+        const { callback, ssv } = callbackService();
+        const member = new Types.ObjectId();
+        await users.collection.insertOne({ _id: member, withdraw_lock_seq: 1 });
+        const { permitId } = await callback.issuePermit(
+          String(member),
+          'daily_bonus',
+          new Date(),
+        );
+        await users.collection.updateOne(
+          { _id: member },
+          { $set: { deletion_scheduled_for: new Date() } },
+        );
+        const tx = 'tx-two-deliveries';
+
+        // The first delivery waits once it has consumed the permit.
+        const consumed = deferred();
+        const goOn = deferred();
+        const consume = permits.consumeDailyBonus.bind(permits);
+        jest
+          .spyOn(permits, 'consumeDailyBonus')
+          .mockImplementationOnce(async (...args) => {
+            const claimed = await consume(...args);
+            consumed.resolve();
+            await goOn.promise;
+            return claimed;
+          });
+        const first = ssv(member, permitId, tx);
+        await consumed.promise;
+
+        // Google's retry reads no refusal yet. Before it writes, the first
+        // delivery refuses the closed member and answers, and then the
+        // member cancels the deletion.
+        let firstAnswer: unknown;
+        const read = permits.findSettledReason.bind(permits);
+        jest
+          .spyOn(permits, 'findSettledReason')
+          .mockImplementationOnce(async (...args) => {
+            const before = await read(...args);
+            goOn.resolve();
+            firstAnswer = await first;
+            await users.collection.updateOne(
+              { _id: member },
+              { $unset: { deletion_scheduled_for: '' } },
+            );
+            return before;
+          });
+        const retry = await ssv(member, permitId, tx);
+
+        expect(firstAnswer).toEqual(unpaid);
+        expect(retry).toEqual(unpaid);
+        expect(await points.countDocuments({ user_id: member })).toBe(0);
+        expect(await reasonOf(permitId)).toBe('member_closed');
+      });
+
+      it('pays nothing in the sweep over a refusal a retried callback stored after the sweep read none, and adds no lock bump of its own, though the member cancelled the deletion before the sweep wrote (CodeRabbit on #9095)', async () => {
+        jest
+          .spyOn(Logger.prototype, 'error')
+          .mockImplementation(() => undefined);
+        const warn = jest
+          .spyOn(Logger.prototype, 'warn')
+          .mockImplementation(() => undefined);
+        const { ssv } = callbackService();
+        const member = new Types.ObjectId();
+        await users.collection.insertOne({ _id: member, withdraw_lock_seq: 1 });
+        const tx = 'tx-sweep-race';
+        const { permitId, at } = await consumedPermit(member, tx);
+        await users.collection.updateOne(
+          { _id: member },
+          { $set: { deletion_scheduled_for: new Date() } },
+        );
+
+        // The sweep reads no refusal. Before it writes, Google's retry
+        // refuses the closed member and answers, and then the member
+        // cancels the deletion.
+        let retryAnswer: unknown;
+        let lockAfterRetry: number | undefined;
+        const read = permits.findSettledReason.bind(permits);
+        jest
+          .spyOn(permits, 'findSettledReason')
+          .mockImplementationOnce(async (...args) => {
+            const before = await read(...args);
+            retryAnswer = await ssv(member, permitId, tx);
+            lockAfterRetry = await lockSeqOf(member);
+            await users.collection.updateOne(
+              { _id: member },
+              { $unset: { deletion_scheduled_for: '' } },
+            );
+            return before;
+          });
+        await expect(
+          service.settleUnsettledPermits(new Date(at.getTime() + 30 * MINUTE)),
+        ).resolves.toEqual({ ...NONE, scanned: 1, final: 1 });
+
+        expect(retryAnswer).toEqual(unpaid);
+        expect(await points.countDocuments({ user_id: member })).toBe(0);
+        expect(await reasonOf(permitId)).toBe('member_closed');
+        // The sweep's own write rolled its lock back.
+        expect(await lockSeqOf(member)).toBe(lockAfterRetry);
+        expect(warn).toHaveBeenCalledWith(
+          'rewarded_ads_settlement_refusal_stands reason=member_closed',
+        );
+      });
+
+      it('reports a paid ad as the last grant though the mark after the write fails: the paid mark commits with the points (CodeRabbit on #9095)', async () => {
+        jest
+          .spyOn(Logger.prototype, 'warn')
+          .mockImplementation(() => undefined);
+        const { callback, ssv } = callbackService();
+        const member = new Types.ObjectId();
+        await users.collection.insertOne({ _id: member, withdraw_lock_seq: 1 });
+        const { permitId } = await callback.issuePermit(
+          String(member),
+          'daily_bonus',
+          new Date(),
+        );
+        // Only a mark outside the write's transaction fails.
+        const mark = permits.markSettled.bind(permits);
+        jest
+          .spyOn(permits, 'markSettled')
+          .mockImplementation(async (...args) =>
+            args[3]
+              ? mark(...args)
+              : Promise.reject(new Error('settle store down')),
+          );
+
+        await expect(ssv(member, permitId, 'tx-paid-mark')).resolves.toEqual({
+          ok: true,
+          minted: true,
+        });
+        expect(await points.countDocuments({ user_id: member })).toBe(1);
+        expect(await settledAtOf(permitId)).toBeInstanceOf(Date);
+        expect(await reasonOf(permitId)).toBeUndefined();
+        const paid = await permitModel.collection.findOne({
+          permit_id: permitId,
+        });
+        await expect(callback.getStatus(String(member))).resolves.toMatchObject(
+          { lastGrantAt: (paid!.updatedAt as Date).toISOString() },
+        );
+      });
+
+      it('writes no points when the paid mark cannot be written with them, and pays on the retry', async () => {
+        jest
+          .spyOn(Logger.prototype, 'error')
+          .mockImplementation(() => undefined);
+        const { callback, ssv } = callbackService();
+        const member = new Types.ObjectId();
+        await users.collection.insertOne({ _id: member, withdraw_lock_seq: 1 });
+        const { permitId } = await callback.issuePermit(
+          String(member),
+          'daily_bonus',
+          new Date(),
+        );
+        const mark = permits.markSettled.bind(permits);
+        jest
+          .spyOn(permits, 'markSettled')
+          .mockImplementationOnce(async (...args) =>
+            args[3]
+              ? Promise.reject(new Error('settle store down'))
+              : mark(...args),
+          );
+
+        await expect(
+          ssv(member, permitId, 'tx-paid-mark-fails'),
+        ).rejects.toThrow('settle store down');
+        expect(await points.countDocuments({ user_id: member })).toBe(0);
+        expect(await lockSeqOf(member)).toBe(1);
+        expect(await settledAtOf(permitId)).toBeUndefined();
+
+        await expect(
+          ssv(member, permitId, 'tx-paid-mark-fails'),
+        ).resolves.toEqual({ ok: true, minted: true, replay: true });
+        expect(await points.countDocuments({ user_id: member })).toBe(1);
+        expect(await settledAtOf(permitId)).toBeInstanceOf(Date);
+        expect(await reasonOf(permitId)).toBeUndefined();
+      });
+
+      it('counts a permit the sweep paid as settled though a mark after the write would fail: the paid mark committed with the points (#9164 review)', async () => {
+        const warn = jest
+          .spyOn(Logger.prototype, 'warn')
+          .mockImplementation(() => undefined);
+        const member = new Types.ObjectId();
+        await users.collection.insertOne({ _id: member, withdraw_lock_seq: 1 });
+        const { permitId, at } = await consumedPermit(
+          member,
+          'tx-sweep-paid-mark',
+        );
+        // Only a mark outside the write's transaction fails.
+        const mark = permits.markSettled.bind(permits);
+        const marks = jest
+          .spyOn(permits, 'markSettled')
+          .mockImplementation(async (...args) =>
+            args[3]
+              ? mark(...args)
+              : Promise.reject(new Error('settle store down')),
+          );
+
+        await expect(
+          service.settleUnsettledPermits(new Date(at.getTime() + 30 * MINUTE)),
+        ).resolves.toEqual({ ...NONE, scanned: 1, settled: 1 });
+        expect(await points.countDocuments({ user_id: member })).toBe(1);
+        expect(await settledAtOf(permitId)).toBeInstanceOf(Date);
+        expect(await reasonOf(permitId)).toBeUndefined();
+        // One mark, in the write's transaction; none after it.
+        expect(marks.mock.calls.map((args) => args[3] !== null)).toEqual([
+          true,
+        ]);
+        expect(warn).not.toHaveBeenCalled();
+      });
+    });
+
+    // The point store's side of the follow-up: the record the rewarded-ad
+    // writers pass is read and written in the locked credit's own
+    // transaction, on a replica set (#9095 follow-up).
+    describe('the permit record a rewarded-ad credit passes, on a replica set (#9095 follow-up)', () => {
+      const probes = () => connection.collection('credit_record_probes');
+
+      /**
+       * A permit's record, kept in a collection of its own, so the test sees
+       * what commits with the credit and what rolls back with it. Each step
+       * runs in the session the credit's token names; a step set to fail
+       * writes first.
+       */
+      function recordOf(
+        id: string,
+        fails: { store?: Error; mark?: Error } = {},
+      ) {
+        const seen = { reads: 0 };
+        const sessionOf = (tx: TransactionToken | null) => {
+          if (!tx) throw new Error('the locked credit passes its transaction');
+          return mongoSessionOf(tx);
+        };
+        const record: MemberLockedCreditRecord = {
+          async refusedBefore(tx) {
+            seen.reads += 1;
+            const row = await probes().findOne(
+              { probe_id: id },
+              { session: sessionOf(tx) },
+            );
+            return typeof row?.reason === 'string';
+          },
+          async storeClosedRefusal(tx) {
+            await probes().insertOne(
+              { probe_id: id, reason: 'member_closed', paid: false },
+              { session: sessionOf(tx) },
+            );
+            if (fails.store) throw fails.store;
+          },
+          async markPaid(tx) {
+            await probes().insertOne(
+              { probe_id: id, reason: null, paid: true },
+              { session: sessionOf(tx) },
+            );
+            if (fails.mark) throw fails.mark;
+          },
+        };
+        return { record, seen };
+      }
+
+      const stateOf = async (id: string) => {
+        const row = await probes().findOne({ probe_id: id });
+        return row ? { reason: row.reason, paid: row.paid } : null;
+      };
+      const rowsUnder = (key: string) =>
+        points.countDocuments({ idempotency_key: key });
+
+      beforeAll(async () => {
+        // Made outside any transaction, before a credit writes to it.
+        await connection.createCollection('credit_record_probes');
+      });
+
+      it('refuses a credit whose record holds a refusal, read in its transaction, though the member is open now: nothing written, no lock bump', async () => {
+        const member = new Types.ObjectId();
+        await users.collection.insertOne({ _id: member, withdraw_lock_seq: 1 });
+        await probes().insertOne({
+          probe_id: 'permit-refused',
+          reason: 'member_closed',
+          paid: false,
+        });
+
+        // A caller that refuses no closed member reads the record as well.
+        for (const closed of [true, false]) {
+          const { record, seen } = recordOf('permit-refused');
+          await expect(
+            creditUnderLock(member, 'ssv:rec-refused', { closed, record }),
+          ).resolves.toBe('refused');
+          expect(seen.reads).toBe(1);
+        }
+        expect(await lockSeqOf(member)).toBe(1);
+        expect(await rowsUnder('ssv:rec-refused')).toBe(0);
+      });
+
+      it("stores a closed member's refusal with the lock bump in one transaction, and the next credit of the record reads it after the member reopens", async () => {
+        const member = new Types.ObjectId();
+        await users.collection.insertOne({
+          _id: member,
+          withdraw_lock_seq: 1,
+          deletion_scheduled_for: new Date(),
+        });
+
+        await expect(
+          creditUnderLock(member, 'ssv:rec-closed', {
+            closed: true,
+            record: recordOf('permit-closed').record,
+          }),
+        ).resolves.toBe('closed');
+        expect(await lockSeqOf(member)).toBe(2);
+        expect(await stateOf('permit-closed')).toEqual({
+          reason: 'member_closed',
+          paid: false,
+        });
+
+        await users.collection.updateOne(
+          { _id: member },
+          { $set: { deletion_scheduled_for: null } },
+        );
+        await expect(
+          creditUnderLock(member, 'ssv:rec-closed', {
+            closed: true,
+            record: recordOf('permit-closed').record,
+          }),
+        ).resolves.toBe('refused');
+        expect(await lockSeqOf(member)).toBe(2);
+        expect(await rowsUnder('ssv:rec-closed')).toBe(0);
+      });
+
+      it("rolls the lock bump back and rejects with the store's own error when a closed member's refusal cannot be stored", async () => {
+        const member = new Types.ObjectId();
+        await users.collection.insertOne({
+          _id: member,
+          withdraw_lock_seq: 1,
+          deletion_scheduled_for: new Date(),
+        });
+        const failure = new Error('refusal store failed');
+
+        await expect(
+          creditUnderLock(member, 'ssv:rec-unstored', {
+            closed: true,
+            record: recordOf('permit-unstored', { store: failure }).record,
+          }),
+        ).rejects.toBe(failure);
+        expect(await lockSeqOf(member)).toBe(1);
+        expect(await stateOf('permit-unstored')).toBeNull();
+        expect(await rowsUnder('ssv:rec-unstored')).toBe(0);
+      });
+
+      it("writes the paid mark with the points, and neither when the mark fails, rejecting with the mark's own error", async () => {
+        const member = new Types.ObjectId();
+        await users.collection.insertOne({ _id: member, withdraw_lock_seq: 0 });
+
+        await expect(
+          creditUnderLock(member, 'ssv:rec-paid', {
+            closed: true,
+            record: recordOf('permit-paid').record,
+          }),
+        ).resolves.toBe('inserted');
+        expect(await stateOf('permit-paid')).toEqual({
+          reason: null,
+          paid: true,
+        });
+        expect(await lockSeqOf(member)).toBe(1);
+
+        const failure = new Error('paid mark failed');
+        await expect(
+          creditUnderLock(member, 'ssv:rec-unmarked', {
+            closed: true,
+            record: recordOf('permit-unmarked', { mark: failure }).record,
+          }),
+        ).rejects.toBe(failure);
+        expect(await rowsUnder('ssv:rec-unmarked')).toBe(0);
+        expect(await stateOf('permit-unmarked')).toBeNull();
+        expect(await lockSeqOf(member)).toBe(1);
+
+        // The retry pays, with its mark.
+        await expect(
+          creditUnderLock(member, 'ssv:rec-unmarked', {
+            closed: true,
+            record: recordOf('permit-unmarked').record,
+          }),
+        ).resolves.toBe('inserted');
+        expect(await stateOf('permit-unmarked')).toEqual({
+          reason: null,
+          paid: true,
+        });
+        expect(await lockSeqOf(member)).toBe(2);
+      });
+
+      it('answers a key paid before the credit as the replay, and never reads or writes the record', async () => {
+        const member = new Types.ObjectId();
+        await users.collection.insertOne({ _id: member, withdraw_lock_seq: 1 });
+        await expect(creditUnderLock(member, 'ssv:rec-replay')).resolves.toBe(
+          'inserted',
+        );
+        await probes().insertOne({
+          probe_id: 'permit-replay',
+          reason: 'member_closed',
+          paid: false,
+        });
+
+        const { record, seen } = recordOf('permit-replay');
+        await expect(
+          creditUnderLock(member, 'ssv:rec-replay', { closed: true, record }),
+        ).resolves.toBe('replayed');
+        expect(seen.reads).toBe(0);
+        expect(await stateOf('permit-replay')).toEqual({
+          reason: 'member_closed',
+          paid: false,
+        });
+        expect(await lockSeqOf(member)).toBe(2);
+        expect(await rowsUnder('ssv:rec-replay')).toBe(1);
+      });
+
+      it('reads a refusal a rival credit of the record committed while this one met its held member row, though the member reopened by then', async () => {
+        const member = new Types.ObjectId();
+        await users.collection.insertOne({
+          _id: member,
+          withdraw_lock_seq: 2,
+          deletion_scheduled_for: new Date(),
+        });
+        const rival = await connection.startSession();
+        // The credit's answer, whatever it is, so the test never waits on a
+        // promise that cannot settle, and never leaves the credit running.
+        let credit:
+          Promise<{ value: unknown } | { error: unknown }> | undefined;
+        const { record, seen } = recordOf('permit-raced');
+        try {
+          rival.startTransaction();
+          // A rival credit of the same record holds the member row: its lock
+          // bump and stored refusal are not committed yet, and the member's
+          // reopen commits with them.
+          await users.collection.updateOne(
+            { _id: member },
+            {
+              $inc: { withdraw_lock_seq: 1 },
+              $set: { deletion_scheduled_for: null },
+            },
+            { session: rival },
+          );
+          await probes().insertOne(
+            { probe_id: 'permit-raced', reason: 'member_closed', paid: false },
+            { session: rival },
+          );
+          const firstTry = nextUsersLockAnswer();
+          credit = creditUnderLock(member, 'ssv:rec-raced', {
+            closed: true,
+            record,
+          }).then(
+            (value) => ({ value }),
+            (error: unknown) => ({ error }),
+          );
+          try {
+            // The lock's first try meets the row the rival holds: a write
+            // conflict (112), which the transaction retries until the rival
+            // ends. A credit that answers first never met the held row.
+            await expect(
+              Promise.race([
+                firstTry.answer,
+                credit.then((early) => ({ answeredFirst: early })),
+              ]),
+            ).resolves.toEqual({ code: 112 });
+          } finally {
+            firstTry.stop();
+          }
+          await rival.commitTransaction();
+
+          await expect(credit).resolves.toEqual({ value: 'refused' });
+        } finally {
+          await rival.endSession();
+          await credit;
+        }
+        expect(seen.reads).toBe(1);
+        // Only the rival's bump: the refused credit rolled its own back.
+        expect(await lockSeqOf(member)).toBe(3);
+        expect(await rowsUnder('ssv:rec-raced')).toBe(0);
+      });
     });
   },
 );

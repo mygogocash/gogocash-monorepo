@@ -21,7 +21,10 @@ import { Brand } from 'src/brand/schemas/brand.schema';
 import { approvedConversionStatusMongoMatch } from 'src/common/conversion-status';
 import { resolveDataStoreConfig } from 'src/config/data-store.config';
 import { POSTGRES_POOL } from 'src/data-access/data-access.module';
-import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
+import {
+  mongoTokenFor,
+  POSTGRES_POOL_MISSING_MESSAGE,
+} from 'src/data-access/transaction.mongo.adapter';
 import { Deeplink } from 'src/involve/schemas/deeplink.schema';
 import { CASHBACK_ALLOWED_CLAUSE } from 'src/offer/cashback-allowed';
 import {
@@ -80,11 +83,13 @@ const ACTIVE_OFFER_FILTER = {
 
 /**
  * Thrown inside `creditPointsUnderMemberLock`'s transaction to abort it when
- * the locked member holds a merge pointer or is closed, and answered as that
- * outcome once it has aborted, so the refusal leaves no lock bump.
+ * the locked member holds a merge pointer or is closed (and the caller keeps
+ * no record), or when the caller's record already holds a refusal, and
+ * answered as that outcome once it has aborted, so the refusal leaves no
+ * lock bump.
  */
 class MemberCreditRefused extends Error {
-  constructor(readonly outcome: 'merged' | 'closed') {
+  constructor(readonly outcome: 'merged' | 'closed' | 'refused') {
     super(`member_credit_refused_${outcome}`);
   }
 }
@@ -223,15 +228,35 @@ export class MongoPointStoreAdapter extends PointStorePort {
         }
         // NOT_MERGED's null also matches a malformed pointer such as [null],
         // so any stored pointer is refused on the locked row too (#9046
-        // review). Then closed, when refused: the house order. The throw
-        // aborts the transaction, so the refusal leaves no lock bump.
+        // review). Then a refusal the caller's record already holds, then
+        // closed, when refused: the house order. The throw aborts the
+        // transaction, so the refusal leaves no lock bump.
         if (hasMergePointer(member)) throw new MemberCreditRefused('merged');
+        const record = refusals.record;
+        // A token for this attempt only: withTransaction starts a new
+        // transaction on each retry, and a token outlives none.
+        const tx = record ? mongoTokenFor(session) : null;
+        // The lock's $inc above conflicts with any credit of this member
+        // that committed after this snapshot began, and a conflict retries
+        // the whole attempt, so a refusal another credit stored under the
+        // lock is in this snapshot or this attempt does not commit (#9095
+        // follow-up).
+        if (record && (await record.refusedBefore(tx))) {
+          throw new MemberCreditRefused('refused');
+        }
         if (refusals.closed && isAccountClosed(member)) {
-          throw new MemberCreditRefused('closed');
+          if (!record) throw new MemberCreditRefused('closed');
+          // Stored in this transaction, it commits with the lock bump, so no
+          // later credit of the record can pass it.
+          await record.storeClosedRefusal(tx);
+          result = { outcome: 'closed' };
+          return;
         }
         const [created] = await this.pointModel.create([pointEntry], {
           session,
         });
+        // The paid mark commits with the row, or neither does.
+        await record?.markPaid(tx);
         result = {
           outcome: 'inserted',
           value: (

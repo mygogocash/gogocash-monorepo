@@ -2,7 +2,10 @@ import { Types } from 'mongoose';
 import type { Pool } from 'pg';
 
 import { applyAllMigrations } from 'src/data-access/postgres/money-core.testing';
-import type { PgPoolExecutor } from 'src/data-access/postgres/pg-sql';
+import {
+  DirectPgTransactionAdapter,
+  type PgPoolExecutor,
+} from 'src/data-access/postgres/pg-sql';
 import {
   externalPostgresConfigured,
   postgresTestSkipReason,
@@ -12,7 +15,10 @@ import {
 
 import {
   describeRewardedAdPermitPortContract,
+  describeRewardedAdPermitTransactionContract,
+  inTransactionOf,
   type RewardedAdPermitContractHarness,
+  type RewardedAdPermitTransactionHarness,
 } from './rewarded-ad-permit.port.contract';
 import {
   UNSETTLED_READ_MAX_MS,
@@ -192,6 +198,15 @@ describePostgres('PostgresRewardedAdPermitAdapter on PostgreSQL 19', () => {
     createHarness(pool, schema, brokenSchema),
   );
 
+  describeRewardedAdPermitTransactionContract(
+    'PostgreSQL 19',
+    (): RewardedAdPermitTransactionHarness => ({
+      ...createHarness(pool, schema, brokenSchema),
+      inTransaction: (work, outcome) =>
+        inTransactionOf(new DirectPgTransactionAdapter(pool), work, outcome),
+    }),
+  );
+
   // C1 ships in either order with migration 0067: until it is applied, the
   // SSV callback still issues, reads and consumes permits (its settle mark
   // fails and is only logged), and only the settlement sweep's read fails.
@@ -247,6 +262,12 @@ describePostgres('PostgresRewardedAdPermitAdapter on PostgreSQL 19', () => {
         expect.objectContaining({ permit_id: 'daily' }),
       );
       await expect(port.findSettledReason('daily')).resolves.toBeNull();
+      // No column to hold a mark: the locked points write writes none here
+      // (#9095 follow-up).
+      await expect(port.findSettleMark('daily', null)).resolves.toEqual({
+        reason: null,
+        markable: false,
+      });
       await expect(port.countConsumedOnDay(member, day)).resolves.toBe(1);
 
       await expect(
@@ -275,11 +296,11 @@ describePostgres('PostgresRewardedAdPermitAdapter on PostgreSQL 19', () => {
 
       // 42703: undefined_column (driver errors carry the code, not the text).
       const undefinedColumn = { code: '42703' };
-      await expect(port.markSettled('daily', now)).rejects.toMatchObject(
-        undefinedColumn,
-      );
       await expect(
-        port.markSettled('daily', now, 'member_merged'),
+        port.markSettled('daily', now, null, null),
+      ).rejects.toMatchObject(undefinedColumn);
+      await expect(
+        port.markSettled('daily', now, 'member_merged', null),
       ).rejects.toMatchObject(undefinedColumn);
       await expect(
         port.findUnsettled({ updatedAt: new Date(0), permitId: '' }, now, 10),

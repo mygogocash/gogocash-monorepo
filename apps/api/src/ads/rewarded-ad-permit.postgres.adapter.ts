@@ -3,14 +3,17 @@ import { Types } from 'mongoose';
 
 import {
   isPgUniqueViolation,
+  pgDirectExecutorOf,
   pgRaw,
   pgSql,
   pgTable,
   toPgPoolExecutor,
   type PgPoolConnection,
   type PgPoolExecutor,
+  type PgQueryExecutor,
   type PgRawSql,
 } from 'src/data-access/postgres/pg-sql';
+import type { TransactionToken } from 'src/data-access/transaction.port';
 
 import {
   RewardedAdPermitPort,
@@ -19,6 +22,7 @@ import {
   type DoubleReceipt,
   type NewRewardedAdPermit,
   type PermitSettledReason,
+  type PermitSettleMark,
   type StoredRewardedAdPermit,
   type UnsettledCursor,
   PAID_SETTLED_REASON,
@@ -130,6 +134,11 @@ export class PostgresRewardedAdPermitAdapter extends RewardedAdPermitPort {
     super();
     this.db = toPgPoolExecutor(connection);
     this.table = pgTable('rewarded_ad_permits', schema);
+  }
+
+  /** The caller's transaction when it passes one, else the pool. */
+  private executorFor(tx: TransactionToken | null): PgQueryExecutor {
+    return tx ? pgDirectExecutorOf(tx) : this.db;
   }
 
   async issue(permit: NewRewardedAdPermit): Promise<'issued' | 'duplicate'> {
@@ -314,16 +323,42 @@ export class PostgresRewardedAdPermitAdapter extends RewardedAdPermitPort {
       : null;
   }
 
+  async findSettleMark(
+    permitId: string,
+    tx: TransactionToken | null,
+  ): Promise<PermitSettleMark> {
+    // Through SETTLE_FIELDS: a database before migration 0067 answers too,
+    // with no mark and no column to hold one.
+    const row = await this.executorFor(tx).queryOne<{
+      markable: boolean;
+      reason: string | null;
+    }>(
+      pgSql`SELECT ${SETTLE_FIELDS} ? 'points_settled_at' AS markable,
+                   ${SETTLE_FIELDS} ->> 'points_settled_reason' AS reason
+            FROM ${this.table} AS p
+            WHERE permit_id = ${permitId}
+            LIMIT 1`,
+    );
+    return {
+      reason:
+        typeof row?.reason === 'string'
+          ? (row.reason as PermitSettledReason)
+          : null,
+      markable: row?.markable === true,
+    };
+  }
+
   async markSettled(
     permitId: string,
     at: Date,
-    reason?: PermitSettledReason,
+    reason: PermitSettledReason | null,
+    tx: TransactionToken | null,
   ): Promise<void> {
     // updated_at stays the consume time, the member's last grant time.
-    await this.db.execute(
+    await this.executorFor(tx).execute(
       pgSql`UPDATE ${this.table}
             SET points_settled_at = ${at.toISOString()}::timestamptz,
-                points_settled_reason = ${reason ?? null}::text
+                points_settled_reason = ${reason}::text
             WHERE permit_id = ${permitId}
               AND status = 'consumed'
               AND points_settled_at IS NULL`,

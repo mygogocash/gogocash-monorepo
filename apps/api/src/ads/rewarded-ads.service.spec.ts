@@ -15,8 +15,11 @@ import { RewardedAdsSsvError } from './rewarded-ads-ssv';
 import { RewardedAdsService } from './rewarded-ads.service';
 
 const USER_ID = '64b000000000000000000001';
-/** The callback refuses a closed member, as the sweep does (founder, 12 Dec 2026). */
-const CALLBACK_REFUSALS = { closed: true };
+/**
+ * The callback refuses a closed member, as the sweep does (founder, 12 Dec
+ * 2026), and hands the locked write its permit's record (#9095 follow-up).
+ */
+const CALLBACK_REFUSALS = { closed: true, record: expect.anything() };
 const OTHER_USER = '64b000000000000000000002';
 const NOW = new Date('2026-09-02T10:00:00.000Z'); // Bangkok 17:00 on 2026-09-02
 const DAY_KEY = '2026-09-02';
