@@ -13,6 +13,7 @@ this repository. Each keeps the licence published with that package.
 | --- | --- | --- | --- | --- |
 | TailAdmin dashboard template (the starting point of the admin app) | `apps/admin/` | TailAdmin, Copyright (c) 2023 TailAdmin | MIT | [`apps/admin/LICENSE`](apps/admin/LICENSE) |
 | Loopo design tokens (the admin's Loopo look, added by PR #9244) | `apps/admin/src/app/globals.css` (`loopo-theme` block) | Ingot UI's Loopo kit, github.com/jubayer910/Loopo, Copyright (c) 2026 Ingot UI | MIT | The CSS comment in that block, and the MIT text below |
+| Phosphor icon drawings (the admin frame's icon paths) | `apps/admin/src/redesign/frame/frameIcons.tsx` | Copied from phosphor-react-native (drawings by Phosphor Icons), Copyright (c) 2020 Dustin Do | MIT | The comment at the top of that file, and the MIT text below |
 | Thai postal code data | `apps/app/src/data/thaiPostalCodes.json` | github.com/thailand-geography-data/thailand-geography-json, Copyright (c) 2023-Present Joe Takara | MIT | [`apps/app/src/data/thaiPostalCodes.LICENSE.txt`](apps/app/src/data/thaiPostalCodes.LICENSE.txt) |
 | Anuphan font (share card images) | `apps/api/assets/fonts/` | Copyright 2019 The Anuphan Project Authors (github.com/cadsondemak/Anuphan) | SIL Open Font License 1.1 | [`apps/api/assets/fonts/OFL.txt`](apps/api/assets/fonts/OFL.txt) |
 | Swarm agent skill | `.claude/skills/gogocash-swarm/` | Adapted from cursor/plugins, Copyright (c) 2026 Lauren Tan | MIT | [`.claude/skills/gogocash-swarm/LICENSE`](.claude/skills/gogocash-swarm/LICENSE) |
@@ -23,12 +24,15 @@ the TailAdmin template code the admin app started from, not the rest of the
 admin app, which is the Company's own proprietary code under the root
 `LICENSE`.
 
-## MIT licence text for the Loopo design tokens
+## MIT licence text for the Loopo design tokens and Phosphor icon drawings
+
+The same MIT terms apply to both, each under its own copyright line.
 
 ```text
 MIT License
 
-Copyright (c) 2026 Ingot UI
+Copyright (c) 2026 Ingot UI (Loopo design tokens)
+Copyright (c) 2020 Dustin Do (phosphor-react-native icon drawings)
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
