@@ -32,6 +32,14 @@
     "unrs-resolver@1.12.2": true,
     "workerd": false
   },
+  "trustedDependencies": [
+    "@sentry/cli",
+    "@swc/core",
+    "bcrypt",
+    "fsevents",
+    "re2",
+    "unrs-resolver"
+  ],
   "scripts": {
     "eas-build-pre-install": "node scripts/eas-build-pre-install.mjs",
     "build": "turbo run build",
