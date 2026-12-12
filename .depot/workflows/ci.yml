@@ -60,6 +60,10 @@ permissions:
 # jobs do not read the remote cache either.
 env:
   TURBO_CACHE: "local:rw,remote:r"
+  # Off unless the Depot CI variable is "on" (GGC-2237): pull request jobs then
+  # restore main's node_modules entry instead of running npm ci. See the
+  # setup-node-monorepo composite and .depot/workflows/README.md.
+  CI_PR_MAIN_NM_CACHE: ${{ vars.CI_PR_MAIN_NM_CACHE }}
 
 jobs:
   changes:
@@ -1117,7 +1121,14 @@ jobs:
           TESTED: ${{ github.sha }}
         run: |
           set -euo pipefail
-          if [[ "$TESTED" =~ ^[0-9a-f]{40}$ ]]; then
+          # Lower-cased: the composite's == is case-insensitive, so ON or On
+          # restores main's cache too, and must be labelled the same way.
+          main_cache="${CI_PR_MAIN_NM_CACHE:-}"
+          if [[ "$TESTED" =~ ^[0-9a-f]{40}$ && "${main_cache,,}" == "on" ]]; then
+            # Jobs may have restored main's node_modules entry, so this run is
+            # not the clean-tree check a main push may reuse.
+            echo "Tested commit ${TESTED}, with main's node_modules cache allowed." >> "$GITHUB_STEP_SUMMARY"
+          elif [[ "$TESTED" =~ ^[0-9a-f]{40}$ ]]; then
             echo "Tested commit ${TESTED}, installed from a clean tree." >> "$GITHUB_STEP_SUMMARY"
           else
             echo "::warning::github.sha is not a commit id, so no main push can reuse this run."
