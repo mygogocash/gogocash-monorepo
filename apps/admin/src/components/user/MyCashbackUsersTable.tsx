@@ -156,16 +156,12 @@ export default function MyCashbackUsersTable() {
     return b ? `${b.amount} ${b.currency}` : "—";
   };
 
+  // Only the ID and fixed words go in the address, never a name or an email
+  // (redesign/ui/useAddressView.ts). The detail page's header reads the name
+  // from the MyCashback record it loads by that ID.
   const navigateToWithdrawDetail = useCallback(
     (u: MyCashbackResponse) => {
-      const displayName =
-        [u.firstName, u.lastName].filter(Boolean).join(" ").trim() ||
-        u.email ||
-        "User";
-      const params = new URLSearchParams({
-        from: "mycashback",
-        name: displayName,
-      });
+      const params = new URLSearchParams({ from: "mycashback" });
       router.push(`/withdraw/${u._id}?${params.toString()}`);
     },
     [router],

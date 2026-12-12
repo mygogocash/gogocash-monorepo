@@ -4005,9 +4005,10 @@ test('E2E preview is advisory and can never gate a release', () => {
 });
 
 test('E2E preview waits on the release marker exactly when Images rebuilds the preview app', () => {
-  // The preview app is image-pinned: a push reaches it only after Images
-  // publishes and repin-preview redeploys. Any path that triggers Images moves
-  // the marker; any other push redeploys nothing, so waiting would only time out.
+  // The preview app was image-pinned: a push reached it only after Images
+  // published and the repin-preview job (removed in #8971) redeployed. Any path
+  // that triggers Images moves the marker; any other push redeploys nothing, so
+  // waiting would only time out.
   const images = stripComments(read(IMAGES));
   const pathsBlock = images.slice(images.indexOf('\n    paths:'), images.indexOf('\n  workflow_dispatch:'));
   const imagePaths = [...pathsBlock.matchAll(/^\s+-\s+"([^"]+)"\s*$/gm)].map((m) => m[1]).sort();
@@ -5460,10 +5461,11 @@ test('images.yml > Depot CI GHCR login > requires PAT secret, never GITHUB_TOKEN
   );
 });
 
-test('images.yml grants id-token and packages to the publish job only, and repin-preview takes contents: read (#7439)', () => {
+test('images.yml grants id-token and packages to the publish job only (#7439)', () => {
   // zizmor excessive-permissions (High): a workflow-level grant reaches every
-  // job. These two reached repin-preview, which holds the Railway preview
-  // write token and needs neither.
+  // job. These two once reached the repin-preview job, which held the Railway
+  // preview write token and needed neither; that job is gone (#8971), and the
+  // workflow level stays at contents: read.
   const raw = read(IMAGES);
   const jobsAt = raw.search(/^jobs:\s*$/m);
   const topLevel = /^permissions:\n((?: {2}\S.*\n)+)/m.exec(raw.slice(0, jobsAt))?.[1] ?? '';
@@ -5473,13 +5475,12 @@ test('images.yml grants id-token and packages to the publish job only, and repin
   );
   // A new job must be added here on purpose, with its grants.
   const jobs = [...raw.slice(jobsAt).matchAll(/^ {2}([a-zA-Z0-9_-]+):\s*$/gm)].map(([, job]) => job);
-  assert.deepEqual(jobs, ['publish', 'repin-preview']);
+  assert.deepEqual(jobs, ['publish']);
   assert.deepEqual(jobPermissions(rawJobBlock(raw, 'publish')), [
     'contents: read',
     'id-token: write',
     'packages: write',
   ]);
-  assert.equal(jobPermissions(rawJobBlock(raw, 'repin-preview')), null, 'repin-preview must take the workflow level');
   // Grants in block form only: an inline one, such as `permissions:
   // write-all`, reads as no block above (#7439 review L2).
   for (const job of jobs) {
@@ -5733,64 +5734,18 @@ test('release automation never forces, never skips evidence, and keeps productio
   );
 });
 
-test('preview repin is the only Railway write and fails closed', () => {
-  const w = stripComments(read(IMAGES));
-  const repin = jobBlock(w, 'repin-preview');
-  assert.ok(repin.length > 0, 'images.yml must define the repin-preview job');
-  assert.match(repin, /needs:\s*publish/, 'repin must consume digests from the publish job it follows');
-  assert.match(
-    repin,
-    /if:.*outputs\.lane == 'preview'/,
-    'repin must be gated to the preview lane',
-  );
-  assert.match(
-    repin,
-    /RAILWAY_TOKEN:.*RAILWAY_PREVIEW_WRITE_TOKEN/,
-    'repin must authenticate with the preview-scoped write token',
-  );
-  assert.doesNotMatch(
-    repin,
-    /RAILWAY_PRODUCTION/,
-    'repin must never reference a production Railway token',
-  );
-  assert.match(
-    repin,
-    /railway-repin-preview-app\.mjs/,
-    'repin must run the fail-closed repin script',
-  );
-  assert.match(
-    repin,
-    /RAILWAY_EXPECTED_PREVIEW_APP_IMAGE:.*outputs\.app_image_ref/,
-    'the authorized digest must come from this run’s scanned evidence output',
-  );
-  assert.match(
-    stripComments(repin),
-    /^\s+APP_WEB_URL:\s*https:\/\/gogocash-app-preview-preview\.up\.railway\.app\s*$/m,
-    'repin must verify the direct Railway origin now that preview.gogocash.co routes to Cloudflare Workers',
-  );
-
-  // The publish job stays write-free: its only railway mention may be the
-  // repin wiring in its outputs block, never a CLI or API call.
-  const publish = jobBlock(w, 'publish');
-  assert.doesNotMatch(
-    publish,
-    /railway (api|redeploy|variable|up)/,
-    'the publish job must never write Railway',
-  );
-
-  const script = stripComments(read('scripts/railway-repin-preview-app.mjs'));
-  assert.match(
-    script,
-    /serviceInstanceUpdate/,
-    'repin must use the environment-scoped mutation; the service-level CLI silently drops the pin',
-  );
-  // The script's comments cite `railway service source connect` as the broken
-  // path, so match the executable argv form, not the prose.
-  assert.doesNotMatch(
-    script,
-    /"service",\s*"source",\s*"connect"/,
-    'the CLI source-connect path echoed pins without persisting them (2026-08-12)',
-  );
+test('images.yml has no Railway write: the repin-preview job left with the deleted preview app (#8971)', () => {
+  // The job pinned gogocash-app-preview to the digest a run scanned. That
+  // service was deleted when preview moved to Cloudflare Workers, so the job
+  // failed on every preview push and its red check hid real failures. Nothing
+  // in this workflow may write Railway or take its place.
+  const raw = read(IMAGES);
+  assert.doesNotMatch(raw, /^ {2}repin-preview:\s*$/m, 'images.yml must not define a repin-preview job');
+  const w = stripComments(raw);
+  assert.doesNotMatch(w, /RAILWAY_[A-Z_]+/, 'images.yml must not name a Railway token or variable');
+  assert.doesNotMatch(w, /@railway\/cli/, 'images.yml must not install the Railway CLI');
+  assert.doesNotMatch(w, /\brailway (api|redeploy|variable|up|service)\b/, 'images.yml must never call the Railway CLI');
+  assert.doesNotMatch(w, /railway-repin-preview-app/, 'images.yml must not run the repin script');
 });
 
 test('branch hidden-code scan sweeps every branch and tag hourly, executes nothing it scans, and alerts', () => {
@@ -7543,10 +7498,10 @@ test('no workflow or composite uses a combined cache (actions/cache or a setup a
   // setup-node's own npm cache is the same kind of step: it restores ~/.npm
   // when it runs, saves it in a post step, and turns itself on because
   // package.json names npm. Pre-push review: pre-deploy-verify, the images
-  // repin job and railway-config-drift restored it before installing the
-  // Railway CLI, with Railway tokens in later steps. No setup action caches:
-  // any cache: input but false counts, and so does setup-go with none, since
-  // its cache input defaults to true (#7011 pre-push review).
+  // repin job (removed in #8971) and railway-config-drift restored it before
+  // installing the Railway CLI, with Railway tokens in later steps. No setup
+  // action caches: any cache: input but false counts, and so does setup-go with
+  // none, since its cache input defaults to true (#7011 pre-push review).
   const caching = steps.filter(({ step }) => {
     const action = actionOf(step);
     if (!/^actions\/setup-[a-z]+@/.test(action)) return false;

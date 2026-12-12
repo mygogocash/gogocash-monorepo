@@ -80,6 +80,46 @@ import { QuestType } from './quest-type';
  */
 class ClosedMemberCreditRefused extends Error {}
 
+/**
+ * True when the users row holds a merge pointer of any shape, as Mongo's
+ * `hasMergePointer` reads one (#9046 round 4). The user adapter keeps a
+ * well-formed id in `merged_into_user_id`, and any other stored value ('',
+ * 0, {}, text that is not an id) only in `merged_into_user_id_raw`. A JSON
+ * null there is a stored null, not a pointer.
+ */
+const HOLDS_MERGE_POINTER = pgRaw(
+  `(merged_into_user_id IS NOT NULL OR COALESCE(jsonb_typeof(merged_into_user_id_raw), 'null') <> 'null')`,
+);
+
+/** The closed fields of a locked users row, typed and as stored. */
+type LockedMemberClosedFields = {
+  anonymized_at: Date | null;
+  anonymized_at_raw: unknown;
+  deletion_scheduled_for: Date | null;
+  deletion_scheduled_for_raw: unknown;
+  deletion_scheduled_for_text: string | null;
+};
+
+/**
+ * The fields `isAccountClosed` reads, from a locked users row (#9046 round
+ * 4). A date the user adapter could not type is kept only in
+ * `anonymized_at_raw`, or in `deletion_scheduled_for_raw` (text also in
+ * `deletion_scheduled_for_text`). Any stored value counts, as in Mongo; pg
+ * reads a JSON null as null, which counts as none.
+ */
+function closedFieldsOf(row: LockedMemberClosedFields): {
+  anonymized_at: unknown;
+  deletion_scheduled_for: unknown;
+} {
+  return {
+    anonymized_at: row.anonymized_at ?? row.anonymized_at_raw,
+    deletion_scheduled_for:
+      row.deletion_scheduled_for ??
+      row.deletion_scheduled_for_raw ??
+      row.deletion_scheduled_for_text,
+  };
+}
+
 const ACTIVE_OFFER_SQL_FILTER = pgSql`
   disabled IS NOT TRUE
   AND COALESCE(status, '') NOT IN ('pending_review', 'rejected')
@@ -528,16 +568,16 @@ export class PostgresPointStoreAdapter extends PointStorePort {
           if (spent) {
             return { outcome: 'replayed', value: this.rowToPoint(spent) };
           }
-          const locked = await db.queryOne<{
-            id: string;
-            anonymized_at: Date | null;
-            deletion_scheduled_for: Date | null;
-          }>(pgSql`
+          const locked = await db.queryOne<
+            { id: string } & LockedMemberClosedFields
+          >(pgSql`
           UPDATE ${this.users}
           SET withdraw_lock_seq = COALESCE(withdraw_lock_seq, 0) + 1
           WHERE id = ${userHex}
-            AND merged_into_user_id IS NULL
-          RETURNING id, anonymized_at, deletion_scheduled_for
+            AND NOT ${HOLDS_MERGE_POINTER}
+          RETURNING id, anonymized_at, anonymized_at_raw,
+            deletion_scheduled_for, deletion_scheduled_for_raw,
+            deletion_scheduled_for_text
         `);
           if (!locked) {
             // READ COMMITTED: this new statement sees a key a rival committed
@@ -551,25 +591,18 @@ export class PostgresPointStoreAdapter extends PointStorePort {
                 value: this.rowToPoint(spentSince),
               };
             }
-            const member = await db.queryOne<{
-              merged_into_user_id: string | null;
-            }>(pgSql`
-            SELECT merged_into_user_id
+            const member = await db.queryOne<{ merged: boolean }>(pgSql`
+            SELECT ${HOLDS_MERGE_POINTER} AS merged
             FROM ${this.users}
             WHERE id = ${userHex}
             LIMIT 1
           `);
-            return {
-              outcome:
-                member && member.merged_into_user_id !== null
-                  ? 'merged'
-                  : 'missing',
-            };
+            return { outcome: member?.merged === true ? 'merged' : 'missing' };
           }
           // Refused on the locked row, after merged (the house order), and
           // only when the caller refuses closed members. The throw rolls
           // back, so the refusal leaves no lock bump.
-          if (refusals.closed && isAccountClosed(locked)) {
+          if (refusals.closed && isAccountClosed(closedFieldsOf(locked))) {
             throw new ClosedMemberCreditRefused();
           }
           const nowIso = new Date().toISOString();
@@ -683,16 +716,14 @@ export class PostgresPointStoreAdapter extends PointStorePort {
   }
 
   async memberMergeState(userId: string): Promise<MemberMergeState> {
-    const row = await this.db.queryOne<{
-      merged_into_user_id: string | null;
-    }>(pgSql`
-      SELECT merged_into_user_id
+    const row = await this.db.queryOne<{ merged: boolean }>(pgSql`
+      SELECT ${HOLDS_MERGE_POINTER} AS merged
       FROM ${this.users}
       WHERE id = ${toObjectIdHex(userId)}
       LIMIT 1
     `);
     if (!row) return 'missing';
-    return row.merged_into_user_id !== null ? 'merged' : 'open';
+    return row.merged === true ? 'merged' : 'open';
   }
 
   async findUserIdById(id: string): Promise<string | null> {

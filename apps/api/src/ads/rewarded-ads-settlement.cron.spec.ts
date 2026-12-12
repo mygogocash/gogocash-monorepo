@@ -35,12 +35,23 @@ function signalOf(
 }
 
 describe('RewardedAdsSettlementCron', () => {
-  const previous = process.env.CRON_ENABLED;
+  const previous = {
+    CRON_ENABLED: process.env.CRON_ENABLED,
+    SCHEDULER_LOCK_ENABLED: process.env.SCHEDULER_LOCK_ENABLED,
+  };
+
+  beforeEach(() => {
+    // With this switch at `1` the gate also asks the scheduler lock (#6357),
+    // which no case here holds: a shell that sets it would stop every run.
+    delete process.env.SCHEDULER_LOCK_ENABLED;
+  });
 
   afterEach(() => {
     jest.restoreAllMocks();
-    if (previous === undefined) delete process.env.CRON_ENABLED;
-    else process.env.CRON_ENABLED = previous;
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
   });
 
   it('runs nothing on the stack that does not own the crons', async () => {

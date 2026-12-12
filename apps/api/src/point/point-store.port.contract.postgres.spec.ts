@@ -430,6 +430,114 @@ describePostgres('PointStorePort Postgres contract (PG19)', () => {
     }
   });
 
+  it('reads a merge pointer or a closed date kept only in its raw column as stored, as Mongo reads any stored value (#9046 round 4)', async () => {
+    const pool = pg.newPool(2);
+    try {
+      const { adapter, db, usersTable, pointsTable, lockSeq, credit } =
+        await memberLockFixture(pool);
+      // The user adapter keeps a value it cannot type only in the raw
+      // column: a merge pointer that is not an id, and a closed date that
+      // is not a Date (text also in deletion_scheduled_for_text).
+      const rawPointers: unknown[] = ['', 0, {}, 'not-an-id'];
+      const rawMergedIds = rawPointers.map(() => newHexId());
+      for (const [i, id] of rawMergedIds.entries()) {
+        await db.execute(pgSql`
+          INSERT INTO ${usersTable} (id, id_firebase, email, withdraw_lock_seq, merged_into_user_id_raw)
+          VALUES (${id}, ${`fb-${id}`}, ${`raw-merged-${i}@example.com`}, 1, ${JSON.stringify(rawPointers[i])}::jsonb)
+        `);
+      }
+      // A stored null, as the adapter writes it, and a JSON null: not merged.
+      const nullKeyId = newHexId();
+      const jsonNullId = newHexId();
+      await db.execute(pgSql`
+        INSERT INTO ${usersTable} (id, id_firebase, email, withdraw_lock_seq, stored_null_keys)
+        VALUES (${nullKeyId}, ${`fb-${nullKeyId}`}, 'null-key@example.com', 1, ARRAY['merged_into_user_id']::text[])
+      `);
+      await db.execute(pgSql`
+        INSERT INTO ${usersTable} (id, id_firebase, email, withdraw_lock_seq, merged_into_user_id_raw)
+        VALUES (${jsonNullId}, ${`fb-${jsonNullId}`}, 'json-null@example.com', 1, 'null'::jsonb)
+      `);
+      const rawAnonymizedId = newHexId();
+      const textDeletingId = newHexId();
+      const textOnlyDeletingId = newHexId();
+      const rawDeletingId = newHexId();
+      await db.execute(pgSql`
+        INSERT INTO ${usersTable} (id, id_firebase, email, withdraw_lock_seq, anonymized_at_raw)
+        VALUES (${rawAnonymizedId}, ${`fb-${rawAnonymizedId}`}, 'raw-anonymized@example.com', 1, ${JSON.stringify('2026-12-01T00:00:00.000Z')}::jsonb)
+      `);
+      await db.execute(pgSql`
+        INSERT INTO ${usersTable} (
+          id, id_firebase, email, withdraw_lock_seq,
+          deletion_scheduled_for_raw, deletion_scheduled_for_kind, deletion_scheduled_for_text
+        )
+        VALUES (
+          ${textDeletingId}, ${`fb-${textDeletingId}`}, 'text-deleting@example.com', 1,
+          ${JSON.stringify('2027-01-01')}::jsonb, 'text', '2027-01-01'
+        )
+      `);
+      // Text with no raw copy: still a date stored, so still closed.
+      await db.execute(pgSql`
+        INSERT INTO ${usersTable} (
+          id, id_firebase, email, withdraw_lock_seq,
+          deletion_scheduled_for_kind, deletion_scheduled_for_text
+        )
+        VALUES (
+          ${textOnlyDeletingId}, ${`fb-${textOnlyDeletingId}`}, 'text-only-deleting@example.com', 1,
+          'text', '2027-01-01'
+        )
+      `);
+      await db.execute(pgSql`
+        INSERT INTO ${usersTable} (id, id_firebase, email, withdraw_lock_seq, deletion_scheduled_for_raw)
+        VALUES (${rawDeletingId}, ${`fb-${rawDeletingId}`}, 'raw-deleting@example.com', 1, ${JSON.stringify(1798761600000)}::jsonb)
+      `);
+      const paidKeys: string[] = [];
+
+      for (const id of rawMergedIds) {
+        // Refused by the lock filter itself: no row, no lock bump.
+        await expect(credit(id, `ssv:pg-raw-merged-${id}`)).resolves.toEqual({
+          outcome: 'merged',
+        });
+        expect(await lockSeq(id)).toBe(1);
+        await expect(adapter.memberMergeState(id)).resolves.toBe('merged');
+      }
+      for (const id of [nullKeyId, jsonNullId]) {
+        await expect(adapter.memberMergeState(id)).resolves.toBe('open');
+        const key = `ssv:pg-open-${id}`;
+        await expect(credit(id, key)).resolves.toMatchObject({
+          outcome: 'inserted',
+        });
+        expect(await lockSeq(id)).toBe(2);
+        paidKeys.push(key);
+      }
+      for (const id of [
+        rawAnonymizedId,
+        textDeletingId,
+        textOnlyDeletingId,
+        rawDeletingId,
+      ]) {
+        const key = `ssv:pg-raw-closed-${id}`;
+        // Refused on the locked row: the throw rolls the lock bump back.
+        await expect(credit(id, key)).resolves.toEqual({ outcome: 'closed' });
+        expect(await lockSeq(id)).toBe(1);
+        // A caller that does not refuse closed members is still paid.
+        await expect(credit(id, key, { closed: false })).resolves.toMatchObject(
+          { outcome: 'inserted', value: { idempotency_key: key } },
+        );
+        expect(await lockSeq(id)).toBe(2);
+        paidKeys.push(key);
+      }
+
+      const written = await db.query<{ idempotency_key: string }>(pgSql`
+        SELECT idempotency_key FROM ${pointsTable}
+      `);
+      expect(written.map((row) => row.idempotency_key).sort()).toEqual(
+        [...paidKeys].sort(),
+      );
+    } finally {
+      await pool.end();
+    }
+  });
+
   it('answers the replay, never merged, when a rival paid the key and a merge then made the lock miss (#9046 review)', async () => {
     // Three sessions on one member row. A rival credit holds it, its key
     // written but not committed; a merge queues behind the rival; this

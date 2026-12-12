@@ -9,12 +9,12 @@ import { RewardedAdsService, describeError } from './rewarded-ads.service';
  * How long one run may hold the in-flight guard. A healthy run takes seconds.
  * A read or write the database never answers would otherwise hold the guard,
  * and stop every later run, until the process restarts (#9046 review). When
- * the bound passes, the run is told to stop and the guard is freed, so the
- * next tick resumes from the stored place. The run given up on stops before
- * its next page read or permit and leaves the walk's place alone; a write
- * already under way may still finish, under its permit's own key, so it
- * never pays twice. Below the 10-minute tick, so the next tick is not
- * skipped.
+ * the bound passes, the run is told to stop and the guard is freed. The run
+ * given up on stops before its next page read or permit, and keeps the
+ * walk's place after the last permit it tried unless the next tick's run has
+ * started by then; the next tick resumes from that place. A write already
+ * under way may still finish, under its permit's own key, so it never pays
+ * twice. Below the 10-minute tick, so the next tick is not skipped.
  */
 export const SETTLEMENT_RUN_BOUND_MS = 5 * 60_000;
 
