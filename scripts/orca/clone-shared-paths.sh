@@ -4,10 +4,15 @@
 #
 #   A. bun install, when Bun is found, the worktree carries the Bun policy (bunfig.toml, and a
 #      trustedDependencies list in package.json that allowScripts approves) and nothing is installed
-#      in it yet. It installs what this worktree's own package-lock.json says, and was the faster and
-#      smaller of the two when measured (a warm cache: about 6 s and 0.1 GiB, against about 50 s and
-#      0.5 GiB for B). It is cut off after ORCA_SETUP_BUN_TIMEOUT seconds (default 300). When it
-#      fails or times out, what it made is removed and B runs.
+#      in it yet. It installs what this worktree's own package-lock.json says, and nothing else (it
+#      runs with --frozen-lockfile, so a package.json that is ahead of the lockfile fails instead of
+#      being re-resolved past the versions that were checked). It was the faster and smaller of the
+#      two when measured (a warm cache: about 6 s and 0.1 GiB, against about 50 s and 0.5 GiB for B).
+#      It is cut off after ORCA_SETUP_BUN_TIMEOUT seconds (default 300). When it fails or times out,
+#      whatever it and its install scripts started is stopped, what it made is removed and B runs.
+#      A TERM, HUP or INT sent to this script stops the install at once and removes what it made. A
+#      kill -9 of this script alone cannot be caught: the watchdog then still ends bun at its limit,
+#      and a rerun finds the node_modules that is left and leaves it alone.
 #   B. APFS clones of the primary checkout's node_modules, with no install at all (the steps below).
 #
 # ORCA_SETUP_INSTALLER=clone skips A. A downloads packages and runs the install scripts of the
@@ -57,10 +62,14 @@ PERL=${ORCA_CLONE_PERL:-/usr/bin/perl}
 # means no Bun). Without it, bun is looked up as find_bun says.
 BUN_PATH=${ORCA_CLONE_BUN:-}
 
-# Way A. The time limit is whole seconds; anything else falls back to 300.
+# Way A. The time limit is whole seconds, 1 to 999999; anything else falls back to 300. Leading zeros
+# are dropped first, because perl reads an alarm of 0, 00 or 000 as no limit at all, and a spelling of
+# zero must never reach it. A number too long for alarm to take is refused for the same reason.
 INSTALLER=${ORCA_SETUP_INSTALLER:-bun}
 BUN_TIMEOUT=${ORCA_SETUP_BUN_TIMEOUT:-300}
-case $BUN_TIMEOUT in '' | *[!0-9]* | 0) BUN_TIMEOUT=300 ;; esac
+case $BUN_TIMEOUT in '' | *[!0-9]*) BUN_TIMEOUT=300 ;; esac
+BUN_TIMEOUT=${BUN_TIMEOUT#"${BUN_TIMEOUT%%[!0]*}"}
+case $BUN_TIMEOUT in '' | ???????*) BUN_TIMEOUT=300 ;; esac
 
 TAG='[orca-setup]'
 say() { printf '%s %s\n' "$TAG" "$*"; }
@@ -75,26 +84,28 @@ WT=''      # the worktree, as a physical path; undo() removes nothing until it i
 PLACED=''  # targets this run created, one per line: exactly what undo() may remove
 LEFT=''    # targets undo() could not remove
 DONE=0
-BUN_STARTED=0  # 1 from the moment way A may be writing until it has succeeded or been undone
+WATCHDOG_PID='' # the running way A watchdog, so a signal to this script can stop it first
 
-# The node_modules directories a Bun install can make: the root's, and a workspace's where a version
-# differs from the root's. Real directories only, as paths inside the worktree.
-bun_made() {
-  local dir
-  for dir in "$WT/node_modules" "$WT"/apps/*/node_modules "$WT"/packages/*/node_modules; do
-    if [ -d "$dir" ] && [ ! -L "$dir" ]; then printf '%s\n' "${dir#"$WT"/}"; fi
-  done
+# Way A: end the watchdog (it stops bun and everything bun started) and wait until it has gone. Nothing
+# below removes a directory before this has run, so no install script is left writing into one.
+stop_watchdog() {
+  local pid=$WATCHDOG_PID
+  [ -n "$pid" ] || return 0
+  WATCHDOG_PID=''
+  kill -TERM "$pid" 2> /dev/null
+  wait "$pid" 2> /dev/null
 }
 
 # Remove what this run created. Only a real directory inside the worktree is ever removed, never a
-# link, and only a path this script made with mkdir, or (way A) one Bun made, which is safe to say
-# because way A starts only when none of them exists. No here-string: bash 3.2 backs one with a temp
-# file, which cannot be created on a full disk, the likeliest reason a clone fails.
+# link, and only a path this script made with mkdir: both ways claim every target that way before they
+# write to it, so a directory another installer makes meanwhile is never touched. No here-string: bash
+# 3.2 backs one with a temp file, which cannot be created on a full disk, the likeliest reason a clone
+# fails.
 undo() {
   [ "$DONE" = 1 ] && return 0
+  stop_watchdog
   [ -n "$WT" ] || return 0
   local rel old_ifs=$IFS
-  if [ "$BUN_STARTED" = 1 ]; then PLACED=$PLACED$(bun_made)$'\n'; fi
   set -f
   IFS=$'\n'
   for rel in $PLACED; do
@@ -114,7 +125,6 @@ undo() {
   IFS=$old_ifs
   set +f
   PLACED=''
-  BUN_STARTED=0
 }
 trap undo EXIT
 trap 'exit 129' HUP
@@ -286,7 +296,10 @@ for (const name of pkg.trustedDependencies) {
     continue;
   }
   for (const [key, entry] of Object.entries(lock)) {
-    if (entry.link || !(key === `node_modules/${name}` || key.endsWith(`/node_modules/${name}`))) continue;
+    if (entry.link || !key.includes('node_modules/')) continue;
+    // Trusted by the folder an entry sits in or, for an npm alias, by the real name it carries.
+    const folder = key.slice(key.lastIndexOf('node_modules/') + 'node_modules/'.length);
+    if (folder !== name && entry.name !== name) continue;
     if (!versions.has(entry.version)) {
       problems.push(`${name}@${entry.version} is locked but allowScripts approves only ${[...versions].join(' || ')}`);
     }
@@ -309,10 +322,11 @@ nonempty_dir() {
 }
 
 # Way A: "bun install" in the worktree, in a process group of its own that ends after BUN_TIMEOUT
-# seconds or when the watchdog itself is told to stop. Exit status: bun's own; 124 for the time
-# limit; 128+n when stopped by signal n. Stopping only bun would leave the install scripts it started
-# running inside a tree this script is about to remove. perl does the waiting because macOS has no
-# timeout command. The code has no single quote in it, so it can sit in one.
+# seconds or when the watchdog itself is told to stop, and that is also stopped when bun exits with
+# an error. Exit status: bun's own; 124 for the time limit; 128+n when stopped by signal n. Stopping
+# only bun would leave the install scripts it started running inside a tree this script is about to
+# remove. perl does the waiting because macOS has no timeout command. The code has no single quote
+# in it, so it can sit in one.
 BUN_WATCHDOG='use POSIX ();
 my ($limit, @cmd) = @ARGV;
 my $pid = fork();
@@ -342,9 +356,57 @@ $SIG{INT} = sub { stop_all(130) };
 alarm $limit;
 waitpid($pid, 0);
 my $status = $?;
+alarm 0;
+if ($status && kill(0, -$pid)) {
+  kill "TERM", -$pid;
+  for (1 .. 10) {
+    last unless kill(0, -$pid);
+    select(undef, undef, undef, 0.1);
+  }
+  kill "KILL", -$pid;
+}
 exit(($status & 127) ? 128 + ($status & 127) : $status >> 8);'
-run_bun() { # run_bun <bun>
-  ( cd "$WT" && exec "$PERL" -e "$BUN_WATCHDOG" "$BUN_TIMEOUT" "$1" install < /dev/null )
+# Started in the background and waited for with the wait builtin, which a trapped signal interrupts
+# at once; a foreground wait would delay the trap until the install had ended. The subshell execs
+# perl, so $! is the watchdog's own pid and WATCHDOG_PID can stop it.
+run_bun() { # run_bun <bun>: leaves the watchdog's pid in WATCHDOG_PID
+  ( cd "$WT" && exec "$PERL" -e "$BUN_WATCHDOG" "$BUN_TIMEOUT" "$1" install --frozen-lockfile < /dev/null ) &
+  WATCHDOG_PID=$!
+}
+
+# Way A: claim the root node_modules and the node_modules slot of every workspace (apps/* and
+# packages/*, the repository's workspaces) with mkdir before bun starts, as way B claims its targets:
+# mkdir fails when anything is there, so a directory this script made is exactly one it may remove, and
+# one another installer makes in the meantime is never swept into the cleanup. Returns 1, with every
+# claim released, when any slot is already taken.
+claim_bun_targets() {
+  local dir slot
+  for dir in "$WT" "$WT"/apps/*/ "$WT"/packages/*/; do
+    dir=${dir%/}
+    { [ -d "$dir" ] && [ ! -L "$dir" ]; } || continue
+    slot=$dir/node_modules
+    if mkdir -- "$slot" 2> /dev/null; then
+      PLACED=$PLACED${slot#"$WT"/}$'\n'
+    else
+      say "bun install not used: ${slot#"$WT"/} appeared in this worktree while setup was running."
+      undo
+      return 1
+    fi
+  done
+}
+
+# Way A, once bun has installed: a workspace slot bun did not need is still the empty directory this
+# script claimed. rmdir takes away only an empty directory, so nothing bun wrote is touched.
+release_unused_claims() {
+  local rel old_ifs=$IFS
+  set -f
+  IFS=$'\n'
+  for rel in $PLACED; do
+    if [ -n "$rel" ] && [ "$rel" != node_modules ]; then rmdir -- "$WT/$rel" 2> /dev/null; fi
+  done
+  IFS=$old_ifs
+  set +f
+  PLACED=''
 }
 
 # Way A. Returns 0 when Bun installed everything (DONE is set and the caller exits), 1 when way B
@@ -353,30 +415,29 @@ bun_first() {
   local bun rel dir problem rc why start
   [ "$INSTALLER" != clone ] || { say 'bun install not used: ORCA_SETUP_INSTALLER=clone.'; return 1; }
   bun=$(find_bun) || { say 'bun install not used: bun was not found.'; return 1; }
-  # Only a worktree that carries the Bun policy is told to run bun install by hand.
-  if [ -f "$WT/bunfig.toml" ]; then
-    NEXT_STEP='worktree left as Orca created it; run bun install here (npm ci also works) if you need dependencies.'
-  fi
   for rel in package.json package-lock.json bunfig.toml; do
     [ -f "$WT/$rel" ] || { say "bun install not used: this worktree has no $rel."; return 1; }
   done
   command -v node > /dev/null 2>&1 || { say 'bun install not used: node is not on PATH, which the install scripts and the lockfile check need.'; return 1; }
   problem=$(bun_trust_problem "$WT") || { say "bun install not used: ${problem:-the lockfile check failed}."; return 1; }
+  # A worktree that carries the Bun policy and passed the check above is told to run bun install by
+  # hand. When the check refused, it stays npm ci: a bare bun install would run what was just refused.
+  NEXT_STEP='worktree left as Orca created it; run bun install here (npm ci also works) if you need dependencies.'
   for dir in "$WT/node_modules" "$WT"/apps/*/node_modules "$WT"/packages/*/node_modules; do
     if [ -e "$dir" ] || [ -L "$dir" ]; then
       say "bun install not used: ${dir#"$WT"/} already exists in this worktree, so it is left alone."
       return 1
     fi
   done
-  # Claim the root like way B claims a target: mkdir fails if anything is there, so it is ours.
-  mkdir -- "$WT/node_modules" 2> /dev/null || { say 'bun install not used: node_modules appeared in this worktree while setup was running.'; return 1; }
-  PLACED=node_modules$'\n'
-  BUN_STARTED=1
+  claim_bun_targets || return 1
   say "running bun install (time limit ${BUN_TIMEOUT}s)."
   start=$SECONDS
   run_bun "$bun"
+  wait "$WATCHDOG_PID"
   rc=$?
+  WATCHDOG_PID=''
   if [ "$rc" = 0 ] && nonempty_dir "$WT/node_modules"; then
+    release_unused_claims
     DONE=1
     say "installed with bun install in $((SECONDS - start))s (nothing cloned, no npm install)."
     return 0
