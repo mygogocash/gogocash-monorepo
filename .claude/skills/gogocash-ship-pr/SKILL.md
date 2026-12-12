@@ -151,6 +151,22 @@ that is what it prints. Keep polling until it prints `completed success`.
 `none` means the gate has not started, or only another app posted one. `ERROR`
 means the read failed: never a pass. If it fails, fix it, push, and poll again.
 
+**Wait only for the checks a merge needs.** A merge needs three reads on the
+exact head, and nothing else: `gate.sh` prints `completed success`; CodeRabbit
+has reviewed that head with no open Critical or Major (founder rule of 4 Dec
+2026: CodeRabbit is the merge gate, and Greptile is advisory); and
+`DevSecOps / Release readiness · DevSecOps` passed, so a scanner finding never
+reaches `main` and blocks promotion. Poll the three side by side. Do not wait
+for every check run on the head to complete (a loop on
+`[.check_runs[] | select(.status != "completed")] | length`): advisory checks
+can run far longer than the gate. `CI / mutation · advisory report` has a 30-minute budget and a
+40-minute timeout on any pull request that touches
+`apps/api/src/{audit,withdraw,point}` (77 of 582 merges, 28 Nov to 12 Dec), and
+`risk-tier`, perf budgets and Greptile gate nothing. A red advisory check does
+not hold the merge: read its summary when it finishes and name it in the
+close-out note. Every push reruns CI, so fix all of a CodeRabbit round's
+findings in one push.
+
 **Stale base.** A PR green on its own head can still break `main` after `main`
 moves (#5318 review, H1: a test that landed 32 s after the gate passed turned
 the merged tree red). The founder agreed on 2 Nov to require up-to-date
