@@ -3,7 +3,7 @@ type: Index
 title: Delivery
 description: Environments, hosts, deploy lanes, and what can ship over the air.
 tags: [audience:internal, delivery]
-timestamp: 2026-08-27T08:45:00+07:00
+timestamp: 2026-12-12T00:00:00Z
 ---
 
 # Delivery
@@ -12,15 +12,20 @@ Where code runs and how it gets there. This is the highest-traffic source of
 wrong answers in this repo — check here before assuming any host, branch, or
 deploy mechanism.
 
-**CI is back — cost-lean and advisory.** GitHub Actions was retired for cost on
-2026-07-25 and reintroduced in a lean form on 2026-07-26 (PR #946): a fast
-PR→`main` gate plus the offsite Mongo backups. It is advisory on the Free plan, so
-the `.githooks/` git hooks stay load-bearing — no longer the only gate. See
+**CI runs on Depot, cost-lean and advisory.** GitHub Actions was retired for cost on
+2026-07-25 and came back in a lean form on 2026-07-26 (PR #946: a PR gate plus the
+offsite Mongo backups). Native Depot CI has replaced it: the CI gate (`ci.yml`), the
+Postgres backup (`postgres-backup.yml`) and the restore drills
+(`postgres-restore-drill.yml`, and `mongo-restore-drill.yml` for the Railway Mongo
+archive) run from `.depot/workflows`. `.github/workflows` holds one active workflow,
+`native-ios-macos.yml`, plus `_retired/`; the MongoDB backup workflow
+(`mongo-r2-backup.yml`) is retired there. The gate is advisory on the Free plan, so
+the `.githooks/` git hooks stay load-bearing; they are no longer the only gate. See
 [deploy-lanes](./deploy-lanes.md) and [ci-workflows](./ci-workflows.md).
 
 ## Concepts
 
-- [production-cutover-status](./production-cutover-status.md) — Canonical production is Railway. DNS cutover is done; cron ownership and Cloud Run scale-to-zero still need founder close-out.
+- [production-cutover-status](./production-cutover-status.md) — Live production runs on Cloudflare Workers and Containers (Singapore) with Neon PostgreSQL 19; the four retired Railway services were deleted on 10 Dec 2026. Founder close-out: delete the last two Railway archive services after about 17 Dec 2026, and confirm Cloud Run stays at scale-to-zero.
 - [kill-switches](./kill-switches.md) — ⚠️ emergency brakes and the never-two-schedulers rule
 - [environments](./environments.md) — Canonical hostnames for dev, staging, and production. Hyphens, not dots.
 - [media-buckets](./media-buckets.md) — ⚠️ the staging R2 bucket is load-bearing for production

@@ -23,6 +23,15 @@ name: Setup Node monorepo
 description: Setup Node 26 and install the workspace with npm ci from a clean tree; only a pull request run of a caller that passes cache-restore "true" restores node_modules and the turbo cache, and only ci.yml cache-writer saves
 
 inputs:
+  workspace:
+    description: >-
+      Optional workspace name. When set, npm ci installs only that workspace
+      and the root, with --ignore-scripts, from the same clean tree. For a job
+      that only reads jest's file list and merges coverage (the ci.yml api
+      join), which needs no other app's packages and no native build. Empty
+      (the default) installs the whole monorepo, as before.
+    required: false
+    default: ""
   node-options:
     description: Optional NODE_OPTIONS (e.g. --max-old-space-size=4096)
     required: false
@@ -174,9 +183,13 @@ runs:
         # npm ci runs lifecycle scripts, and none of them needs the turbo token,
         # in any job. A step env replaces the token Depot injects.
         TURBO_TOKEN: ""
+        INSTALL_WORKSPACE: ${{ inputs.workspace }}
         # Force devDependencies even if a runner/image injects NODE_ENV=production
         # (same class of bug as Railway Docker builds omitting typescript).
-      run: npm ci --include=dev
+      # With a workspace input: that workspace and the root only, with
+      # --ignore-scripts (about 30 s against about 90 s for the whole monorepo,
+      # measured 12 Dec 2026, npm 12.0.1). Without one: the whole monorepo.
+      run: npm ci --include=dev ${INSTALL_WORKSPACE:+--workspace="$INSTALL_WORKSPACE" --ignore-scripts}
 
     # The cache writer saves right after the install, so an entry holds what
     # npm ci produced and nothing a later step wrote into node_modules. It

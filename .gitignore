@@ -7,6 +7,12 @@
 # should still be trackable, whereas a file named node_modules is not.
 node_modules
 .pnp.*
+# Bun adoption, stage 1: package-lock.json is still the only lockfile. bunfig.toml stops
+# `bun install` from writing a bun.lock; these lines keep a hand-run `bun pm migrate` from
+# putting a second lockfile into a commit. agent-doctor refuses to pass while one exists
+# on disk. Stage 3 removes them.
+bun.lock
+bun.lockb
 
 # builds / outputs
 dist/

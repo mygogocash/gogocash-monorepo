@@ -471,7 +471,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # The join runs after every shard, so its install is on the api path.
+      # It only lists jest's spec files and merges coverage with jest's own
+      # reporter, so it installs the api workspace alone (about 1 min less).
       - uses: ./.depot/actions/setup-node-monorepo
+        with:
+          workspace: gogocash-api
       - name: Download every shard's coverage and file lists
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -489,7 +494,7 @@ jobs:
   # when it runs with --shard and VITEST_COVERAGE_SHARD=1; the merge step enforces
   # them on the merged result.
   app:
-    name: app · typecheck + tests (3 shards + merge)
+    name: app · tests (3 shards + merge)
     needs: changes
     if: needs.changes.outputs.reuse != 'true' && (needs.changes.outputs.app == 'true' || needs.changes.outputs.packages == 'true' || needs.changes.outputs.root == 'true')
     runs-on: depot-ubuntu-24.04-8
@@ -499,10 +504,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.depot/actions/setup-node-monorepo
-      - run: npm run typecheck -w @gogocash/mobile
-      # oxlint (#7420 Part 3). lint:ci caps the warnings; the plain lint
-      # script is for local use.
-      - run: npm run lint:ci -w @gogocash/mobile
+      # The type check and oxlint run beside the shards in app-checks, so the
+      # shards no longer wait for them (about 1 to 1.5 min, GGC-2237).
       - name: Run app test shards
         env:
           VITEST_COVERAGE_SHARD: "1"
@@ -540,6 +543,25 @@ jobs:
           if [ -d apps/app/.vitest-reports ]; then n=$(ls apps/app/.vitest-reports | wc -l | tr -d ' '); fi
           [ "$n" -eq 3 ] || { echo "expected 3 shard reports, found $n"; exit 1; }
           npm run test:coverage -w @gogocash/mobile -- --merge-reports=.vitest-reports
+
+  # The app's type check and oxlint, in their own job on the app job's paths,
+  # so they run beside the test shards instead of before them. CI gate needs
+  # both jobs, so a failing tsc or lint still fails the gate.
+  app-checks:
+    name: app · typecheck + lint
+    needs: changes
+    if: needs.changes.outputs.reuse != 'true' && (needs.changes.outputs.app == 'true' || needs.changes.outputs.packages == 'true' || needs.changes.outputs.root == 'true')
+    runs-on: depot-ubuntu-24.04-4
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.depot/actions/setup-node-monorepo
+      - run: npm run typecheck -w @gogocash/mobile
+      # oxlint (#7420 Part 3). lint:ci caps the warnings; the plain lint
+      # script is for local use.
+      - run: npm run lint:ci -w @gogocash/mobile
 
   # The admin gates run as three parallel jobs, the way api already does.
   admin-typecheck:
@@ -721,7 +743,11 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.depot/actions/setup-node-monorepo
-      - run: npm run test:delivery-scripts
+      # Half the delivery suite's files; delivery-2 runs the other half. The one
+      # `node --test` run took about 7.5 minutes on 4 vCPU and finished last in
+      # every CI run it was in (GGC-2237). The runner passes --test-shard before
+      # the file names, where node reads it (scripts/ci/delivery-suite.mjs).
+      - run: node scripts/ci/delivery-suite.mjs --shard 1/2
       # The card-delivery skill's closeout, gate, ship and card-check scripts and its
       # workflows: offline tests with throwaway repos and a stub gh (git, jq, python3, node;
       # the zsh passes are skipped when the runner has no zsh).
@@ -737,6 +763,22 @@ jobs:
       # tests still run.
       - name: Preview-check skill tests (browser tests skip without Google Chrome)
         run: shopt -s failglob; node --test .claude/skills/gogocash-preview-check/scripts/*.test.mjs
+
+  # The other half of the delivery suite's files, on the same paths and runner
+  # size as delivery. Together the two jobs run every file of
+  # `npm run test:delivery-scripts` exactly once (node's --test-shard).
+  delivery-2:
+    name: delivery scripts · guards (part 2)
+    needs: changes
+    if: needs.changes.outputs.reuse != 'true' && needs.changes.outputs.delivery == 'true'
+    runs-on: depot-ubuntu-24.04-4
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.depot/actions/setup-node-monorepo
+      - run: node scripts/ci/delivery-suite.mjs --shard 2/2
 
   # The api test shard contract (scripts/ci/api-test-shards.test.mjs) runs jest
   # for real: four --listTests calls and a shard run that builds coverage for
@@ -1012,6 +1054,7 @@ jobs:
         api-test-shard-3,
         api-test,
         app,
+        app-checks,
         admin-typecheck,
         admin-lint,
         admin-test,
@@ -1021,6 +1064,7 @@ jobs:
         knowledge,
         migration-lint,
         delivery,
+        delivery-2,
         delivery-api-shards,
         workflows,
         repo-wide,
@@ -1040,6 +1084,7 @@ jobs:
             "${{ needs.api-test-shard-3.result }}"
             "${{ needs.api-test.result }}"
             "${{ needs.app.result }}"
+            "${{ needs.app-checks.result }}"
             "${{ needs.admin-typecheck.result }}"
             "${{ needs.admin-lint.result }}"
             "${{ needs.admin-test.result }}"
@@ -1049,6 +1094,7 @@ jobs:
             "${{ needs.knowledge.result }}"
             "${{ needs.migration-lint.result }}"
             "${{ needs.delivery.result }}"
+            "${{ needs.delivery-2.result }}"
             "${{ needs.delivery-api-shards.result }}"
             "${{ needs.workflows.result }}"
             "${{ needs.repo-wide.result }}"
