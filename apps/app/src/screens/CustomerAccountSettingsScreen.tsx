@@ -165,10 +165,18 @@ export function CustomerAccountSettingsScreen() {
   useEffect(() => {
     retryDeletionStateRead();
   }, [guide, retryDeletionStateRead]);
-  if (guide) {
-    return <SettingsGuideRoute rights={rights} />;
-  }
-  return (
+  // D3 (the founder, 12 Dec 2026): "Above the layout switch, keep typing." Both
+  // pages open the same change-password pop-up, so it has one owner here too:
+  // its actions, whether it is open, and the pop-up, drawn after the page.
+  // Crossing the desktop line swaps the page, not the pop-up, so an open
+  // pop-up, what is typed in it and a save on its way stay.
+  const session = useMobileSessionSnapshot();
+  const changePassword = useProfileInfoPassword(session);
+  const [passwordOpen, setPasswordOpen] = useState(false);
+  const openPassword = () => setPasswordOpen(true);
+  const page = guide ? (
+    <SettingsGuideRoute changePassword={changePassword} onChangePassword={openPassword} rights={rights} />
+  ) : (
     // Password + notification fields make this page keyboard-aware.
     <ProfileSubPageFrame
       contentStyle={styles.content}
@@ -180,7 +188,7 @@ export function CustomerAccountSettingsScreen() {
       <NavigationBarSection />
       {/* Owner, 2026-10-22: how this phone feels, beside how it looks. Absent on web. */}
       <HapticsSection />
-      <ChangePasswordSection />
+      {changePassword ? <ChangePasswordSection onOpen={openPassword} /> : null}
       <ResetPasswordViaEmailSection />
       {/* GoGoPass rollout flag: the Stripe subscription card is a GoGoPass
           surface — hidden builds drop it, neighbouring sections stay. */}
@@ -214,6 +222,19 @@ export function CustomerAccountSettingsScreen() {
       <ShortcutCardGroup cards={["terms"]} />
     </ProfileSubPageFrame>
   );
+  return (
+    <>
+      {page}
+      <GuideSheetPresence>
+        {passwordOpen && changePassword ? (
+          <ProfileInfoPasswordSheet
+            actions={changePassword}
+            onClose={() => setPasswordOpen(false)}
+          />
+        ) : null}
+      </GuideSheetPresence>
+    </>
+  );
 }
 
 // Self-service password change for members who signed in with email/password.
@@ -222,17 +243,11 @@ export function CustomerAccountSettingsScreen() {
 // (slice 1.4 triage D4, 11 Dec 2026): the button opens the pop-up the phone's
 // settings page opens, on the same hook, so step 1 signs in again with the
 // current password and step 2 sets the new one. The one-step card that set a
-// new password without the current one is gone.
-function ChangePasswordSection() {
+// new password without the current one is gone. The screen runs that hook and
+// draws the pop-up above its width switch (D3), so this button only opens it.
+function ChangePasswordSection({ onOpen }: { onOpen(): void }) {
   const styles = useThemedStyles(createAccountSettingsScreenStyles);
   const tc = useCopy();
-  const sessionSnapshot = useMobileSessionSnapshot();
-  const actions = useProfileInfoPassword(sessionSnapshot);
-  const [open, setOpen] = useState(false);
-
-  if (!actions) {
-    return null;
-  }
 
   return (
     <View style={styles.section}>
@@ -243,7 +258,7 @@ function ChangePasswordSection() {
         </Text>
         <Pressable
           accessibilityRole="button"
-          onPress={() => setOpen(true)}
+          onPress={onOpen}
           style={styles.passwordButton}
         >
           <Text style={styles.subscriptionButtonText}>
@@ -251,14 +266,6 @@ function ChangePasswordSection() {
           </Text>
         </Pressable>
       </View>
-      <GuideSheetPresence>
-        {open ? (
-          <ProfileInfoPasswordSheet
-            actions={actions}
-            onClose={() => setOpen(false)}
-          />
-        ) : null}
-      </GuideSheetPresence>
     </View>
   );
 }
