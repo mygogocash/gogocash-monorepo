@@ -1,9 +1,9 @@
 # Native Depot CI — immutable candidate → scan → exact-digest lane tag.
-# The publish job never writes Railway. The repin-preview job is the single,
-# deliberate exception (approved 2026-08-12): it pins gogocash-app-preview to
-# the exact digest this run scanned, using the preview-scoped
-# RAILWAY_PREVIEW_WRITE_TOKEN. Production is never written by CI — the R0
-# cutover in docs/depot-railway-image-cutover.md remains a human decision.
+# Nothing in this workflow writes Railway. The repin-preview job, which pinned
+# gogocash-app-preview to the digest a run scanned, went when that service was
+# deleted and preview moved to Cloudflare Workers (#8971). Production is never
+# written by CI — the R0 cutover in docs/depot-railway-image-cutover.md remains
+# a human decision.
 name: Images (Depot → GHCR)
 
 on:
@@ -40,8 +40,8 @@ concurrency:
   group: images-${{ github.ref }}
   cancel-in-progress: true
 
-# Every job gets contents: read. A grant at this level reaches every job,
-# repin-preview included, so publish states its own (#7439).
+# Every job gets contents: read. A grant at this level reaches every job, so
+# publish states its own (#7439).
 permissions:
   contents: read
 
@@ -61,11 +61,6 @@ jobs:
       contents: read
       id-token: write
       packages: write
-    outputs:
-      lane: ${{ steps.lane.outputs.group }}
-      app_image_ref: ${{ steps.evidence.outputs.app_image_ref }}
-      rollback_ref: ${{ steps.evidence.outputs.rollback_ref }}
-      api_image_ref: ${{ steps.evidence.outputs.api_image_ref }}
     env:
       COMMIT_SHA: ${{ github.sha }}
       GHCR_PREFIX: ghcr.io/mygogocash
@@ -374,17 +369,15 @@ jobs:
               node scripts/deployment/release-envelope.mjs
           done < release-evidence/candidate-digests.tsv
 
-      # The repin job must receive the digest from THIS run's scanned
-      # evidence, never from a floating tag or a log scrape.
-      - name: Export authorized image reference
-        id: evidence
+      # Fail the run when the exact-image evidence written above lacks a row
+      # for either image, so a partial or empty file cannot read as a pass.
+      - name: Require exact-image evidence for both images
         env:
           LANE: ${{ steps.lane.outputs.group }}
         run: |
           set -euo pipefail
           tsv="release-evidence/${LANE}-exact-image-refs.tsv"
           app_image_ref="$(awk -F'\t' '$1 == "gogocash-app-web" { print $2; exit }' "$tsv")"
-          rollback_ref="$(awk -F'\t' '$1 == "gogocash-app-web" { print $3; exit }' "$tsv")"
           api_image_ref="$(awk -F'\t' '$1 == "gogocash-api" { print $2; exit }' "$tsv")"
           if [ -z "$app_image_ref" ]; then
             echo "::error::no gogocash-app-web row in exact-image evidence"
@@ -397,9 +390,6 @@ jobs:
             echo "::error::no gogocash-api row in exact-image evidence"
             exit 1
           fi
-          echo "app_image_ref=$app_image_ref" >> "$GITHUB_OUTPUT"
-          echo "rollback_ref=$rollback_ref" >> "$GITHUB_OUTPUT"
-          echo "api_image_ref=$api_image_ref" >> "$GITHUB_OUTPUT"
 
       - name: Upload release evidence
         if: ${{ always() }}
@@ -413,44 +403,3 @@ jobs:
       - name: Logout from GHCR
         if: ${{ always() }}
         run: docker logout ghcr.io || true
-
-  # Preview lane only. Pins gogocash-app-preview to the digest this run
-  # scanned, redeploys, and proves the RUNNING deployment serves it. The
-  # script fails closed on the three silent failures observed 2026-08-12:
-  # a pin that does not persist, a redeploy of the old image, and a SUCCESS
-  # on the stale digest. Production is deliberately absent from this job.
-  repin-preview:
-    name: Repin preview app to the scanned digest
-    needs: publish
-    if: ${{ needs.publish.outputs.lane == 'preview' }}
-    runs-on: depot-ubuntu-24.04-4
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
-        with:
-          node-version: "26.5.1"
-          # No npm cache (#6768): a pull request job can save the entry this
-          # would restore, and the Railway write token is in a later step.
-          package-manager-cache: false
-      - name: Install pinned Railway CLI
-        run: npm install --global @railway/cli@5.28.1
-      - name: Repin, redeploy, and verify the served digest
-        env:
-          # Preview-environment-scoped write token. Never a production token:
-          # the promote chain's production writes stay human-driven.
-          RAILWAY_TOKEN: ${{ secrets.RAILWAY_PREVIEW_WRITE_TOKEN }}
-          RAILWAY_EXPECTED_PREVIEW_APP_IMAGE: ${{ needs.publish.outputs.app_image_ref }}
-          RELEASE_COMMIT_SHA: ${{ github.sha }}
-          # Verify Railway's direct origin; preview.gogocash.co routes to Cloudflare Workers.
-          APP_WEB_URL: https://gogocash-app-preview-preview.up.railway.app
-        run: |
-          set -euo pipefail
-          if [ -z "${RAILWAY_TOKEN:-}" ]; then
-            echo "::error::RAILWAY_PREVIEW_WRITE_TOKEN is not configured. Create a preview-scoped write token and set it with: depot ci secrets set RAILWAY_PREVIEW_WRITE_TOKEN"
-            exit 1
-          fi
-          node scripts/railway-repin-preview-app.mjs
-          echo "rollback reference: ${{ needs.publish.outputs.rollback_ref }}" >> "$GITHUB_STEP_SUMMARY"
