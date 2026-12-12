@@ -400,8 +400,8 @@ export function railwayServiceContracts(lane) {
   throw new Error(`unknown lane: ${lane}`);
 }
 
-// Exported for railway-repin-preview-app.mjs and promote-status.mjs, which
-// reuse the same narrow read-only query instead of defining their own.
+// Exported for promote-status.mjs, which reuses the same narrow read-only
+// query instead of defining its own.
 export function readLiveLanePayload(expected) {
   const output = execFileSync(
     "railway",
