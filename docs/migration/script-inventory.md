@@ -12,8 +12,8 @@ the founder confirms the retire list first.
 
 | What | Count |
 | --- | --- |
-| Files that name MongoDB | 203 (152 in `apps/api/scripts`, 51 in `scripts`) |
-| Keep and port | 203 (68 read only, 135 that write) |
+| Files that name MongoDB | 205 (152 in `apps/api/scripts`, 53 in `scripts`) |
+| Keep and port | 205 (70 read only, 135 that write) |
 | Retire (proposed) | 0 |
 | Ask | 0 |
 
@@ -212,6 +212,8 @@ ask rows are not in this estimate.
 | `scripts/backup/local-restore-proof.sh` | keep-and-port | yes (write method) | Named by: another script, document, package script. |
 | `scripts/backup/mongo-r2-backup.sh` | keep-and-port | no | Named by: Dockerfile, another script, document. |
 | `scripts/backup/mongo-r2-backup.test.mjs` | keep-and-port | no | A test: it follows mongo-r2-backup.sh. |
+| `scripts/ci/api-unit-affected.mjs` | keep-and-port | no | Named by: another script, workflow. |
+| `scripts/ci/api-unit-affected.test.mjs` | keep-and-port | no | A test: it follows api-unit-affected.mjs. |
 | `scripts/ci/mongo-specs.mjs` | keep-and-port | no | Named by: another script, document, workflow. |
 | `scripts/ci/postgres-specs.mjs` | keep-and-port | no | Named by: another script. |
 | `scripts/ci/postgres-specs.test.mjs` | keep-and-port | no | A test: it follows postgres-specs.mjs. |
