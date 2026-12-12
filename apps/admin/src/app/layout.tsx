@@ -1,11 +1,12 @@
 import type { Metadata, Viewport } from "next";
-import { DM_Sans, Outfit } from "next/font/google";
+import { DM_Sans, Geist, Geist_Mono, Outfit } from "next/font/google";
 import Script from "next/script";
 import "./globals.css";
 import ClientProviders from "@/components/providers/ClientProviders";
 import InternalMockBanner from "@/components/InternalMockBanner";
 import { isAdminApiConfigured } from "@/lib/adminApiMode";
 import { getServerAdminSession } from "@/lib/getServerAdminSession";
+import { loopoThemeAttrs } from "@/redesign/loopoTheme";
 import { THEME_INIT_SCRIPT } from "@/lib/themeInitScript";
 
 const outfit = Outfit({
@@ -31,6 +32,23 @@ const ggcFace = DM_Sans({
   subsets: ["latin"],
   variable: "--font-ggc-face",
   axes: ["opsz"],
+});
+
+/**
+ * The Loopo look's faces (`loopo` design-mix piece, src/redesign/loopoTheme.ts):
+ * Geist and Geist Mono, as the Loopo kit sets them. Not preloaded: the files
+ * download only on a page that draws in them, which is none while the look is
+ * off.
+ */
+const loopoFace = Geist({
+  subsets: ["latin"],
+  variable: "--font-loopo-face",
+  preload: false,
+});
+const loopoMono = Geist_Mono({
+  subsets: ["latin"],
+  variable: "--font-loopo-mono",
+  preload: false,
 });
 
 export const metadata: Metadata = {
@@ -74,14 +92,19 @@ export default async function RootLayout({
   const topInset = reservesMockBannerSpace ? "2rem" : "0px";
   const initialSession = await getServerAdminSession();
   return (
-    <html lang="en" className="min-h-full" suppressHydrationWarning>
+    <html
+      lang="en"
+      className="min-h-full"
+      suppressHydrationWarning
+      {...loopoThemeAttrs()}
+    >
       <head>
         {process.env.BUILD_FOR_FIREBASE === "1" ? (
           <meta name="gogocash-static-export" content="1" />
         ) : null}
       </head>
       <body
-        className={`${outfit.className} ${dmSans.variable} ${ggcFace.variable} min-h-[100dvh] min-h-screen bg-white pt-[var(--app-top-inset)] dark:bg-gray-900`}
+        className={`${outfit.className} ${dmSans.variable} ${ggcFace.variable} ${loopoFace.variable} ${loopoMono.variable} min-h-[100dvh] min-h-screen bg-white pt-[var(--app-top-inset)] dark:bg-gray-900`}
         style={{ "--app-top-inset": topInset } as React.CSSProperties}
         suppressHydrationWarning
       >

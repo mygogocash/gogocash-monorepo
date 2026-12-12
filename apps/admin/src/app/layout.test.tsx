@@ -6,7 +6,7 @@ import { dynamic, metadata } from "./layout";
 // `next/font/google` ships an empty module outside a Next build, so importing
 // the layout without this throws "Outfit is not a function".
 const fontCalls = vi.hoisted(
-  () => [] as Array<{ variable?: string; axes?: string[] }>,
+  () => [] as Array<{ variable?: string; axes?: string[]; preload?: boolean }>,
 );
 vi.mock("next/font/google", () => ({
   // DM Sans is the customer app's face, loaded as a variable for the coupon
@@ -17,6 +17,15 @@ vi.mock("next/font/google", () => ({
     return { variable: (options.variable ?? "").replace(/^--/, "") };
   },
   Outfit: () => ({ className: "font-outfit" }),
+  // Geist and Geist Mono are the Loopo look's faces (`loopo` piece).
+  Geist: (options: { variable?: string; preload?: boolean }) => {
+    fontCalls.push(options);
+    return { variable: (options.variable ?? "").replace(/^--/, "") };
+  },
+  Geist_Mono: (options: { variable?: string; preload?: boolean }) => {
+    fontCalls.push(options);
+    return { variable: (options.variable ?? "").replace(/^--/, "") };
+  },
 }));
 vi.mock("next/script", () => ({
   default: ({ children }: { children?: React.ReactNode }) => <>{children}</>,
@@ -121,5 +130,35 @@ describe("RootLayout fonts", () => {
     const html = await renderRootLayout("https://api.gogocash.co");
     expect(html).toContain("font-customer-app");
     expect(html).toContain("font-ggc-face");
+  });
+});
+
+describe("RootLayout Loopo look", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("given the Loopo faces > then they load as variables, not preloaded", async () => {
+    await renderRootLayout("https://api.gogocash.co");
+    for (const variable of ["--font-loopo-face", "--font-loopo-mono"]) {
+      expect(fontCalls).toContainEqual(
+        expect.objectContaining({ variable, preload: false }),
+      );
+    }
+  });
+
+  it("given the mix with frame and loopo > then <html> carries the look", async () => {
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", "frame,loopo");
+    const html = await renderRootLayout("https://api.gogocash.co");
+    expect(html).toMatch(/<html[^>]*data-ggc-theme="loopo"/);
+  });
+
+  it("given production's mix > then <html> is as it was", async () => {
+    vi.stubEnv(
+      "NEXT_PUBLIC_ADMIN_DESIGN_MIX",
+      "frame,auth,errors,account,admin-users",
+    );
+    const html = await renderRootLayout("https://api.gogocash.co");
+    expect(html).not.toContain("data-ggc-theme");
   });
 });

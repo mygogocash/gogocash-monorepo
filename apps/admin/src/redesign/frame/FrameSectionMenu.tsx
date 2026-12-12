@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 
+import { isLoopoThemeOn } from "../loopoTheme";
 import { FrameIcon } from "./frameIcons";
 import type { FrameNavSection } from "./frameNav";
 
@@ -11,8 +12,20 @@ type Props = {
   currentPath: string | null;
 };
 
+/** The open page's item: the kit's soft green. */
+const ITEM_ON = "bg-ggc-accent-soft text-ggc-accent-strong font-bold";
+/**
+ * The open page's item in the Loopo look (`loopo` piece): a white card with
+ * the card shadow on the grey ground and an ink label, as Loopo's sidebar
+ * draws it. The icon keeps GoGoCash green.
+ */
+const ITEM_ON_LOOPO =
+  "bg-ggc-surface text-ggc-ink shadow-ggc-selected font-bold";
+const ITEM_OFF = "text-ggc-ink hover:bg-ggc-line";
+
 /** One section's grouped page list, beside the rail. */
 export default function FrameSectionMenu({ section, currentPath }: Props) {
+  const itemOn = isLoopoThemeOn() ? ITEM_ON_LOOPO : ITEM_ON;
   return (
     <nav
       aria-label={`${section.label} pages`}
@@ -35,11 +48,7 @@ export default function FrameSectionMenu({ section, currentPath }: Props) {
                 key={item.path}
                 href={item.path}
                 aria-current={current ? "page" : undefined}
-                className={`rounded-ggc-md text-ggc-body focus-visible:outline-ggc-accent flex items-center gap-2.5 px-2 py-[7px] focus-visible:outline-2 focus-visible:outline-offset-2 ${
-                  current
-                    ? "bg-ggc-accent-soft text-ggc-accent-strong font-bold"
-                    : "text-ggc-ink hover:bg-ggc-line"
-                }`}
+                className={`rounded-ggc-md text-ggc-body focus-visible:outline-ggc-accent flex items-center gap-2.5 px-2 py-[7px] focus-visible:outline-2 focus-visible:outline-offset-2 ${current ? itemOn : ITEM_OFF}`}
               >
                 <FrameIcon
                   name={item.icon}

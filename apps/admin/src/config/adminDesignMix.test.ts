@@ -134,6 +134,7 @@ describe("resolveAdminDesignMix", () => {
       "motion-extras",
       "section-overview",
       "classic-skin",
+      "loopo",
     ]);
     expect([...resolveAdminDesignMix("frame, withdraw")]).toEqual([
       "frame",
