@@ -207,9 +207,9 @@ function assertAttemptGoesOn(signal: AbortSignal | undefined): void {
 /**
  * `work`'s answer, or a rejection once `ms` pass first. `work` is handed a
  * signal that aborts when `ms` pass or `runSignal` aborts, so it starts no
- * further step after its write answers late. A step already sent keeps
- * running: the race keeps a handler on it, so a late failure is not
- * unhandled, and its timer never outlives the answer.
+ * further write, check or mark after its write answers late. A step already
+ * sent keeps running: the race keeps a handler on it, so a late failure is
+ * not unhandled, and its timer never outlives the answer.
  */
 async function settleWithin<T>(
   work: (signal: AbortSignal) => Promise<T>,
@@ -914,8 +914,8 @@ export class RewardedAdsService {
    * run that spent its budget does, so the next run goes on past a slow
    * stretch instead of starting it again. A permit with no answer within
    * `permitMaxMs` counts as failed, and the run goes on to the next; once
-   * its bound passes or the run is told to stop, that attempt starts nothing
-   * after its write (no reversal check, no mark). A page read that fails
+   * its bound passes or the run is told to stop, that attempt starts no
+   * reversal check and no mark after its write. A page read that fails
    * ends the run with its error, after keeping the walk's place after the
    * last permit the run tried, as a stopped run does.
    */
@@ -1078,16 +1078,17 @@ export class RewardedAdsService {
    * a daily permit or a double with no reversal check is marked paid by it:
    * no mark is written after it then, so none can count a settled permit
    * failed (#9164 review). Once `attempt` aborts (the permit's bound passed,
-   * or the run was told to stop), it starts no step after the read or write
-   * under way: no write, no reversal check, no mark. A late first read thus
-   * stores no refusal for a run that has counted the permit failed (#9164
-   * review), and a quest double stays unmarked, so a later run replays its
-   * key and runs its check. A closed member's refusal that a write under way
+   * or the run was told to stop), it starts no write, reversal check or mark
+   * after the read or write under way. A late first read thus stores no
+   * refusal for a run that has counted the permit failed (#9164 review), and
+   * a quest double stays unmarked, so a later run replays its key and runs
+   * its check. A closed member's refusal that a write under way
    * stored after the bound passed is final all the same, and no later run
    * picks the permit up: the run still counts it failed, but logs it as
    * final with `late=true`, so it is found for review (#9164 review). So
    * does a write that threw after its refusal committed, its answer lost
-   * (`logRefusalOfAWriteThatThrew`).
+   * (`logRefusalOfAWriteThatThrew`): the one step it takes after a stop is
+   * that read of the permit's stored reason, which writes nothing.
    */
   private async settlePermit(
     permit: StoredRewardedAdPermit,
@@ -1164,10 +1165,12 @@ export class RewardedAdsService {
    * refusal in its own transaction, the permit's stored reason is read back,
    * and the refusal is logged as final only when the store holds it, with
    * `late=true` once the attempt was stopped, as a write that answered would
-   * log it. What the attempt stored proves nothing alone: it may have rolled
-   * back. The run still counts the permit failed, and nothing is written or
-   * tried again. A read back that fails too is logged without ids, and the
-   * refusal then goes unlogged; the store still holds it.
+   * log it. The read writes nothing, so it runs after a stop too: it decides
+   * only whether a refusal the store already holds is logged. What the
+   * attempt stored proves nothing alone: it may have rolled back. The run
+   * still counts the permit failed, and nothing is written or tried again.
+   * A read back that fails too is logged without ids, and the refusal then
+   * goes unlogged; the store still holds it.
    */
   private async logRefusalOfAWriteThatThrew(
     permitId: string,

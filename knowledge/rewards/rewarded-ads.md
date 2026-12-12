@@ -185,21 +185,22 @@ consumed permit that paid nothing, and Google's retry was answered
   callback's unpaid answers and its unverified doubles, so a person finds
   them in the store (below), not in a log.
 - A failed write logs `rewarded_ads_settlement_failed` with the error class
-  and code only, and the run counts the permit failed. That says only that
-  the run could not see the write through, not that nothing was paid: a
-  permit left unmarked is retried when a later scan reaches it, under the
-  resume rules above, and one a late write marked is not. Before acting on a
-  failed count, read the permit's mark and the ledger row under its key
-  (#9164 review). A write with no answer
+  and code only, and the run counts the permit failed. That says only
+  that the run could not see the write through, not that nothing was
+  paid: a permit left unmarked is retried when a later scan reaches
+  it, under the resume rules above, and one a late write marked is
+  not. Before acting on a failed count, read the permit's mark and
+  the ledger row under its key (#9164 review). A write with no answer
   within 30 seconds (`SETTLE_PERMIT_MAX_MS`) counts as failed too
   (`name=SettlePermitTimedOutError`), so one stalled permit never holds back
   the permits after it. That write is not cancelled; if it lands, it lands
   under its key with its paid mark, and the next scan finds nothing to do.
-  The attempt starts nothing after it (#9046 review): a quest double, whose
-  mark waits for its reversal check, stays unmarked, and a later run replays
-  its paid key, runs the check and marks it. Nor does it start the write
-  when its first read, of a refusal stored before the lock, answers after
-  the 30 seconds: no closed member's refusal is then stored for a permit
+  The attempt starts no check or mark after it (#9046 review):
+  a quest double, whose mark waits for its reversal check, stays
+  unmarked, and a later run replays its paid key, runs the check
+  and marks it. Nor does it start the write when its first read,
+  of a refusal stored before the lock, answers after the 30
+  seconds: no closed member's refusal is then stored for a permit
   the run has counted failed, and a member who cancels the deletion is
   paid by the next run (#9164 review). A write already under way that
   stores a closed member's refusal after the 30 seconds stays final, and no
@@ -209,7 +210,8 @@ consumed permit that paid nothing, and Google's retry was answered
   after it committed, its COMMIT reply lost, counts as failed too. When it
   had stored a closed member's refusal, the sweep reads the permit's stored
   reason back and logs the same final line, with `late=true` once the 30
-  seconds had passed, only if the store holds the refusal. If that read
+  seconds had passed, only if the store holds the refusal. That read writes
+  nothing, so it is the one step taken after the 30 seconds. If that read
   fails too, it logs `rewarded_ads_settlement_state_unread` and the refusal
   goes unlogged; the count by reason below still finds it (#9164 review).
 - A run that the database never answers is given up after 5 minutes
