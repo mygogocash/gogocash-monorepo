@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import {
   Image,
   ScrollView,
@@ -38,6 +38,10 @@ import {
 import { ShopDirectoryPagination } from "@mobile/screens/discovery/ShopDirectoryPagination";
 import type { ShopDirectoryStore } from "@mobile/screens/discovery/discoveryTypes";
 import { useGuide, useGuideStyles } from "@mobile/design/guide/useGuide";
+import {
+  type GuideDirectorySheetState,
+  useGuideDirectorySheet,
+} from "@mobile/screens/guide/shops/guideDirectorySheet";
 
 /** The frame's words and sorts (today's webShopDirectory, webBrandDirectory or webProductDiscovery). */
 export type GuideDirectoryWords = {
@@ -86,6 +90,8 @@ export type GuideDirectoryFrameProps = {
   children: ReactNode;
   /** The page in view, where the list has pages; picking another starts it again from the top. */
   page?: number;
+  /** The open sheet, held by the screen so a crossing of the desktop line keeps it; the frame keeps its own when left out. */
+  sheetState?: GuideDirectorySheetState;
 };
 
 export type ShopsGuideProps = Omit<GuideDirectoryFrameProps, "children" | "page" | "testID" | "words"> & {
@@ -101,8 +107,6 @@ export type ShopsGuideProps = Omit<GuideDirectoryFrameProps, "children" | "page"
 };
 
 export type GuideDirectoryStatus = "error" | "loading" | "ready";
-
-type Sheet = "sort" | null;
 
 const COLUMNS = 3;
 const GAP = 12;
@@ -145,7 +149,8 @@ export function GuideDirectoryFrame(props: GuideDirectoryFrameProps) {
   const g = useGuide();
   const tc = useCopy();
   const insets = useSafeAreaInsets();
-  const [sheet, setSheet] = useState<Sheet>(null);
+  const ownSheet = useGuideDirectorySheet();
+  const { sheet, setSheet } = props.sheetState ?? ownSheet;
   // #1416 — a chip far along the row (Travel) opens in view, or the row reads as
   // if "All" were picked. Offsets exist only after layout, so the picked chip's
   // onLayout scrolls it in (again on any re-layout) until the member taps a chip,
