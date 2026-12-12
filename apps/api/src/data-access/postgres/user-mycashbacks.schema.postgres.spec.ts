@@ -700,6 +700,11 @@ describeLive(
         );
         const on = (table: string) => `ON ${schema}.${table} USING btree`;
         expect(result.rows).toEqual([
+          // 0066: the admin dashboard's range counts on valid join dates.
+          {
+            name: `idx_${ACCOUNTS}_created_at_kind`,
+            def: `CREATE INDEX idx_${ACCOUNTS}_created_at_kind ${on(ACCOUNTS)} (created_at, created_at_kind) WHERE (created_at IS NOT NULL)`,
+          },
           {
             name: `${ENTRIES}_pkey`,
             def: `CREATE UNIQUE INDEX ${ENTRIES}_pkey ${on(ENTRIES)} (user_mycashback_id, array_index)`,

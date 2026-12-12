@@ -663,12 +663,21 @@ describeLive('the offers table (#6412 Part 5a)', () => {
     );
     expect([...defs.keys()].sort()).toEqual([
       'categories_normalized_1',
+      // 0061: the brand shop and market catalog lookups.
+      'idx_offers_brand_disabled',
+      'idx_offers_country_disabled',
       'manual_offer_provider_identity_unique_v1',
       'offer_source_provider_external_identity_unique',
       'offers_pkey',
       'policy_category_id_1',
       'source_1_offer_id_1',
     ]);
+    expect(defs.get('idx_offers_brand_disabled')).toContain(
+      '(brand_id, disabled) WHERE (brand_id IS NOT NULL)',
+    );
+    expect(defs.get('idx_offers_country_disabled')).toContain(
+      '(default_country, disabled) WHERE (default_country IS NOT NULL)',
+    );
     expect(defs.get('source_1_offer_id_1')).toContain('NULLS NOT DISTINCT');
     expect(defs.get('source_1_offer_id_1')).not.toContain('WHERE');
     expect(
