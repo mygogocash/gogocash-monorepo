@@ -108,9 +108,25 @@ consumed permit that paid nothing, and Google's retry was answered
   answers `minted: false` with `member_merged`, `member_missing` or
   `member_closed`, marks the permit so the sweep leaves it, and logs
   `rewarded_ads_ssv_unpaid reason=<reason>` without ids. A key paid before
-  the member was closed still replays as paid. The app is told nothing new:
-  the status read shows no new grant, so the card's existing toast says the
-  points are being checked, as for any grant that never lands.
+  the member was closed still replays as paid.
+- A refusal is final (founder, 12 Dec 2026, #9095). A later delivery of a
+  refused ad pays nothing, even after the member cancels the deletion: the
+  callback reads the permit's stored reason first and answers it again,
+  logging `rewarded_ads_ssv_refusal_stands reason=<reason>` without ids.
+  Points already written under the permit's key still replay as paid. A
+  member reopened that way gets those points only through an admin grant.
+- Only an ad whose points were written reads as granted (founder's
+  server-only rule, 12 Dec 2026, #9095). The status's `lastGrantAt` is the
+  last consumed permit with a settle mark and no reason (or
+  `double_reversal_unverified`, which paid): a refused permit, or one whose
+  write has not landed yet, is no grant. A double's offer leaves the status
+  list only once the double's ledger row exists, and the Daily Rewards
+  `boost.claimed` turns true only then; a consumed, unpaid double is neither
+  offered (the permit fence still refuses a second one) nor claimed. So a
+  refused ad never reads as a win: the app's existing "points are being
+  checked" message covers it, with no new wording and no app release. On a
+  Postgres database that migration 0067 has not reached, no settle mark
+  exists and every consumed permit counts, as before.
 - A permit that can never be paid is marked and logged once as
   `rewarded_ads_settlement_final reason=<reason>`: a person has to look at it.
   `key_conflict`: its key is already bound to another amount

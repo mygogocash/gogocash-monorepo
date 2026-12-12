@@ -56,7 +56,7 @@ function makeHarness() {
       }),
       now: clock.now,
     });
-  return { store, permits, service, ssv };
+  return { store, permits, service, ssv, clock };
 }
 
 /** A daily-bonus permit the callback consumed `at`, with or without its amount. */
@@ -540,6 +540,176 @@ describe('rewarded-ad points settlement (C1)', () => {
         expect(permitRow(h.store, permitId)).toMatchObject({
           points_settled_at: NOW,
           points_settled_reason: 'member_merged',
+        });
+      });
+    });
+
+    // The founder's two rules for #9095 (12 Dec 2026): "Yes, a refusal is
+    // final" and "Yes, server-only fix" (the server reports an ad as granted
+    // only when its points were written).
+    describe('a refusal is final, and only an ad whose points were written reads as granted (#9095)', () => {
+      it('pays nothing on a later delivery of a refused ad, even after the member cancels the deletion, and logs without ids', async () => {
+        process.env.REWARDED_ADS_POINTS = '3';
+        jest
+          .spyOn(Logger.prototype, 'error')
+          .mockImplementation(() => undefined);
+        const warn = jest
+          .spyOn(Logger.prototype, 'warn')
+          .mockImplementation(() => undefined);
+        const h = makeHarness();
+        const { permitId } = await h.service.issuePermit(
+          USER,
+          'daily_bonus',
+          NOW,
+        );
+        h.store.members.closed.add(USER);
+        const unpaid = { ok: true, minted: false, reason: 'member_closed' };
+        await expect(h.ssv(permitId, 'tx-1')).resolves.toEqual(unpaid);
+
+        // The member cancels the deletion: open again, yet the refusal stands.
+        h.store.members.closed.delete(USER);
+        h.clock.now = new Date(NOW.getTime() + 5 * MINUTE);
+        await expect(h.ssv(permitId, 'tx-1')).resolves.toEqual(unpaid);
+        expect(adRows(h.store)).toEqual([]);
+        expect(h.store.members.lockSeq.get(USER)).toBeUndefined();
+        expect(permitRow(h.store, permitId)).toMatchObject({
+          points_settled_at: NOW,
+          points_settled_reason: 'member_closed',
+        });
+        expect(warn).toHaveBeenCalledWith(
+          'rewarded_ads_ssv_refusal_stands reason=member_closed',
+        );
+        expect(logged(warn)).not.toContain(USER);
+        expect(logged(warn)).not.toContain(permitId);
+        // Nor does the sweep pay it, and the status shows no grant.
+        await expect(
+          h.service.settleUnsettledPermits(
+            new Date(NOW.getTime() + 30 * MINUTE),
+          ),
+        ).resolves.toEqual(NONE);
+        expect(adRows(h.store)).toEqual([]);
+        await expect(
+          h.service.getStatus(USER, h.clock.now),
+        ).resolves.toMatchObject({ lastGrantAt: null });
+      });
+
+      it('keeps a merged or missing refusal too, without asking the member again', async () => {
+        jest
+          .spyOn(Logger.prototype, 'error')
+          .mockImplementation(() => undefined);
+        jest
+          .spyOn(Logger.prototype, 'warn')
+          .mockImplementation(() => undefined);
+        const h = makeHarness();
+        const { permitId } = await h.service.issuePermit(
+          USER,
+          'daily_bonus',
+          NOW,
+        );
+        h.store.members.merged.add(USER);
+        const unpaid = { ok: true, minted: false, reason: 'member_merged' };
+        await expect(h.ssv(permitId, 'tx-1')).resolves.toEqual(unpaid);
+        const writes =
+          h.store.pointService.addPointsUnderMemberLock.mock.calls.length;
+        await expect(h.ssv(permitId, 'tx-1')).resolves.toEqual(unpaid);
+        // The retry answers from the stored refusal: no second locked write.
+        expect(
+          h.store.pointService.addPointsUnderMemberLock.mock.calls.length,
+        ).toBe(writes);
+      });
+
+      it('still answers a key whose points were written as paid, though a refusal is stored: the paid key replays first', async () => {
+        process.env.REWARDED_ADS_POINTS = '3';
+        jest
+          .spyOn(Logger.prototype, 'error')
+          .mockImplementation(() => undefined);
+        const h = makeHarness();
+        const { permitId } = await h.service.issuePermit(
+          USER,
+          'daily_bonus',
+          NOW,
+        );
+        h.store.members.closed.add(USER);
+        await expect(h.ssv(permitId, 'tx-1')).resolves.toMatchObject({
+          minted: false,
+          reason: 'member_closed',
+        });
+        // A concurrent delivery wrote the points before the refusal's mark
+        // landed (the member had cancelled the deletion meanwhile).
+        seedAdPoints(h.store, 'tx-1', 3);
+
+        await expect(h.ssv(permitId, 'tx-1')).resolves.toEqual({
+          ok: true,
+          minted: true,
+          replay: true,
+        });
+        expect(adRows(h.store)).toHaveLength(1);
+      });
+
+      it('pays nothing on a later delivery of a refused double, and keeps its offer listed and its boost unclaimed, so the app shows its "points are being checked"', async () => {
+        process.env.REWARDED_ADS_DOUBLE_ENABLED = '1';
+        jest
+          .spyOn(Logger.prototype, 'error')
+          .mockImplementation(() => undefined);
+        jest
+          .spyOn(Logger.prototype, 'warn')
+          .mockImplementation(() => undefined);
+        const h = makeHarness();
+        seedCheckinPoints(h.store);
+        const { permitId } = await h.service.issuePermit(
+          USER,
+          'double_reward',
+          NOW,
+          { source: 'daily_checkin' },
+        );
+        h.store.members.closed.add(USER);
+        const unpaid = { ok: true, minted: false, reason: 'member_closed' };
+        await expect(h.ssv(permitId, 'tx-1')).resolves.toEqual(unpaid);
+        h.store.members.closed.delete(USER);
+        await expect(h.ssv(permitId, 'tx-1')).resolves.toEqual(unpaid);
+        expect(doubleRows(h.store)).toEqual([]);
+
+        const status = await h.service.getStatus(USER, NOW);
+        expect(status.lastGrantAt).toBeNull();
+        expect(status.double?.offers).toEqual([
+          expect.objectContaining({ source: 'daily_checkin' }),
+        ]);
+        // Taking it again is still refused: the grant's permit is consumed.
+        await expect(
+          h.service.issuePermit(USER, 'double_reward', NOW, {
+            source: 'daily_checkin',
+          }),
+        ).rejects.toMatchObject({
+          response: { code: 'REWARDED_ADS_DOUBLE_UNAVAILABLE' },
+        });
+      });
+
+      it('reports as the last grant the last ad whose points were written, not a later refused one', async () => {
+        process.env.REWARDED_ADS_POINTS = '3';
+        jest
+          .spyOn(Logger.prototype, 'error')
+          .mockImplementation(() => undefined);
+        const h = makeHarness();
+        const paid = await h.service.issuePermit(USER, 'daily_bonus', NOW);
+        await expect(h.ssv(paid.permitId, 'tx-1')).resolves.toEqual({
+          ok: true,
+          minted: true,
+        });
+        await expect(h.service.getStatus(USER, NOW)).resolves.toMatchObject({
+          lastGrantAt: NOW.toISOString(),
+        });
+
+        const later = new Date(NOW.getTime() + 5 * MINUTE);
+        h.clock.now = later;
+        h.store.members.closed.add(USER);
+        const refused = await h.service.issuePermit(USER, 'daily_bonus', later);
+        await expect(h.ssv(refused.permitId, 'tx-2')).resolves.toMatchObject({
+          minted: false,
+          reason: 'member_closed',
+        });
+        expect(permitRow(h.store, refused.permitId)?.updatedAt).toEqual(later);
+        await expect(h.service.getStatus(USER, later)).resolves.toMatchObject({
+          lastGrantAt: NOW.toISOString(),
         });
       });
     });

@@ -15,6 +15,12 @@
       },
       {
         "source": "quest_task",
+        "questId": "6600000000000000000000c4",
+        "taskKey": "task_d",
+        "points": 40
+      },
+      {
+        "source": "quest_task",
         "questId": "6600000000000000000000c1",
         "taskKey": "task_a",
         "points": 20
@@ -105,26 +111,6 @@
                   ],
                   "$type": "string"
                 }
-              }
-            }
-          },
-          {
-            "command": "find",
-            "body": {
-              "find": "rewarded_ad_permits",
-              "filter": {
-                "grant_key": {
-                  "$in": [
-                    "daily_checkin:6500000000000000000000a1:2026-12-02",
-                    "quest:6600000000000000000000c5:task:task_e:user:6500000000000000000000a1",
-                    "quest:6600000000000000000000c4:task:task_d:user:6500000000000000000000a1",
-                    "quest:6600000000000000000000c3:task:task_c:user:6500000000000000000000a1",
-                    "quest:6600000000000000000000c2:task:task_b:user:6500000000000000000000a1",
-                    "quest:6600000000000000000000c1:task:task_a:user:6500000000000000000000a1",
-                    "quest:6600000000000000000000c7:task:task_g:user:6500000000000000000000a1"
-                  ]
-                },
-                "status": "consumed"
               }
             }
           }

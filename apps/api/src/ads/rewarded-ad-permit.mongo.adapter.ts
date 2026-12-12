@@ -11,6 +11,7 @@ import {
   type PermitSettledReason,
   type StoredRewardedAdPermit,
   type UnsettledCursor,
+  PAID_SETTLED_REASON,
   UNSETTLED_READ_MAX_MS,
 } from './rewarded-ad-permit.port';
 import {
@@ -88,11 +89,17 @@ export class MongoRewardedAdPermitAdapter extends RewardedAdPermitPort {
     return toPlainPermit(doc);
   }
 
-  async findLastConsumed(
+  async findLastGranted(
     userId: Types.ObjectId,
   ): Promise<StoredRewardedAdPermit | null> {
     const doc = await this.permitModel
-      .findOne({ user_id: userId, status: 'consumed' })
+      .findOne({
+        user_id: userId,
+        status: 'consumed',
+        points_settled_at: { $ne: null },
+        // null also matches a permit with no reason stored: paid in full.
+        points_settled_reason: { $in: [null, PAID_SETTLED_REASON] },
+      })
       .sort({ updatedAt: -1 })
       .exec();
     return toPlainPermit(doc);
@@ -189,16 +196,15 @@ export class MongoRewardedAdPermitAdapter extends RewardedAdPermitPort {
     return consumed !== null;
   }
 
-  async consumedGrantKeys(grantKeys: string[]): Promise<string[]> {
-    if (grantKeys.length === 0) return [];
-    const consumed = (await this.permitModel
-      .find({
-        grant_key: { $in: grantKeys },
-        status: 'consumed',
-      })
-      .lean()
-      .exec()) as { grant_key?: unknown }[];
-    return consumed.map((permit) => String(permit.grant_key));
+  async findSettledReason(
+    permitId: string,
+  ): Promise<PermitSettledReason | null> {
+    // The same read as findByPermitId; the reason is a schema path.
+    const doc = await this.permitModel.findOne({ permit_id: permitId }).exec();
+    const reason = (
+      toPlainPermit(doc) as { points_settled_reason?: unknown } | null
+    )?.points_settled_reason;
+    return typeof reason === 'string' ? (reason as PermitSettledReason) : null;
   }
 
   async markSettled(

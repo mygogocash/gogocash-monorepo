@@ -665,10 +665,10 @@ describeWhenPg(
           service.listOffers(MEMBER, new Date(NOON + 16 * 60_000), MAX_POINTS),
       ));
 
-    it('17 offers leave out reversed, doubled and consumed grants', () => {
+    it('17 offers leave out reversed and doubled grants, and keep one consumed but never paid (#9095)', () => {
       const today = (hhmm: string) => TODAY_AT(hhmm);
       return step(
-        '17-offers-leave-out-reversed-doubled-and-consumed-grants',
+        '17-offers-leave-out-reversed-and-doubled-grants-keep-unpaid',
         {
           points: [
             checkinRow(1, 35),

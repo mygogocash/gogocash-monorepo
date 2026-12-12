@@ -458,7 +458,7 @@ const FIDELITY_CASES: readonly FidelityCase[] = [
   // The adapter's own read shapes.
   {
     id: 'IN1',
-    what: 'consumedGrantKeys shape: $in grant keys (with null) and consumed',
+    what: '$in with null matches a missing field: grant keys and consumed',
     rows: [
       row({ permit_id: 'a', grant_key: 'ga' }),
       row({ permit_id: 'b', status: 'issued', grant_key: 'gb' }),
@@ -527,17 +527,60 @@ const FIDELITY_CASES: readonly FidelityCase[] = [
   },
   {
     id: 'SO5',
-    what: 'findLastConsumed shape: a dated row wins over one with no updatedAt',
+    what: 'findLastGranted shape: a dated row wins over one with no updatedAt',
     rows: [
-      row({ permit_id: 'B', updatedAt: MISSING }),
-      row({ permit_id: 'A', updatedAt: at(-3) }),
+      row({ permit_id: 'B', updatedAt: MISSING, points_settled_at: NOW }),
+      row({ permit_id: 'A', updatedAt: at(-3), points_settled_at: NOW }),
     ],
     step: {
       kind: 'findOne',
-      filter: { user_id: M, status: 'consumed' },
+      filter: {
+        user_id: M,
+        status: 'consumed',
+        points_settled_at: { $ne: null },
+        points_settled_reason: { $in: [null, 'double_reversal_unverified'] },
+      },
       sort: { updatedAt: -1 },
     },
     expected: 'A',
+  },
+  {
+    id: 'SO5b',
+    what: 'findLastGranted shape: a settle mark is needed (not missing, not null), and a reason other than the paid one excludes',
+    rows: [
+      row({ permit_id: 'A', updatedAt: at(-6), points_settled_at: NOW }),
+      row({
+        permit_id: 'B',
+        updatedAt: at(-5),
+        points_settled_at: NOW,
+        points_settled_reason: null,
+      }),
+      row({
+        permit_id: 'C',
+        updatedAt: at(-4),
+        points_settled_at: NOW,
+        points_settled_reason: 'double_reversal_unverified',
+      }),
+      row({
+        permit_id: 'D',
+        updatedAt: at(-3),
+        points_settled_at: NOW,
+        points_settled_reason: 'member_closed',
+      }),
+      row({ permit_id: 'E', updatedAt: at(-2), points_settled_at: null }),
+      row({ permit_id: 'F', updatedAt: at(-1) }),
+    ],
+    step: {
+      kind: 'find',
+      filter: {
+        user_id: M,
+        status: 'consumed',
+        points_settled_at: { $ne: null },
+        points_settled_reason: { $in: [null, 'double_reversal_unverified'] },
+      },
+      sort: { updatedAt: -1 },
+    },
+    expected: ['C', 'B', 'A'],
   },
   {
     id: 'SO6',

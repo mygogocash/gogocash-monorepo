@@ -208,7 +208,7 @@ describePostgres('PostgresRewardedAdPermitAdapter on PostgreSQL 19', () => {
       );
     });
 
-    it('serves every method but the settle pair, the SSV callback reads and consumes included', async () => {
+    it('serves every method but the settle pair, the SSV callback reads and consumes and the status read included', async () => {
       const port = new PostgresRewardedAdPermitAdapter(pool, pre0067);
       const member = new Types.ObjectId('6550cc000000000000000001');
       const now = new Date('2026-11-15T05:00:00.000Z');
@@ -241,9 +241,12 @@ describePostgres('PostgresRewardedAdPermitAdapter on PostgreSQL 19', () => {
       await expect(port.findByPermitId('daily')).resolves.toEqual(
         expect.objectContaining({ status: 'consumed' }),
       );
-      await expect(port.findLastConsumed(member)).resolves.toEqual(
+      // No settle mark can be stored yet, so every consumed permit counts as
+      // granted, as before #9095, and no permit holds a refusal.
+      await expect(port.findLastGranted(member)).resolves.toEqual(
         expect.objectContaining({ permit_id: 'daily' }),
       );
+      await expect(port.findSettledReason('daily')).resolves.toBeNull();
       await expect(port.countConsumedOnDay(member, day)).resolves.toBe(1);
 
       await expect(
@@ -267,7 +270,6 @@ describePostgres('PostgresRewardedAdPermitAdapter on PostgreSQL 19', () => {
         }),
       ).resolves.toEqual(expect.objectContaining({ outcome: 'consumed' }));
       await expect(port.isGrantConsumed(grant)).resolves.toBe(true);
-      await expect(port.consumedGrantKeys([grant])).resolves.toEqual([grant]);
       await expect(port.expire('none')).resolves.toBeUndefined();
       await expect(port.expireStale(member, now)).resolves.toBeUndefined();
 

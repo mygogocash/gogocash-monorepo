@@ -153,6 +153,15 @@ export class RewardedAdsDoubleService {
   }
 
   /**
+   * Whether a ledger row is stored under this exact idempotency key: the
+   * points of a rewarded-ad write (a daily bonus or a double) were written.
+   * Read only, for the SSV callback's retry of a refused permit (#9095).
+   */
+  async pointsWrittenUnder(key: string): Promise<boolean> {
+    return (await this.ledger.rowByKey(key)) !== null;
+  }
+
+  /**
    * Every grant `member` could double today, for `GET /ads/rewarded/status`.
    * Whether an ad slot is left is the status's own `remainingToday`.
    */
@@ -229,7 +238,13 @@ export class RewardedAdsDoubleService {
     if (candidates.size === 0) return [];
 
     const list = [...candidates.values()];
-    const [reversed, minted, consumed] = await Promise.all([
+    // A grant drops out once its double's points are written, and only then
+    // (#9095, the founder's server-only rule of 12 Dec 2026): the app reads
+    // an offer that disappears as a double that paid. A double consumed but
+    // not written yet, or refused (its member merged, closed or gone), stays
+    // listed, so the app shows its existing "points are being checked". It
+    // still cannot be taken again: `resolve` refuses a consumed grant.
+    const [reversed, minted] = await Promise.all([
       this.ledger.rowsByKeys(
         list
           .filter((candidate) => candidate.offer.source === 'quest_task')
@@ -238,17 +253,13 @@ export class RewardedAdsDoubleService {
       this.ledger.rowsByKeys(
         list.map((candidate) => doubleRewardLedgerKey(candidate.identity)),
       ),
-      this.permits.consumedGrantKeys(
-        list.map((candidate) => candidate.identity),
-      ),
     ]);
     const reversedKeys = new Set(
       reversed.map((row) => String(row.idempotency_key)),
     );
-    const doubled = new Set<string>([
-      ...minted.map((row) => String(row.idempotency_key)),
-      ...consumed.map((grantKey) => doubleRewardLedgerKey(grantKey)),
-    ]);
+    const doubled = new Set<string>(
+      minted.map((row) => String(row.idempotency_key)),
+    );
     return list
       .filter(
         (candidate) =>
@@ -263,7 +274,9 @@ export class RewardedAdsDoubleService {
    * rewarded-ad switches are on and configured; otherwise what doubling
    * today's check-in pays, whether it is offered now (today claimed, not yet
    * doubled, an ad slot left under the shared daily cap) and whether it is
-   * already claimed. Never throws: a read failure answers `null`, so the
+   * already claimed. `claimed` only once the double's points are written
+   * (#9095): a boost consumed but not written yet, or refused, is neither
+   * claimed nor offered. Never throws: a read failure answers `null`, so the
    * boost can never fail a check-in status or claim.
    */
   async dailyCheckinBoost(input: {
@@ -289,8 +302,11 @@ export class RewardedAdsDoubleService {
         input.userId.toHexString(),
         input.dayKey,
       );
-      if (await this.isDoubled(identity)) {
+      if (await this.ledger.rowByKey(doubleRewardLedgerKey(identity))) {
         return { available: false, points, claimed: true };
+      }
+      if (await this.permits.isGrantConsumed(identity)) {
+        return { available: false, points, claimed: false };
       }
       const consumedToday = await this.permits.countConsumedOnDay(
         input.userId,

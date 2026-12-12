@@ -25,7 +25,9 @@ import { RewardedAdsService } from './rewarded-ads.service';
  * adapters and the member row's lock (`withdraw_lock_seq`): a member closed
  * after the ad started is paid nothing, keeps its lock as it was, and its
  * permit is marked `member_closed`, on Google's retry too; a key paid before
- * the close still replays as paid. Skipped unless a test Postgres is
+ * the close still replays as paid. A closure kept only as a legacy raw or
+ * text value counts too, and the refusal stays final after the member
+ * cancels the deletion (#9095). Skipped unless a test Postgres is
  * available (`npm run test:pg`).
  */
 const skipReason = postgresTestSkipReason();
@@ -120,6 +122,38 @@ describePostgres(
           db.execute(pgSql`
             UPDATE ${usersTable} SET deletion_scheduled_for = now() WHERE id = ${id}
           `),
+        cancelDeletion: (id: string) =>
+          db.execute(pgSql`
+            UPDATE ${usersTable} SET deletion_scheduled_for = NULL WHERE id = ${id}
+          `),
+        // Legacy closure values (#9095 inline review): a value the user
+        // adapter could not type is kept only in a raw or a text column.
+        closeAsRawDate: (id: string) =>
+          db.execute(pgSql`
+            UPDATE ${usersTable}
+            SET anonymized_at_raw = ${JSON.stringify('2026-12-01T00:00:00.000Z')}::jsonb
+            WHERE id = ${id}
+          `),
+        closeAsText: (id: string) =>
+          db.execute(pgSql`
+            UPDATE ${usersTable}
+            SET deletion_scheduled_for_kind = 'text',
+                deletion_scheduled_for_text = '2027-01-01'
+            WHERE id = ${id}
+          `),
+        closeAsRawNumber: (id: string) =>
+          db.execute(pgSql`
+            UPDATE ${usersTable}
+            SET deletion_scheduled_for_raw = ${JSON.stringify(1798761600000)}::jsonb
+            WHERE id = ${id}
+          `),
+        // A stored JSON null is no closure.
+        storeJsonNullClosure: (id: string) =>
+          db.execute(pgSql`
+            UPDATE ${usersTable}
+            SET deletion_scheduled_for_raw = 'null'::jsonb
+            WHERE id = ${id}
+          `),
         // withdraw_lock_seq is a bigint: pg reads it back as text.
         lockSeq: async (id: string) =>
           (
@@ -137,10 +171,11 @@ describePostgres(
         permitOf: (permitId: string) =>
           db.queryOne<{
             status: string;
+            updated_at: Date;
             points_settled_at: Date | null;
             points_settled_reason: string | null;
           }>(pgSql`
-            SELECT status, points_settled_at, points_settled_reason
+            SELECT status, updated_at, points_settled_at, points_settled_reason
             FROM ${permitsTable} WHERE permit_id = ${permitId}
           `),
         issued: async (id: string) =>
@@ -216,6 +251,76 @@ describePostgres(
       expect(await h.permitOf(permitId)).toMatchObject({
         points_settled_reason: null,
       });
+    });
+
+    it('pays nothing to a member whose closure is only a legacy raw or text value, and pays one whose raw value is a JSON null (#9095 inline review)', async () => {
+      jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+      const h = harness();
+      const closers = [
+        ['pg-tx-raw-date', h.closeAsRawDate],
+        ['pg-tx-text', h.closeAsText],
+        ['pg-tx-raw-number', h.closeAsRawNumber],
+      ] as const;
+      for (const [tx, close] of closers) {
+        const id = newHexId();
+        await h.addMember(id, `${tx}@example.com`);
+        const permitId = await h.issued(id);
+        await close(id);
+        await expect(h.ssv(id, permitId, tx)).resolves.toEqual({
+          ok: true,
+          minted: false,
+          reason: 'member_closed',
+        });
+        expect(await h.rowsUnder(`ssv:${tx}`)).toBe(0);
+        expect(await h.lockSeq(id)).toBe(1);
+        expect(await h.permitOf(permitId)).toMatchObject({
+          points_settled_reason: 'member_closed',
+        });
+      }
+
+      const openId = newHexId();
+      await h.addMember(openId, 'json-null@example.com');
+      const openPermit = await h.issued(openId);
+      await h.storeJsonNullClosure(openId);
+      await expect(
+        h.ssv(openId, openPermit, 'pg-tx-json-null'),
+      ).resolves.toEqual({ ok: true, minted: true });
+      expect(await h.rowsUnder('ssv:pg-tx-json-null')).toBe(1);
+    });
+
+    it('keeps a closed refusal final after the member cancels the deletion, and reports only a paid ad as the last grant (founder, 12 Dec 2026, #9095)', async () => {
+      jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+      jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+      const h = harness();
+      const memberId = newHexId();
+      await h.addMember(memberId, 'reopened@example.com');
+      const refusedPermit = await h.issued(memberId);
+      await h.scheduleDeletion(memberId);
+      const unpaid = { ok: true, minted: false, reason: 'member_closed' };
+      await expect(
+        h.ssv(memberId, refusedPermit, 'pg-tx-reopened'),
+      ).resolves.toEqual(unpaid);
+
+      // The member cancels the deletion: open again, yet the refusal stands.
+      await h.cancelDeletion(memberId);
+      await expect(
+        h.ssv(memberId, refusedPermit, 'pg-tx-reopened'),
+      ).resolves.toEqual(unpaid);
+      expect(await h.rowsUnder('ssv:pg-tx-reopened')).toBe(0);
+      expect(await h.lockSeq(memberId)).toBe(1);
+      await expect(h.service.getStatus(memberId)).resolves.toMatchObject({
+        lastGrantAt: null,
+      });
+
+      // Its next ad pays, and is the last grant, at its consume time.
+      const paidPermit = await h.issued(memberId);
+      await expect(
+        h.ssv(memberId, paidPermit, 'pg-tx-reopened-paid'),
+      ).resolves.toEqual({ ok: true, minted: true });
+      const status = await h.service.getStatus(memberId);
+      expect(status.lastGrantAt).toBe(
+        (await h.permitOf(paidPermit))?.updated_at.toISOString(),
+      );
     });
   },
 );

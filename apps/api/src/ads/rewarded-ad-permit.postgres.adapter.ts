@@ -21,6 +21,7 @@ import {
   type PermitSettledReason,
   type StoredRewardedAdPermit,
   type UnsettledCursor,
+  PAID_SETTLED_REASON,
   UNSETTLED_READ_MAX_MS,
 } from './rewarded-ad-permit.port';
 import type { RewardedAdPermitStatus } from './schemas/rewarded-ad-permit.schema';
@@ -45,8 +46,10 @@ type PermitSqlRow = {
 /**
  * Every column a `PermitSqlRow` reads, in one place. Never
  * `points_settled_at` or `points_settled_reason`: only `markSettled` and
- * `findUnsettled` touch them, so every other method (the SSV callback's
- * included) runs on a database that migration 0067 has not reached yet.
+ * `findUnsettled` touch them by name, so every other method (the SSV
+ * callback's included) runs on a database that migration 0067 has not
+ * reached yet. `findLastGranted` and `findSettledReason` read them through
+ * `SETTLE_FIELDS`, which a database without them also answers.
  */
 const PERMIT_COLUMNS = pgRaw(
   `id, permit_id, user_id, placement_id, status, day_key, expires_at,
@@ -54,12 +57,30 @@ const PERMIT_COLUMNS = pgRaw(
    reward_points, created_at, updated_at`,
 );
 
+/**
+ * The row of the permit aliased `p` as JSON (#9095). A column the database
+ * does not have yet is simply no key in it, so a read of the settle mark
+ * through it answers on a database before migration 0067 too, where no mark
+ * can be stored, instead of failing with undefined_column (42703).
+ */
+const SETTLE_FIELDS_SQL = 'to_jsonb(p)';
+const SETTLE_FIELDS = pgRaw(SETTLE_FIELDS_SQL);
+
+/**
+ * A permit (aliased `p`) whose points were written: a settle mark with no
+ * reason or with `PAID_SETTLED_REASON` (the port's `findLastGranted`). On a
+ * database with no settle columns (before migration 0067) no mark exists,
+ * and every consumed permit counts, as before.
+ */
+const POINTS_WRITTEN = pgRaw(
+  `(NOT (${SETTLE_FIELDS_SQL} ? 'points_settled_at')
+    OR (${SETTLE_FIELDS_SQL} ->> 'points_settled_at' IS NOT NULL
+        AND COALESCE(${SETTLE_FIELDS_SQL} ->> 'points_settled_reason',
+                     '${PAID_SETTLED_REASON}') = '${PAID_SETTLED_REASON}'))`,
+);
+
 type CountSqlRow = {
   count: number;
-};
-
-type GrantKeySqlRow = {
-  grant_key: string | null;
 };
 
 function mapPermitRow(row: PermitSqlRow): StoredRewardedAdPermit {
@@ -170,14 +191,15 @@ export class PostgresRewardedAdPermitAdapter extends RewardedAdPermitPort {
     return row ? mapPermitRow(row) : null;
   }
 
-  async findLastConsumed(
+  async findLastGranted(
     userId: Types.ObjectId,
   ): Promise<StoredRewardedAdPermit | null> {
     const row = await this.db.queryOne<PermitSqlRow>(
       pgSql`SELECT ${PERMIT_COLUMNS}
-            FROM ${this.table}
+            FROM ${this.table} AS p
             WHERE user_id = ${userId.toHexString()}
               AND status = 'consumed'
+              AND ${POINTS_WRITTEN}
             ORDER BY updated_at DESC NULLS LAST, seq DESC
             LIMIT 1`,
     );
@@ -278,15 +300,18 @@ export class PostgresRewardedAdPermitAdapter extends RewardedAdPermitPort {
     return row !== null;
   }
 
-  async consumedGrantKeys(grantKeys: string[]): Promise<string[]> {
-    if (grantKeys.length === 0) return [];
-    const rows = await this.db.query<GrantKeySqlRow>(
-      pgSql`SELECT grant_key
-            FROM ${this.table}
-            WHERE grant_key = ANY(${grantKeys}::text[])
-              AND status = 'consumed'`,
+  async findSettledReason(
+    permitId: string,
+  ): Promise<PermitSettledReason | null> {
+    const row = await this.db.queryOne<{ reason: string | null }>(
+      pgSql`SELECT ${SETTLE_FIELDS} ->> 'points_settled_reason' AS reason
+            FROM ${this.table} AS p
+            WHERE permit_id = ${permitId}
+            LIMIT 1`,
     );
-    return rows.map((row) => String(row.grant_key));
+    return typeof row?.reason === 'string'
+      ? (row.reason as PermitSettledReason)
+      : null;
   }
 
   async markSettled(

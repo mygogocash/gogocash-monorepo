@@ -675,6 +675,91 @@ describeLocalMongo(
       expect(await points.countDocuments({})).toBe(1);
     });
 
+    it('keeps a closed refusal final after the member cancels the deletion, refuses a closure stored as text, and reports only a paid ad as the last grant (founder, 12 Dec 2026, #9095)', async () => {
+      jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+      jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+      const callback = new RewardedAdsService(
+        permits,
+        pointService,
+        {
+          verify: jest.fn(async (query: string) => JSON.parse(query)),
+        } as never,
+        new RewardedAdsDoubleService(
+          new MongoAdDoubleLedgerAdapter(points as never),
+          permits,
+        ),
+      );
+      const ssv = (member: Types.ObjectId, permitId: string, tx: string) =>
+        callback.handleSsv({
+          queryString: JSON.stringify({
+            custom_data: permitId,
+            transaction_id: tx,
+            user_id: String(member),
+            ad_unit: OUR_UNIT,
+          }),
+        });
+      const issued = async (member: Types.ObjectId) =>
+        (await callback.issuePermit(String(member), 'daily_bonus', new Date()))
+          .permitId;
+
+      const reopened = new Types.ObjectId();
+      const textClosed = new Types.ObjectId();
+      await users.collection.insertMany([
+        { _id: reopened, withdraw_lock_seq: 1 },
+        { _id: textClosed, withdraw_lock_seq: 1 },
+      ]);
+      const reopenedPermit = await issued(reopened);
+      const textPermit = await issued(textClosed);
+      await users.collection.updateOne(
+        { _id: reopened },
+        { $set: { deletion_scheduled_for: new Date() } },
+      );
+      // A legacy closure value: any stored value counts, a date as text too.
+      await users.collection.updateOne(
+        { _id: textClosed },
+        { $set: { deletion_scheduled_for: '2027-01-01' } },
+      );
+
+      const unpaid = { ok: true, minted: false, reason: 'member_closed' };
+      await expect(
+        ssv(reopened, reopenedPermit, 'tx-reopened'),
+      ).resolves.toEqual(unpaid);
+      await expect(ssv(textClosed, textPermit, 'tx-text')).resolves.toEqual(
+        unpaid,
+      );
+      // The member cancels the deletion: open again, yet the refusal stands.
+      await users.collection.updateOne(
+        { _id: reopened },
+        { $unset: { deletion_scheduled_for: '' } },
+      );
+      await expect(
+        ssv(reopened, reopenedPermit, 'tx-reopened'),
+      ).resolves.toEqual(unpaid);
+      expect(await points.countDocuments({ user_id: reopened })).toBe(0);
+      expect(await points.countDocuments({ user_id: textClosed })).toBe(0);
+      expect(await lockSeqOf(reopened)).toBe(1);
+      expect(await lockSeqOf(textClosed)).toBe(1);
+      await expect(callback.getStatus(String(reopened))).resolves.toMatchObject(
+        { lastGrantAt: null },
+      );
+
+      // Its next ad, now open, pays, and is the last grant, at its consume time.
+      const paidPermit = await issued(reopened);
+      await expect(ssv(reopened, paidPermit, 'tx-paid')).resolves.toEqual({
+        ok: true,
+        minted: true,
+      });
+      const paid = await permitModel.collection.findOne({
+        permit_id: paidPermit,
+      });
+      expect(paid?.updatedAt).toBeInstanceOf(Date);
+      await expect(callback.getStatus(String(reopened))).resolves.toMatchObject(
+        {
+          lastGrantAt: (paid!.updatedAt as Date).toISOString(),
+        },
+      );
+    });
+
     it("bounds the sweep's page read on the server", async () => {
       const permitsName = permitModel.collection.collectionName;
       const reads: CommandStartedEvent[] = [];

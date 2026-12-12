@@ -585,6 +585,8 @@ describe('RewardedAdsService', () => {
         findOne: jest
           .fn()
           .mockReturnValueOnce(makeQuery(permit))
+          .mockReturnValueOnce(makeQuery(consumed))
+          // The stored refusal read (#9095): none.
           .mockReturnValueOnce(makeQuery(consumed)),
         findOneAndUpdate: jest.fn().mockReturnValue(makeQuery(null)),
       },
