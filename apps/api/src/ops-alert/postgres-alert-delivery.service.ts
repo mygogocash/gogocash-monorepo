@@ -15,7 +15,11 @@ import {
 } from 'src/data-access/postgres/postgres-monitor';
 
 import type { OpsAlertVars } from './ops-alert-event.catalog';
-import { OpsAlertService, type OpsAlertStatus } from './ops-alert.service';
+import {
+  OpsAlertService,
+  type OpsAlertSendPhase,
+  type OpsAlertStatus,
+} from './ops-alert.service';
 
 /**
  * Alerts that move in the same ten minutes share one occurrence, whichever
@@ -43,6 +47,15 @@ const RETRY_DELAYS_MS: readonly number[] = [20_000, 90_000, 300_000];
 const TURN_DEADLINE_MS = 3 * 60 * 1000;
 
 /**
+ * How much longer a dispatch whose mail is already with the transport may hold
+ * the line once `TURN_DEADLINE_MS` has passed. The transport answers within
+ * about ten seconds on its own (`EmailService` bounds a whole send), so this
+ * only ever cuts a transport that is stuck. Cutting a send short is worse than
+ * waiting for it: the next alert's mail could then land first.
+ */
+const SEND_GRACE_MS = 30 * 1000;
+
+/**
  * How long this process remembers what it did about an occurrence. An
  * occurrence lives in one ten minute window and its longest retry wait is five
  * minutes, so half an hour is well past both.
@@ -58,11 +71,18 @@ function bucketStartOf(timestamp: string): string {
     .replace(/:\d{2}\.\d{3}Z$/, 'Z');
 }
 
-/** What the ledger keys on, with the alert code: a state in one window. */
-function occurrenceIdOf(event: PostgresAlertEvent): string {
-  return `${event.state}:${bucketStartOf(event.timestamp)}`;
+/**
+ * What the ledger keys on, with the alert code: a state in one window. A try
+ * that follows one given up on before its mail was sent (see
+ * `dispatchWithinDeadline`) asks for a row of its own, `...:retryN`, because the
+ * given-up try may have claimed the plain one and nothing releases a claim.
+ */
+function occurrenceIdOf(event: PostgresAlertEvent, givenUp = 0): string {
+  const id = `${event.state}:${bucketStartOf(event.timestamp)}`;
+  return givenUp === 0 ? id : `${id}:retry${givenUp}`;
 }
 
+/** An occurrence as this process tells it apart: a state in one window. */
 function occurrenceKeyOf(event: PostgresAlertEvent): string {
   return `${event.code}|${occurrenceIdOf(event)}`;
 }
@@ -71,6 +91,12 @@ function occurrenceKeyOf(event: PostgresAlertEvent): string {
 interface OccurrenceRecord {
   /** Dispatches started for it, the first one included. */
   attempts: number;
+  /**
+   * Dispatches given up on at the deadline before their mail was sent. Each
+   * one is finished for good (it sends nothing if it ever wakes up), and the
+   * next one asks the ledger for a new row (see `occurrenceIdOf`).
+   */
+  givenUp: number;
   /** The ledger holds it: sent, or claimed by another try or process. */
   settled: boolean;
   /** A failed dispatch has a retry timer pending. */
@@ -97,8 +123,10 @@ interface OccurrenceRecord {
  * A database outage is the one alert that may not get through the first time:
  * the ledger is in that same database, so while it is down `dispatch` cannot
  * claim a row and returns `failed`. A failed alert is tried again, with the same
- * occurrence, after 20 seconds, 90 seconds and 5 minutes, unless the alert has
- * changed state since (the retry would then send news that is out of date). If
+ * occurrence (one case asks the ledger for a new row: see
+ * `dispatchWithinDeadline`), after 20 seconds, 90 seconds and 5 minutes, unless
+ * the alert has changed state since (the retry would then send news that is out
+ * of date). If
  * the database is still down after that, the alert is given up. The backstop
  * that is meant to cover a total outage is the dead-man switch
  * (`ExternalHeartbeatService`): it pages from outside the database when the
@@ -142,8 +170,9 @@ export class PostgresAlertDeliveryService
    * run one after another, and the check runs when a delivery's turn comes, so
    * an event the alert has moved past by then is dropped. A code has no more
    * than one entry. A turn that is still running after `TURN_DEADLINE_MS` is
-   * given up on (see `dispatchWithinDeadline`), so a database call that never
-   * answers cannot hold the line for ever.
+   * given up on, unless its mail is with the transport (see
+   * `dispatchWithinDeadline`), so a database call that never answers cannot
+   * hold the line for ever.
    */
   private readonly lines = new Map<PostgresAlertCode, Promise<void>>();
   /**
@@ -238,7 +267,7 @@ export class PostgresAlertDeliveryService
 
     record.attempts += 1;
     const retriesDone = record.attempts - 1;
-    const status = await this.dispatchWithinDeadline(event, sequence);
+    const status = await this.dispatchWithinDeadline(event, record);
     // Only `failed` is worth another try: `sent`, `skipped_duplicate` (another
     // process or an earlier try has it) and `skipped_not_configured` (no ops
     // mailbox) all end here.
@@ -274,24 +303,46 @@ export class PostgresAlertDeliveryService
   }
 
   /**
-   * One `dispatch`, given up on after `TURN_DEADLINE_MS`, so a database call
-   * that never answers cannot hold the line. A pool query cannot be cancelled,
-   * so the abandoned dispatch keeps running and is told, through `isStale`,
-   * when it has been overtaken: it then sends nothing. Without that it could
-   * wake up after the delivery that went ahead of it and put the old state on
-   * top of the new one. One that is still the newest event of its code may
-   * still send, and the ledger claim keeps that to once.
+   * One `dispatch`, held to `TURN_DEADLINE_MS` so that a database call that
+   * never answers cannot hold the line. What happens at the deadline depends on
+   * how far the dispatch got (`OpsAlertInput.onSend` tells it):
+   *
+   * - Before the send (stuck on the ledger, the renderer or the admin lookup):
+   *   it is given up on for good. A pool query cannot be cancelled, so it keeps
+   *   running, but `isStale` now says yes and it sends nothing when it wakes,
+   *   whatever the alert has done since. Its retry sends instead, and asks the
+   *   ledger for a new row (`OccurrenceRecord.givenUp`), because the given-up
+   *   try may have taken the plain one and a claim is never released. Letting
+   *   the retry share that row would turn it into a duplicate that sends
+   *   nothing, when the alert fires again in the same window.
+   * - With the mail transport: nothing is given up on, for the mail may be on
+   *   its way and the next alert's mail must not overtake it. The line waits
+   *   for the transport (at most `SEND_GRACE_MS` more).
+   * - After the transport took the mail: the alert is `sent`, and the line does
+   *   not wait for the ledger to record it.
+   *
+   * A try whose mail started keeps its row, so its retry finds the claim and
+   * ends without sending (`OpsAlertService`, invariant 2).
    */
   private async dispatchWithinDeadline(
     event: PostgresAlertEvent,
-    sequence: number,
+    record: OccurrenceRecord,
   ): Promise<OpsAlertStatus> {
-    let abandoned = false;
-    let deadline: NodeJS.Timeout | undefined;
-    const expired = new Promise<'expired'>((resolve) => {
-      deadline = setTimeout(() => resolve('expired'), TURN_DEADLINE_MS);
-      deadline.unref();
+    const send: { phase: 'idle' | OpsAlertSendPhase } = { phase: 'idle' };
+    /** Read through a function: the hook below moves it across awaits. */
+    const phase = (): 'idle' | OpsAlertSendPhase => send.phase;
+    let transportAnswered!: () => void;
+    const answered = new Promise<void>((resolve) => {
+      transportAnswered = resolve;
     });
+    let givenUp = false;
+    const timers: NodeJS.Timeout[] = [];
+    const after = (ms: number): Promise<'timeout'> =>
+      new Promise((resolve) => {
+        const timer = setTimeout(() => resolve('timeout'), ms);
+        timer.unref();
+        timers.push(timer);
+      });
     try {
       const vars: OpsAlertVars = {
         pgState: event.state,
@@ -301,28 +352,44 @@ export class PostgresAlertDeliveryService
         pgDetail: event.message,
         occurredAt: event.timestamp,
       };
-      const outcome = await Promise.race([
-        this.opsAlerts.dispatch({
-          event: event.code,
-          occurrenceId: occurrenceIdOf(event),
-          vars,
-          isStale: () =>
-            abandoned && this.newest.get(event.code)?.sequence !== sequence,
-        }),
-        expired,
-      ]);
-      if (outcome === 'expired') {
-        abandoned = true;
+      const dispatched = this.opsAlerts.dispatch({
+        event: event.code,
+        occurrenceId: occurrenceIdOf(event, record.givenUp),
+        vars,
+        isStale: () => givenUp,
+        onSend: (next) => {
+          send.phase = next;
+          if (next !== 'started') transportAnswered();
+        },
+      });
+      const first = await Promise.race([dispatched, after(TURN_DEADLINE_MS)]);
+      if (first !== 'timeout') return first.status;
+
+      if (phase() === 'idle') {
+        givenUp = true;
+        record.givenUp += 1;
         this.logger.error(
-          `Database alert ${event.code} (${event.state}) did not finish within ${TURN_DEADLINE_MS / 1000} seconds; the next one for this alert goes ahead of it.`,
+          `Database alert ${event.code} (${event.state}) did not finish within ${TURN_DEADLINE_MS / 1000} seconds and was given up on before its mail was sent; the next one for this alert goes ahead of it, and a retry asks the ledger for a new row.`,
         );
         return 'failed';
       }
-      return outcome.status;
+      if (phase() === 'started') {
+        this.logger.warn(
+          `Database alert ${event.code} (${event.state}) is still with the mail transport after ${TURN_DEADLINE_MS / 1000} seconds; the next one for this alert waits up to ${SEND_GRACE_MS / 1000} seconds for it.`,
+        );
+        await Promise.race([answered, after(SEND_GRACE_MS)]);
+        if (phase() === 'started') {
+          this.logger.error(
+            `Database alert ${event.code} (${event.state}) is still waiting on the mail transport after ${(TURN_DEADLINE_MS + SEND_GRACE_MS) / 1000} seconds; the next one for this alert goes ahead of it, and this mail may still arrive after that one.`,
+          );
+          return 'failed';
+        }
+      }
+      return phase() === 'accepted' ? 'sent' : 'failed';
     } catch {
       return 'failed';
     } finally {
-      clearTimeout(deadline);
+      for (const timer of timers) clearTimeout(timer);
     }
   }
 
@@ -364,7 +431,13 @@ export class PostgresAlertDeliveryService
           this.occurrences.delete(other);
         }
       }
-      record = { attempts: 0, settled: false, waiting: false, touchedAt: now };
+      record = {
+        attempts: 0,
+        givenUp: 0,
+        settled: false,
+        waiting: false,
+        touchedAt: now,
+      };
       this.occurrences.set(key, record);
     }
     record.touchedAt = now;

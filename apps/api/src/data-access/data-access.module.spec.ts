@@ -109,9 +109,12 @@ describe('DataAccessModule Postgres alert monitor (#6431)', () => {
   });
 
   it('watches the pool it opened, exports the monitor, and detaches it before the pool ends', async () => {
-    // The module reads the environment itself and opens its own pool.
+    // The module reads the environment itself and opens its own pool. It gets
+    // a made-up environment, not the shell's: a developer's NODE_ENV (the
+    // production guard refuses Postgres there without its own flag),
+    // POSTGRES_POOL_SIZE or TLS setting must not change what this spec boots.
     jest.replaceProperty(process, 'env', {
-      ...process.env,
+      NODE_ENV: 'test',
       DATA_STORE: 'postgres',
       POSTGRES_URL: OWN_POOL_URL,
     });

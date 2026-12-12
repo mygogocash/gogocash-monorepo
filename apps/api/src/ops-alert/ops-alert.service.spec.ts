@@ -20,6 +20,7 @@ interface Harness {
   service: OpsAlertService;
   deliveryModel: { create: jest.Mock; updateOne: jest.Mock };
   emailService: { sendEmail: jest.Mock };
+  recipients: OpsAlertRecipientsService;
 }
 
 async function buildHarness(opts?: {
@@ -80,8 +81,13 @@ async function buildHarness(opts?: {
     service: moduleRef.get(OpsAlertService),
     deliveryModel,
     emailService,
+    recipients: moduleRef.get(OpsAlertRecipientsService),
   };
 }
+
+/** Lets pending promise callbacks run, so a call that is not awaited shows. */
+const flush = (): Promise<void> =>
+  new Promise((resolve) => setImmediate(resolve));
 
 describe('OpsAlertService', () => {
   it('sends to the configured ops mailbox and records the provider id', async () => {
@@ -155,7 +161,7 @@ describe('OpsAlertService', () => {
     expect(emailService.sendEmail).not.toHaveBeenCalled();
   });
 
-  describe('an alert its caller says has been overtaken (isStale)', () => {
+  describe('an alert its caller says is stale (isStale)', () => {
     it('is dropped right after its claim: nothing is sent, and the claim stays for good', async () => {
       const { service, emailService, deliveryModel } = await buildHarness();
       const warn = jest
@@ -175,27 +181,40 @@ describe('OpsAlertService', () => {
       expect(deliveryModel.create).toHaveBeenCalledTimes(1);
       expect(deliveryModel.updateOne).not.toHaveBeenCalled();
       expect(String(warn.mock.calls[0][0])).toContain(
-        'was overtaken by a newer one before it was sent',
+        'was marked stale by its caller before it was sent',
       );
       warn.mockRestore();
     });
 
-    it('is asked again just before the send, because the recipient lookup can take long too', async () => {
-      const { service, emailService, deliveryModel } = await buildHarness();
+    it('is asked again after the recipient lookup, which can take long too, and sends nothing if it went stale meanwhile', async () => {
+      const { service, emailService, deliveryModel, recipients } =
+        await buildHarness();
       jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
-      let asked = 0;
+      // The lookup is held open: the claim has come back and the hook has said
+      // no, and the lookup answers only once the caller has changed its mind.
+      let answerLookup!: (to: string[]) => void;
+      jest.spyOn(recipients, 'recipientsFor').mockImplementation(
+        () =>
+          new Promise<string[]>((resolve) => {
+            answerLookup = resolve;
+          }),
+      );
+      let stale = false;
+      const isStale = jest.fn(() => stale);
 
-      const result = await service.dispatch({
+      const pending = service.dispatch({
         event: 'ops.withdrawal.requested',
         occurrenceId: 'withdrawal-stale-2',
-        // Current when the claim came back, overtaken by the time of the send.
-        isStale: () => {
-          asked += 1;
-          return asked >= 2;
-        },
+        isStale,
       });
+      while (answerLookup === undefined) await flush();
+      // Asked once, right after the claim, while the lookup was started.
+      expect(isStale).toHaveBeenCalledTimes(1);
+      stale = true;
+      answerLookup([OPS_MAILBOX]);
+      const result = await pending;
 
-      expect(asked).toBe(2);
+      expect(isStale).toHaveBeenCalledTimes(2);
       expect(result.status).toBe('failed');
       expect(emailService.sendEmail).not.toHaveBeenCalled();
       expect(deliveryModel.updateOne).not.toHaveBeenCalled();
@@ -235,6 +254,133 @@ describe('OpsAlertService', () => {
 
       expect(result.status).toBe('skipped_duplicate');
       expect(isStale).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('a caller that follows the mail transport (onSend)', () => {
+    it('hears started, then accepted, around the send, and before the sent mark is written', async () => {
+      const { service, emailService, deliveryModel } = await buildHarness();
+      const order: string[] = [];
+      deliveryModel.create.mockImplementation(() => {
+        order.push('claim');
+        return Promise.resolve([{}]);
+      });
+      emailService.sendEmail.mockImplementation(() => {
+        order.push('send');
+        return Promise.resolve({ providerMessageId: 'msg-ops-4' });
+      });
+      deliveryModel.updateOne.mockImplementation(() => {
+        order.push('sent mark');
+        return Promise.resolve({ modifiedCount: 1 });
+      });
+
+      const result = await service.dispatch({
+        event: 'ops.withdrawal.requested',
+        occurrenceId: 'withdrawal-send-1',
+        isStale: () => {
+          order.push('stale?');
+          return false;
+        },
+        onSend: (phase) => order.push(phase),
+      });
+
+      expect(result.status).toBe('sent');
+      // `started` comes right after the last stale check and before the call:
+      // nothing is asked of the caller once the mail may be on its way.
+      expect(order).toEqual([
+        'claim',
+        'stale?',
+        'stale?',
+        'started',
+        'send',
+        'accepted',
+        'sent mark',
+      ]);
+    });
+
+    it('hears started, then failed, when the transport refuses, and before the row is marked failed', async () => {
+      const { service, emailService, deliveryModel } = await buildHarness();
+      const order: string[] = [];
+      emailService.sendEmail.mockRejectedValueOnce(
+        new EmailDeliveryError('rate_limited'),
+      );
+      deliveryModel.updateOne.mockImplementation(() => {
+        order.push('failed mark');
+        return Promise.resolve({ modifiedCount: 1 });
+      });
+
+      const result = await service.dispatch({
+        event: 'ops.withdrawal.requested',
+        occurrenceId: 'withdrawal-send-2',
+        onSend: (phase) => order.push(phase),
+      });
+
+      expect(result.status).toBe('failed');
+      expect(order).toEqual(['started', 'failed', 'failed mark']);
+    });
+
+    it('hears nothing about a dispatch that ends before the send', async () => {
+      const { service, deliveryModel, recipients } = await buildHarness();
+      jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+      jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+      const heard: string[] = [];
+      const onSend = (phase: string): number => heard.push(phase);
+
+      // Stale as soon as the claim is back.
+      await service.dispatch({
+        event: 'ops.withdrawal.requested',
+        occurrenceId: 'withdrawal-send-3',
+        isStale: () => true,
+        onSend,
+      });
+      // Another try holds the claim.
+      deliveryModel.create.mockRejectedValueOnce({ code: 11000 });
+      await service.dispatch({
+        event: 'ops.withdrawal.requested',
+        occurrenceId: 'withdrawal-send-4',
+        onSend,
+      });
+      // The admin lookup fails.
+      jest
+        .spyOn(recipients, 'recipientsFor')
+        .mockRejectedValueOnce(new Error('the lookup failed'));
+      await service.dispatch({
+        event: 'ops.withdrawal.requested',
+        occurrenceId: 'withdrawal-send-5',
+        onSend,
+      });
+
+      expect(heard).toEqual([]);
+    });
+
+    it('changes nothing when the hook throws: the mail still goes out, and a refusal is still recorded', async () => {
+      const { service, emailService, deliveryModel } = await buildHarness();
+      jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+      const onSend = (): void => {
+        throw new Error('the hook broke');
+      };
+
+      const sent = await service.dispatch({
+        event: 'ops.withdrawal.requested',
+        occurrenceId: 'withdrawal-send-6',
+        onSend,
+      });
+      emailService.sendEmail.mockRejectedValueOnce(
+        new EmailDeliveryError('rate_limited'),
+      );
+      const refused = await service.dispatch({
+        event: 'ops.withdrawal.requested',
+        occurrenceId: 'withdrawal-send-7',
+        onSend,
+      });
+
+      expect(sent.status).toBe('sent');
+      expect(refused.status).toBe('failed');
+      expect(emailService.sendEmail).toHaveBeenCalledTimes(2);
+      expect(deliveryModel.updateOne).toHaveBeenCalledWith(
+        { idempotency_key: 'ops.withdrawal.requested:email:withdrawal-send-7' },
+        { $set: { status: 'failed', provider_error_kind: 'rate_limited' } },
+      );
     });
   });
 

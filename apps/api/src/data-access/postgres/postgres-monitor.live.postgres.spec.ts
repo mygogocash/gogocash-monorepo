@@ -400,10 +400,12 @@ describeLive(
         await single.query('SELECT 1');
         await untilQuiet(() => seen.length + delivered.length, 600, 8_000);
 
-        // The firing and the recovered occurrence of the window, once each.
-        expect(delivered.length).toBeGreaterThanOrEqual(1);
-        expect(delivered.length).toBeLessThanOrEqual(2);
-        expect(new Set(delivered).size).toBe(delivered.length);
+        // The firing and the resolved occurrence of the window, once each:
+        // the alert that fired is told about, and so is the one it ended on.
+        expect(delivered).toEqual([
+          'pg.pool_exhausted firing:2026-12-12T10:00Z',
+          'pg.pool_exhausted resolved:2026-12-12T10:00Z',
+        ]);
         // The deliveries' own statements moved the alert more often than they
         // delivered it: the feedback this test is about really happened.
         expect(seen.length).toBeGreaterThan(delivered.length + 2);

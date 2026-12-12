@@ -20,7 +20,7 @@ import {
   type AlertLedgerClaimResult,
 } from './alert-ledger.port';
 import { OpsAlertRecipientsService } from './ops-alert-recipients.service';
-import { OpsAlertService } from './ops-alert.service';
+import { OpsAlertService, type OpsAlertResult } from './ops-alert.service';
 import { PostgresAlertDeliveryService } from './postgres-alert-delivery.service';
 
 /**
@@ -35,9 +35,13 @@ const TEN_MINUTES_MS = 10 * 60 * 1000;
 class MemoryLedger extends AlertLedgerPort {
   readonly rows = new Map<string, string>();
   claimCalls = 0;
+  /** Every claim asked for, in order, with the clock when it was asked. */
+  readonly claimLog: { readonly key: string; readonly atMs: number }[] = [];
   /** The next N claims throw, as they do while the database is unreachable. */
   failClaims = 0;
   private gate: Promise<void> | null = null;
+  private sentGate: Promise<void> | null = null;
+  private failedGate: Promise<void> | null = null;
 
   /**
    * A slow database: the next claim is taken at once, but its answer is held
@@ -51,8 +55,27 @@ class MemoryLedger extends AlertLedgerPort {
     return open;
   }
 
+  /** The same for the write that records a send: held until called. */
+  holdNextSentMark(): () => void {
+    let open!: () => void;
+    this.sentGate = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    return open;
+  }
+
+  /** The same for the write that records a refused send. */
+  holdNextFailedMark(): () => void {
+    let open!: () => void;
+    this.failedGate = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    return open;
+  }
+
   claim(row: AlertLedgerClaim): Promise<AlertLedgerClaimResult> {
     this.claimCalls += 1;
+    this.claimLog.push({ key: row.idempotency_key, atMs: Date.now() });
     const answer = this.take(row);
     const gate = this.gate;
     this.gate = null;
@@ -70,14 +93,39 @@ class MemoryLedger extends AlertLedgerPort {
   }
 
   markFailed(idempotencyKey: string, kind: string): Promise<void> {
-    this.rows.set(idempotencyKey, `failed:${kind}`);
-    return Promise.resolve();
+    const gate = this.failedGate;
+    this.failedGate = null;
+    const write = (): Promise<void> => {
+      this.rows.set(idempotencyKey, `failed:${kind}`);
+      return Promise.resolve();
+    };
+    return gate ? gate.then(write) : write();
   }
 
   markSent(idempotencyKey: string): Promise<void> {
-    this.rows.set(idempotencyKey, 'sent');
-    return Promise.resolve();
+    const gate = this.sentGate;
+    this.sentGate = null;
+    const write = (): Promise<void> => {
+      this.rows.set(idempotencyKey, 'sent');
+      return Promise.resolve();
+    };
+    return gate ? gate.then(write) : write();
   }
+}
+
+/**
+ * The next send to the mail transport is accepted only once the returned
+ * function is called, as it is while the provider is slow to answer.
+ */
+function holdNextSend(sendEmail: jest.Mock): () => void {
+  let open!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  sendEmail.mockImplementationOnce(() =>
+    gate.then(() => ({ providerMessageId: 'msg-late' })),
+  );
+  return open;
 }
 
 /**
@@ -545,17 +593,42 @@ describe('Postgres monitor alerts through OpsAlertService (#6431)', () => {
       expect(jest.getTimerCount()).toBe(0);
     });
 
-    it('stops retrying when the module is destroyed', async () => {
+    it('stops retrying when the module is destroyed, and leaves no timer behind', async () => {
       harness = await buildHarness();
       harness.ledger.failClaims = 99;
 
       harness.monitor.recordComputeRestart({ reason: '57P01' });
       await until(() => harness.ledger.claimCalls === 1);
+      // The failed claim has scheduled its retry: that is the one timer left.
+      await until(() => jest.getTimerCount() === 1);
       harness.delivery.onModuleDestroy();
+      expect(jest.getTimerCount()).toBe(0);
 
       await jest.advanceTimersByTimeAsync(3_600_000);
       expect(harness.ledger.claimCalls).toBe(1);
+    });
+
+    it('schedules no retry for a delivery that fails after the module was destroyed', async () => {
+      harness = await buildHarness();
+      let fail!: (error: Error) => void;
+      const dispatch = jest
+        .spyOn(harness.opsAlerts, 'dispatch')
+        .mockImplementationOnce(
+          () =>
+            new Promise<OpsAlertResult>((_resolve, reject) => {
+              fail = reject;
+            }),
+        );
+
+      harness.monitor.recordComputeRestart({ reason: '57P01' });
+      await until(() => dispatch.mock.calls.length === 1);
+      harness.delivery.onModuleDestroy();
+      fail(new Error('the database went away with the module'));
+      await settle();
+
       expect(jest.getTimerCount()).toBe(0);
+      await jest.advanceTimersByTimeAsync(3_600_000);
+      expect(dispatch).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -750,10 +823,34 @@ describe('Postgres monitor alerts through OpsAlertService (#6431)', () => {
         expect.stringContaining('Database alert'),
       ]);
     });
+
+    it('starts no delivery that was still queued when the module was destroyed', async () => {
+      harness = await buildHarness();
+      const answer = harness.ledger.holdNextClaim();
+
+      alert.raise(harness.monitor);
+      await until(() => harness.ledger.claimCalls === 1);
+      // The recovery queues behind the firing email, which waits on the ledger.
+      alert.clear(harness.monitor);
+      await settle();
+      harness.delivery.onModuleDestroy();
+      answer();
+      await settle();
+
+      // The delivery already under way finishes; the queued one never starts.
+      expect(harness.ledger.claimCalls).toBe(1);
+      expect(subjectsSent()).toEqual([
+        expect.stringContaining('Database alert'),
+      ]);
+    });
   });
 
   describe('when a database call never answers', () => {
     const alert = ALERTS[4]; // pg.compute_restart
+    /** The ledger rows of the one ten minute window these tests run in. */
+    const WINDOW = '2026-12-12T10:00Z';
+    const FIRING = `pg.compute_restart:email:firing:${WINDOW}`;
+    const RESOLVED = `pg.compute_restart:email:resolved:${WINDOW}`;
 
     beforeEach(() => {
       jest.useFakeTimers({ doNotFake: ['setImmediate', 'nextTick'] });
@@ -791,7 +888,9 @@ describe('Postgres monitor alerts through OpsAlertService (#6431)', () => {
       // the recovered one, so it is dropped, and its claim stays.
       answer();
       await until(() =>
-        warn.mock.calls.some((call) => String(call[0]).includes('overtaken')),
+        warn.mock.calls.some((call) =>
+          String(call[0]).includes('marked stale'),
+        ),
       );
       await settle();
       expect(harness.sendEmail).toHaveBeenCalledTimes(1);
@@ -807,7 +906,7 @@ describe('Postgres monitor alerts through OpsAlertService (#6431)', () => {
       expect(jest.getTimerCount()).toBe(0);
     });
 
-    it('still sends from an abandoned delivery that nothing has overtaken, and only once', async () => {
+    it('sends nothing from an abandoned delivery that wakes up late, and its retry sends the alert once under a new ledger row', async () => {
       harness = await buildHarness();
       jest.spyOn(Logger.prototype, 'error').mockImplementation();
       const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
@@ -818,23 +917,249 @@ describe('Postgres monitor alerts through OpsAlertService (#6431)', () => {
       await jest.advanceTimersByTimeAsync(180_000);
       expect(harness.sendEmail).not.toHaveBeenCalled();
 
-      // Nothing newer exists for this alert, so the late answer still sends.
+      // Given up on, the stalled delivery is finished, even though nothing
+      // newer exists for this alert: it is the retry that sends, so there is
+      // never a second delivery that could send the same notice.
       answer();
+      await until(() =>
+        warn.mock.calls.some((call) =>
+          String(call[0]).includes('marked stale'),
+        ),
+      );
+      await settle();
+      expect(harness.sendEmail).not.toHaveBeenCalled();
+
+      await jest.advanceTimersByTimeAsync(20_000);
       await until(() => harness.sendEmail.mock.calls.length === 1);
       expect(subjectsSent()).toEqual([
         expect.stringContaining('Database alert'),
       ]);
+      expect(
+        (harness.sendEmail.mock.calls[0][0] as { idempotencyKey: string })
+          .idempotencyKey,
+      ).toBe(`${FIRING}:retry1`);
+      expect(Object.fromEntries(harness.ledger.rows)).toEqual({
+        [FIRING]: 'claimed',
+        [`${FIRING}:retry1`]: 'sent',
+      });
 
-      // Its retry finds the claim the stalled try took and sends nothing more.
+      // Nothing more follows: the occurrence is settled.
       await jest.advanceTimersByTimeAsync(3_600_000);
       expect(harness.sendEmail).toHaveBeenCalledTimes(1);
       expect(harness.ledger.claimCalls).toBe(2);
+      expect(jest.getTimerCount()).toBe(0);
+    });
+
+    it.each(['before', 'after'] as const)(
+      'still sends the firing notice when the alert fires again in the same ten minutes, whether the stalled claim answers %s the second firing',
+      async (answersWhen) => {
+        harness = await buildHarness();
+        jest.spyOn(Logger.prototype, 'error').mockImplementation();
+        const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
+        const answer = harness.ledger.holdNextClaim();
+        const wasDropped = (): boolean =>
+          warn.mock.calls.some((call) =>
+            String(call[0]).includes('marked stale'),
+          );
+
+        alert.raise(harness.monitor);
+        await until(() => harness.ledger.claimCalls === 1);
+        alert.clear(harness.monitor);
+        await settle();
+        // The firing claim is given up on, and the recovered email goes ahead.
+        await jest.advanceTimersByTimeAsync(180_000);
+        await until(() => harness.sendEmail.mock.calls.length === 1);
+        expect(subjectsSent()).toEqual([
+          expect.stringContaining('Database recovered'),
+        ]);
+
+        if (answersWhen === 'before') {
+          answer();
+          await until(wasDropped);
+        }
+        // The alert fires again inside the same ten minutes: the same
+        // occurrence as the one that was given up on, and the mailbox's last
+        // word so far is that it recovered.
+        alert.raise(harness.monitor);
+        await settle();
+        if (answersWhen === 'after') {
+          answer();
+          await until(wasDropped);
+        }
+
+        // The retry of the firing notice. The row the stalled claim may have
+        // taken must not turn it into a duplicate that sends nothing.
+        await jest.advanceTimersByTimeAsync(20_000);
+        await until(() => harness.sendEmail.mock.calls.length === 2);
+        expect(subjectsSent()).toEqual([
+          expect.stringContaining('Database recovered'),
+          expect.stringContaining('Database alert'),
+        ]);
+        expect(Object.fromEntries(harness.ledger.rows)).toEqual({
+          [FIRING]: 'claimed',
+          [RESOLVED]: 'sent',
+          [`${FIRING}:retry1`]: 'sent',
+        });
+
+        await jest.advanceTimersByTimeAsync(3_600_000);
+        expect(harness.sendEmail).toHaveBeenCalledTimes(2);
+        expect(jest.getTimerCount()).toBe(0);
+      },
+    );
+
+    it('keeps the next delivery behind a firing email that is still with the mail transport at three minutes', async () => {
+      harness = await buildHarness();
+      const error = jest.spyOn(Logger.prototype, 'error').mockImplementation();
+      jest.spyOn(Logger.prototype, 'warn').mockImplementation();
+      const accept = holdNextSend(harness.sendEmail);
+      const markSent = harness.ledger.holdNextSentMark();
+
+      alert.raise(harness.monitor);
+      await until(() => harness.sendEmail.mock.calls.length === 1);
+      alert.clear(harness.monitor);
+      await settle();
+      // The deadline passes with the mail in flight. The recovered email must
+      // not overtake it, or the mailbox ends on "firing".
+      await jest.advanceTimersByTimeAsync(180_000);
+      await settle();
+      expect(harness.sendEmail).toHaveBeenCalledTimes(1);
+
+      // The transport takes the mail, and the recovered email goes at once,
+      // although the ledger has not recorded the first one: only the transport
+      // is waited for, and no time has to pass.
+      accept();
+      await until(() => harness.sendEmail.mock.calls.length === 2);
+      expect(subjectsSent()).toEqual([
+        expect.stringContaining('Database alert'),
+        expect.stringContaining('Database recovered'),
+      ]);
+      markSent();
+      await settle();
+      expect(Object.fromEntries(harness.ledger.rows)).toEqual({
+        [FIRING]: 'sent',
+        [RESOLVED]: 'sent',
+      });
+      // Nothing was given up on, so no later retry or claim follows.
+      expect(error).not.toHaveBeenCalled();
+      await jest.advanceTimersByTimeAsync(3_600_000);
+      expect(harness.ledger.claimCalls).toBe(2);
+      expect(jest.getTimerCount()).toBe(0);
+    });
+
+    it('lets the next delivery go ahead once the mail transport has been silent for another 30 seconds, and never sends the alert twice', async () => {
+      harness = await buildHarness();
+      const error = jest.spyOn(Logger.prototype, 'error').mockImplementation();
+      jest.spyOn(Logger.prototype, 'warn').mockImplementation();
+      const accept = holdNextSend(harness.sendEmail);
+
+      alert.raise(harness.monitor);
+      await until(() => harness.sendEmail.mock.calls.length === 1);
+      alert.clear(harness.monitor);
+      await settle();
+      await jest.advanceTimersByTimeAsync(180_000);
+      await settle();
+      expect(harness.sendEmail).toHaveBeenCalledTimes(1);
+
+      await jest.advanceTimersByTimeAsync(30_000);
+      await until(() => harness.sendEmail.mock.calls.length === 2);
+      expect(subjectsSent()).toEqual([
+        expect.stringContaining('Database alert'),
+        expect.stringContaining('Database recovered'),
+      ]);
+      expect(error).toHaveBeenCalledWith(
+        expect.stringContaining('still waiting on the mail transport'),
+      );
+
+      // The transport answers at last. The firing mail was sent exactly once,
+      // and its occurrence keeps the row it claimed: no retry sends it again.
+      accept();
+      await settle();
+      await jest.advanceTimersByTimeAsync(3_600_000);
+      expect(harness.sendEmail).toHaveBeenCalledTimes(2);
+      expect(harness.ledger.claimCalls).toBe(2);
+      expect(
+        Object.keys(Object.fromEntries(harness.ledger.rows)).sort(),
+      ).toEqual([FIRING, RESOLVED]);
+      expect(jest.getTimerCount()).toBe(0);
+    });
+
+    it('does not hold the next delivery for a sent mark that hangs once the transport has taken the mail', async () => {
+      harness = await buildHarness();
+      jest.spyOn(Logger.prototype, 'error').mockImplementation();
+      jest.spyOn(Logger.prototype, 'warn').mockImplementation();
+      const markSent = harness.ledger.holdNextSentMark();
+
+      alert.raise(harness.monitor);
+      await until(() => harness.sendEmail.mock.calls.length === 1);
+      alert.clear(harness.monitor);
+      await settle();
+      // Exactly at the deadline, with no grace to wait out: the mail is taken,
+      // and only the ledger write is outstanding.
+      await jest.advanceTimersByTimeAsync(180_000);
+      await until(() => harness.sendEmail.mock.calls.length === 2);
+      expect(subjectsSent()).toEqual([
+        expect.stringContaining('Database alert'),
+        expect.stringContaining('Database recovered'),
+      ]);
+
+      markSent();
+      await settle();
+      expect(harness.ledger.rows.get(FIRING)).toBe('sent');
+    });
+
+    it('does not retry, or claim again, an alert the transport accepted while the sent mark hangs', async () => {
+      harness = await buildHarness();
+      jest.spyOn(Logger.prototype, 'error').mockImplementation();
+      const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
+      const markSent = harness.ledger.holdNextSentMark();
+
+      alert.raise(harness.monitor);
+      await until(() => harness.sendEmail.mock.calls.length === 1);
+      // The alert stays firing, so a retry would find it current. The mail is
+      // on its way, so there is nothing to retry: no second claim, and no
+      // warning that a claim was found.
+      await jest.advanceTimersByTimeAsync(3_600_000);
+      expect(harness.ledger.claimCalls).toBe(1);
+      expect(harness.sendEmail).toHaveBeenCalledTimes(1);
+      expect(
+        warn.mock.calls.some((call) =>
+          String(call[0]).includes('was already claimed when retried'),
+        ),
+      ).toBe(false);
+      expect(jest.getTimerCount()).toBe(0);
+
+      markSent();
+      await settle();
+      expect(harness.ledger.rows.get(FIRING)).toBe('sent');
+    });
+
+    it('keeps the row of a send the transport refused while the failed mark hangs, so its retry sends nothing more', async () => {
+      harness = await buildHarness();
+      jest.spyOn(Logger.prototype, 'error').mockImplementation();
+      const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
+      harness.sendEmail.mockRejectedValueOnce(new Error('refused'));
+      const markFailed = harness.ledger.holdNextFailedMark();
+
+      alert.raise(harness.monitor);
+      await until(() => harness.sendEmail.mock.calls.length === 1);
+      // The refusal may still have been delivered (`network`, `provider_error`),
+      // so the retry must find the same row and stop there, not ask for a new
+      // one and send again.
+      await jest.advanceTimersByTimeAsync(3_600_000);
+      expect(harness.sendEmail).toHaveBeenCalledTimes(1);
+      expect(harness.ledger.claimLog.map((claim) => claim.key)).toEqual([
+        FIRING,
+        FIRING,
+      ]);
       expect(
         warn.mock.calls.some((call) =>
           String(call[0]).includes('was already claimed when retried'),
         ),
       ).toBe(true);
       expect(jest.getTimerCount()).toBe(0);
+
+      markFailed();
+      await settle();
     });
   });
 
@@ -880,6 +1205,7 @@ describe('Postgres monitor alerts through OpsAlertService (#6431)', () => {
 
       // A failing claim still runs on the pool, so each try raises and clears
       // the pool alert, and each of those is a new event to deliver.
+      const startedAtMs = Date.now();
       await pool.use();
       await until(() => ledger.claimCalls >= 1);
       for (let round = 0; round < 10; round += 1) await settle();
@@ -893,8 +1219,22 @@ describe('Postgres monitor alerts through OpsAlertService (#6431)', () => {
         await jest.advanceTimersByTimeAsync(10_000);
         await settle();
       }
-      // One try and three retries for each of the two occurrences, at most.
-      expect(ledger.claimCalls).toBeLessThanOrEqual(8);
+      // The occurrence the alert ends on (the resolved one) is tried again 20
+      // seconds, 90 seconds and 5 minutes after the try before, and then given
+      // up. The firing occurrence made its first try only: its retry found
+      // that the alert had moved on, and sent nothing.
+      expect(
+        ledger.claimLog.map((claim) => [
+          claim.key.split(':email:')[1],
+          claim.atMs - startedAtMs,
+        ]),
+      ).toEqual([
+        ['firing:2026-12-12T10:00Z', 0],
+        ['resolved:2026-12-12T10:00Z', 0],
+        ['resolved:2026-12-12T10:00Z', 20_000],
+        ['resolved:2026-12-12T10:00Z', 110_000],
+        ['resolved:2026-12-12T10:00Z', 410_000],
+      ]);
       expect(harness.sendEmail).not.toHaveBeenCalled();
       expect(jest.getTimerCount()).toBe(0);
 
