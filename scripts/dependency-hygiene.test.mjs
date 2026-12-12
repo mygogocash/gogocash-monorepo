@@ -1239,8 +1239,8 @@ test("lockfile > unzipper > every copy is >= 0.12.5 and exceljs override pins 0.
 // kept its own nested 7.8.0 while the api already used 7.9.1. The
 // mongoose@9.12.3 override moves mongoose onto that same 7.9.1 copy.
 test("lockfile > mongodb > every copy is >= 7.9.0 and the mongoose override pins 7.9.1 (Dependabot #267, GHSA-c5cf-gf4q-92vj)", () => {
-  const stale = lockEntriesFor("mongodb").filter(
-    ({ version }) => compareVersions(version, "7.9.0") < 0,
+  const stale = lockEntriesFor("mongodb").filter(({ version }) =>
+    isBelowStableRelease(version, "7.9.0"),
   );
   assert.deepEqual(
     stale,
@@ -1248,6 +1248,9 @@ test("lockfile > mongodb > every copy is >= 7.9.0 and the mongoose override pins
     "mongodb below 7.9.0 (GHSA-c5cf-gf4q-92vj, OIDC ENVIRONMENT confusion). Keep the mongoose@9.12.3 override and regenerate package-lock.json (see Dependabot #267)",
   );
   assert.equal(manifest.overrides?.["mongoose@9.12.3"]?.mongodb, "7.9.1");
+  // A 7.9.0 prerelease still carries the flaw; the floor must reject it.
+  assert.equal(isBelowStableRelease("7.9.0-rc.1", "7.9.0"), true);
+  assert.equal(isBelowStableRelease("7.9.1", "7.9.0"), false);
 });
 
 // Dependabot #264/#265/#266 (GHSA-4x64-245j-54h4, GHSA-2xp8-p559-r942,
