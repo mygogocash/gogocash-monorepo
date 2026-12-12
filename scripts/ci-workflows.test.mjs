@@ -1867,12 +1867,16 @@ test('api · tests: only the join installs one workspace, the api, from the same
   // 90 s for the whole monorepo.
   const setup = read(SETUP);
   assert.match(setup, /^ {2}workspace:\n(?: {4}.+\n)*? {4}default:\s*""\s*$/m, 'workspace must default to empty: the whole monorepo');
+  // Both pins read the install step itself: the input moved to any other step
+  // would leave the join on the full install, about a minute slower.
+  const install = compositeSteps(setup).find((step) => stepTitle(step) === 'Install (root, workspace-aware)');
+  assert.ok(install, 'the composite must have its install step');
   assert.match(
-    setup,
+    install,
     /^ {6}run: npm ci --include=dev \$\{INSTALL_WORKSPACE:\+--workspace="\$INSTALL_WORKSPACE" --ignore-scripts\}$/m,
     'an empty workspace must run the plain npm ci --include=dev',
   );
-  assert.match(setup, /^ {8}INSTALL_WORKSPACE: \$\{\{ inputs\.workspace \}\}$/m);
+  assert.match(install, /^ {8}INSTALL_WORKSPACE: \$\{\{ inputs\.workspace \}\}$/m, 'the install step must read the input');
   const users = activeSteps()
     .filter(({ step }) => usesSetup(step) && setupStepInputs(step).workspace !== undefined)
     .map((place) => `${placeOf(place)} -> ${setupStepInputs(place.step).workspace}`);
