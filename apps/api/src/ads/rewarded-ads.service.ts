@@ -566,7 +566,12 @@ export class RewardedAdsService {
         CALLBACK_REFUSALS,
       );
       if (credit !== 'paid') {
-        return this.refusedCallback(permit.permit_id, credit, now);
+        return this.refusedCallback(
+          permit.permit_id,
+          idempotencyKey,
+          credit,
+          now,
+        );
       }
       await this.markSettled(permit.permit_id, now);
       return { ok: true, minted: true, replay: true };
@@ -614,7 +619,12 @@ export class RewardedAdsService {
           CALLBACK_REFUSALS,
         );
         if (credit !== 'paid') {
-          return this.refusedCallback(current.permit_id, credit, now);
+          return this.refusedCallback(
+            current.permit_id,
+            idempotencyKey,
+            credit,
+            now,
+          );
         }
         await this.markSettled(current.permit_id, now);
         return { ok: true, minted: true, replay: true };
@@ -630,7 +640,12 @@ export class RewardedAdsService {
       CALLBACK_REFUSALS,
     );
     if (credit !== 'paid') {
-      return this.refusedCallback(permit.permit_id, credit, now);
+      return this.refusedCallback(
+        permit.permit_id,
+        idempotencyKey,
+        credit,
+        now,
+      );
     }
     await this.markSettled(permit.permit_id, now);
     return { ok: true, minted: true };
@@ -646,14 +661,27 @@ export class RewardedAdsService {
    * answered as final only once its mark is stored (#9095 review): a retry
    * and the sweep read it back. A merge or a missing member cannot be undone
    * and a retry refuses it again, so that mark stays best effort.
+   *
+   * Only the first mark of a permit stays. When the member cancelled the
+   * deletion and Google's retry of the same ad paid and marked the permit
+   * before this refusal's mark, the mark changes nothing and the ad is paid:
+   * the points under the permit's `key` are read after the mark, and the
+   * callback answers the paid replay, logged without ids, not the refusal.
+   * A failed read answers an error: Google retries, and the retry answers
+   * from what is stored.
    */
   private async refusedCallback(
     permitId: string,
+    key: string | undefined,
     reason: Exclude<LockedCredit, 'paid'>,
     now: Date,
   ): Promise<RewardedAdSsvResult> {
     if (reason === 'member_closed') {
       await this.storeRefusal(permitId, reason, now);
+      if (key && (await this.double.pointsWrittenUnder(key))) {
+        this.logger.warn(`rewarded_ads_ssv_refusal_overtaken reason=${reason}`);
+        return { ok: true, minted: true, replay: true };
+      }
     } else {
       await this.markSettled(permitId, now, reason);
     }
@@ -866,9 +894,12 @@ export class RewardedAdsService {
    * replays first. A quest double paid here whose member was merged before
    * its reversal check could be trusted is marked final too
    * (`double_reversal_unverified`): its points stand, logged for review.
-   * A refusal a retried callback stored after the run read the permit stands
-   * (#9095 review): nothing is written over it, even for a member open again
-   * by then, and the callback has logged it already.
+   * A refusal a retried callback stored before this re-read stands (#9095
+   * review): nothing is written over it, even for a member open again by
+   * then, and the callback has logged it already. The re-read is not under
+   * the member lock, so a refusal stored after it, by a deletion then
+   * cancelled before the locked write, is still paid over: the residual the
+   * runbook names.
    */
   private async settlePermit(
     permit: StoredRewardedAdPermit,
@@ -1002,7 +1033,12 @@ export class RewardedAdsService {
       CALLBACK_REFUSALS,
     );
     if (credit !== 'paid') {
-      return this.refusedCallback(permit.permit_id, credit, now);
+      return this.refusedCallback(
+        permit.permit_id,
+        grant.doubleLedgerKey,
+        credit,
+        now,
+      );
     }
     const unverified =
       grant.source === 'quest_task' &&
@@ -1036,7 +1072,7 @@ export class RewardedAdsService {
     if (repaid === 'reversal_unverified') {
       this.logger.error('rewarded_ads_double_reversal_unverified');
     } else if (repaid !== 'paid') {
-      return this.refusedCallback(permit.permit_id, repaid, now);
+      return this.refusedCallback(permit.permit_id, key, repaid, now);
     }
     await this.markSettled(
       permit.permit_id,

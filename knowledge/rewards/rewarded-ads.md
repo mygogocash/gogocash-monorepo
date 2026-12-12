@@ -124,12 +124,22 @@ consumed permit that paid nothing, and Google's retry was answered
   delivery decides again, as a first delivery arriving then would, so a member
   who cancelled the deletion by then is paid. A merge or a missing member
   cannot be undone and a retry refuses it again, so that mark stays best
-  effort. The sweep reads the stored refusal again just before its write: a
-  refusal a retried callback stored after the run read the permit stands, is
-  counted `final` and logged
+  effort. Only a permit's first mark stays: when the member cancelled the
+  deletion and Google's retry of the same ad paid and marked the permit
+  before the refused delivery's mark, that mark changes nothing. So after
+  storing a closed refusal the callback reads the permit's key in the ledger.
+  When the points are there, it answers the paid replay (`minted: true`,
+  `replay: true`), logged without ids as
+  `rewarded_ads_ssv_refusal_overtaken reason=member_closed`, never as
+  `rewarded_ads_ssv_unpaid`. The sweep reads the stored refusal again just
+  before its write: a refusal a retried callback stored before that read
+  stands, is counted `final` and logged
   `rewarded_ads_settlement_refusal_stands reason=<reason>` (the callback
-  logged the refusal already). What remains is a deletion cancelled in the
-  milliseconds between that read and the locked write.
+  logged the refusal already). What remains, in the sweep and in two
+  deliveries of one ad that race, is a deletion cancelled in the milliseconds
+  between a refusal check and the locked write: the refusal is stored and the
+  points are written too. Closing it needs the stored refusal read inside the
+  locked point write.
 - Only an ad whose points were written reads as granted (founder's
   server-only rule, 12 Dec 2026, #9095). The status's `lastGrantAt` is the
   last consumed permit with a settle mark and no reason (or

@@ -900,6 +900,130 @@ describe('rewarded-ad points settlement (C1)', () => {
         );
       });
     });
+
+    describe('a closed refusal another delivery overtook (#9095 review)', () => {
+      const PAID_REPLAY = { ok: true, minted: true, replay: true };
+
+      /**
+       * The refused delivery's mark waits while the member cancels the
+       * deletion and Google's retry of the same ad pays and marks the permit
+       * first. Then the waiting mark runs, and matches no row.
+       */
+      const overtakeMark = (
+        h: ReturnType<typeof makeHarness>,
+        permitId: string,
+        tx: string,
+      ) => {
+        const retry: { answer?: unknown } = {};
+        const realMark = h.permits.markSettled.bind(h.permits);
+        jest
+          .spyOn(h.permits, 'markSettled')
+          .mockImplementationOnce(async (...args) => {
+            h.store.members.closed.delete(USER);
+            retry.answer = await h.ssv(permitId, tx);
+            return realMark(...args);
+          });
+        return retry;
+      };
+
+      const quietLogs = () => ({
+        error: jest
+          .spyOn(Logger.prototype, 'error')
+          .mockImplementation(() => undefined),
+        warn: jest
+          .spyOn(Logger.prototype, 'warn')
+          .mockImplementation(() => undefined),
+      });
+
+      it('answers a daily bonus the retry paid as paid, not refused, and logs no unpaid line', async () => {
+        process.env.REWARDED_ADS_POINTS = '3';
+        const { error, warn } = quietLogs();
+        const h = makeHarness();
+        const { permitId } = await h.service.issuePermit(
+          USER,
+          'daily_bonus',
+          NOW,
+        );
+        h.store.members.closed.add(USER);
+        const retry = overtakeMark(h, permitId, 'tx-1');
+
+        await expect(h.ssv(permitId, 'tx-1')).resolves.toEqual(PAID_REPLAY);
+        expect(retry.answer).toEqual(PAID_REPLAY);
+        expect(adRows(h.store)).toEqual([
+          expect.objectContaining({ point: 3, idempotency_key: 'ssv:tx-1' }),
+        ]);
+        // The retry's mark came first and stays: paid, with no reason.
+        expect(permitRow(h.store, permitId)?.points_settled_at).toEqual(NOW);
+        expect(permitRow(h.store, permitId)?.points_settled_reason).toBe(
+          undefined,
+        );
+        expect(warn).toHaveBeenCalledWith(
+          'rewarded_ads_ssv_refusal_overtaken reason=member_closed',
+        );
+        expect(error).not.toHaveBeenCalledWith(
+          'rewarded_ads_ssv_unpaid reason=member_closed',
+        );
+        expect(logged(warn)).not.toMatch(new RegExp(`${USER}|${permitId}`));
+        await expect(h.service.getStatus(USER, NOW)).resolves.toMatchObject({
+          lastGrantAt: NOW.toISOString(),
+        });
+        await expect(
+          h.service.settleUnsettledPermits(
+            new Date(NOW.getTime() + 30 * MINUTE),
+          ),
+        ).resolves.toEqual(NONE);
+        expect(adRows(h.store)).toHaveLength(1);
+      });
+
+      it('answers a double the retry paid as paid, on its first delivery and on a replay', async () => {
+        process.env.REWARDED_ADS_DOUBLE_ENABLED = '1';
+        const { error, warn } = quietLogs();
+
+        const first = makeHarness();
+        seedCheckinPoints(first.store);
+        const { permitId } = await first.service.issuePermit(
+          USER,
+          'double_reward',
+          NOW,
+          { source: 'daily_checkin' },
+        );
+        first.store.members.closed.add(USER);
+        const firstRetry = overtakeMark(first, permitId, 'tx-1');
+        await expect(first.ssv(permitId, 'tx-1')).resolves.toEqual(PAID_REPLAY);
+        expect(firstRetry.answer).toEqual(PAID_REPLAY);
+        expect(doubleRows(first.store)).toEqual([
+          expect.objectContaining({ idempotency_key: DOUBLE_KEY }),
+        ]);
+
+        // A double the callback consumed but never paid: Google's replay.
+        const replay = makeHarness();
+        seedConsumedDouble(replay.store, { at: ago(5), points: 20 });
+        replay.store.members.closed.add(USER);
+        const replayRetry = overtakeMark(replay, 'double-1', 'tx-double');
+        await expect(replay.ssv('double-1', 'tx-double')).resolves.toEqual(
+          PAID_REPLAY,
+        );
+        expect(replayRetry.answer).toEqual(PAID_REPLAY);
+        expect(doubleRows(replay.store)).toEqual([
+          expect.objectContaining({ point: 20, idempotency_key: DOUBLE_KEY }),
+        ]);
+
+        for (const h of [first, replay]) {
+          const id = h === first ? permitId : 'double-1';
+          expect(permitRow(h.store, id)?.points_settled_reason).toBe(undefined);
+        }
+        expect(
+          warn.mock.calls.filter(
+            ([line]) =>
+              line ===
+              'rewarded_ads_ssv_refusal_overtaken reason=member_closed',
+          ),
+        ).toHaveLength(2);
+        expect(error).not.toHaveBeenCalledWith(
+          'rewarded_ads_ssv_unpaid reason=member_closed',
+        );
+      });
+    });
   });
 
   describe('the settlement sweep', () => {
