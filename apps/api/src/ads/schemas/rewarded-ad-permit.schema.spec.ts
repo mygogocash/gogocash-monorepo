@@ -40,13 +40,15 @@ describe('RewardedAdPermitSchema', () => {
   });
 
   it("declares the settlement sweep's page-read index: its equality fields, then its sort (#9046 review)", () => {
-    const unsettled = RewardedAdPermitSchema.indexes().find(
+    const unsettled = RewardedAdPermitSchema.indexes().filter(
       ([, options]) =>
         (options as { name?: string }).name ===
         'idx_rewarded_ad_permit_unsettled',
     );
-    expect(unsettled).toBeDefined();
-    const [fields, options] = unsettled as [
+    // Exactly one declaration under this name, so the key order checked
+    // below is the one that is built.
+    expect(unsettled).toHaveLength(1);
+    const [fields, options] = unsettled[0] as [
       Record<string, unknown>,
       { unique?: boolean; partialFilterExpression?: unknown },
     ];
