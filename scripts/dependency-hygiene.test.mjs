@@ -279,14 +279,28 @@ test("bun policy > every package allowed to run install scripts is pinned to a r
   }
 });
 
-test("bun policy > every locked copy of a package that may run install scripts is a version allowScripts approved", () => {
-  // trustedDependencies holds names only, so Bun runs the install script of ANY locked version
-  // of these packages, where npm runs only the versions allowScripts pins. Keeping every locked
-  // copy inside the pinned set closes that difference for everything that reaches main: a bump,
-  // or a second copy at another version, cannot land unless allowScripts moves in the same commit.
-  const installed = installedVersions();
+// Each lock entry filed under every name it can be trusted by: the folder it sits in and, for an
+// npm alias ("other": "npm:re2@1"), the real package name its entry carries. Bun may trust either.
+function lockedVersionsByName(packages) {
+  const byName = new Map();
+  const add = (name, version) => {
+    if (!byName.has(name)) byName.set(name, new Set());
+    byName.get(name).add(version);
+  };
+  for (const [path, meta] of Object.entries(packages ?? {})) {
+    const at = path.lastIndexOf("node_modules/");
+    if (at === -1 || !meta?.version) continue;
+    add(path.slice(at + "node_modules/".length), meta.version);
+    if (meta.name) add(meta.name, meta.version);
+  }
+  return byName;
+}
+
+// "name@version" for each locked copy of a package allowScripts lets run that allowScripts did not pin.
+function unapprovedTrustedCopies(packages, allowScripts) {
+  const locked = lockedVersionsByName(packages);
   const unapproved = [];
-  for (const [key, run] of Object.entries(manifest.allowScripts)) {
+  for (const [key, run] of Object.entries(allowScripts)) {
     if (run !== true) continue;
     const name = packageNameOfAllowScriptsKey(key);
     const approved = new Set(
@@ -295,14 +309,43 @@ test("bun policy > every locked copy of a package that may run install scripts i
         .split("||")
         .map((version) => version.trim()),
     );
-    for (const version of installed.get(name) ?? []) {
+    for (const version of locked.get(name) ?? []) {
       if (!approved.has(version)) unapproved.push(`${name}@${version}`);
     }
   }
+  return unapproved;
+}
+
+test("bun policy > every locked copy of a package that may run install scripts is a version allowScripts approved", () => {
+  // trustedDependencies holds names only, so Bun runs the install script of ANY locked version
+  // of these packages, where npm runs only the versions allowScripts pins. Keeping every locked
+  // copy inside the pinned set closes that difference for everything that reaches main: a bump,
+  // or a second copy at another version, cannot land unless allowScripts moves in the same commit.
   assert.deepEqual(
-    unapproved,
+    unapprovedTrustedCopies(lock.packages, manifest.allowScripts),
     [],
     "package-lock.json locks a version of a trusted package that allowScripts does not approve: Bun would run its install script. Review the new version's scripts, then move the allowScripts key in the same commit",
+  );
+});
+
+test("bun policy > the locked-copy check also sees nested copies and npm aliases of a trusted package", () => {
+  const allowScripts = { "re2@1.26.1": true, workerd: false };
+  const root = { "node_modules/re2": { version: "1.26.1" } };
+  assert.deepEqual(unapprovedTrustedCopies(root, allowScripts), []);
+  assert.deepEqual(
+    unapprovedTrustedCopies({ ...root, "node_modules/a/node_modules/re2": { version: "1.27.0" } }, allowScripts),
+    ["re2@1.27.0"],
+    "a nested copy",
+  );
+  assert.deepEqual(
+    unapprovedTrustedCopies({ ...root, "node_modules/other": { name: "re2", version: "1.27.0" } }, allowScripts),
+    ["re2@1.27.0"],
+    "an alias: the folder is not named re2, the entry's name is",
+  );
+  assert.deepEqual(
+    unapprovedTrustedCopies({ ...root, "node_modules/re2-alias": { name: "re2", version: "1.26.1" } }, allowScripts),
+    [],
+    "an alias at the approved version passes",
   );
 });
 
