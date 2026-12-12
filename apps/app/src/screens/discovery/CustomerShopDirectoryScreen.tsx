@@ -35,6 +35,7 @@ import { useBottomNavHosted, useSuppressHostedBottomNav } from "@mobile/navigati
 import { useScreenFocused } from "@mobile/navigation/useScreenFocused";
 import { isDesignMixOn } from "@mobile/design/designMix";
 import { ShopsGuide } from "@mobile/screens/guide/shops/ShopsGuide";
+import { useGuideDirectorySheet } from "@mobile/screens/guide/shops/guideDirectorySheet";
 import { useXtraShopsPage } from "@mobile/account/useXtraShopsPage";
 import { bottomNavScrollProps } from "@mobile/components/bottomNavScrollCollapse";
 import { MotionPressable } from "@mobile/components/MotionPressable";
@@ -93,6 +94,9 @@ export function CustomerShopDirectoryScreen() {
   const shopsGuide = !homeLayout.isDesktop && isDesignMixOn("guideShops");
   const screenFocused = useScreenFocused();
   useSuppressHostedBottomNav(shopsGuide && screenFocused);
+  // The guide's open sheet sits above the layout switch: the guide draws only below the
+  // desktop line (1024), so a crossing unmounts it, and a sheet left open is open again on return.
+  const sortSheet = useGuideDirectorySheet();
   const desktopFooterHorizontalOffset = getDesktopShellOffset(width);
   const webmcp = useWebMcpSnapshot();
   const [searchQuery, setSearchQuery] = useState("");
@@ -579,6 +583,7 @@ export function CustomerShopDirectoryScreen() {
         page={currentPage}
         query={searchQuery}
         refreshing={refreshing}
+        sheetState={sortSheet}
         sort={sortBy}
         status={shopsPage.status === "idle" ? "ready" : shopsPage.status}
         stores={shopsPage.stores}

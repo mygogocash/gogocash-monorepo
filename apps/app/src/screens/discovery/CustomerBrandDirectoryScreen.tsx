@@ -27,6 +27,7 @@ import { useBottomNavHosted, useSuppressHostedBottomNav } from "@mobile/navigati
 import { useScreenFocused } from "@mobile/navigation/useScreenFocused";
 import { isDesignMixOn } from "@mobile/design/designMix";
 import { ShopsGuide } from "@mobile/screens/guide/shops/ShopsGuide";
+import { useGuideDirectorySheet } from "@mobile/screens/guide/shops/guideDirectorySheet";
 import { bottomNavScrollProps } from "@mobile/components/bottomNavScrollCollapse";
 import { usePullToRefresh } from "@mobile/hooks/usePullToRefresh";
 import { useCopy } from "@mobile/i18n/useCopy";
@@ -76,6 +77,9 @@ export function CustomerBrandDirectoryScreen() {
   const brandsGuide = !homeLayout.isDesktop && isDesignMixOn("guideBrands");
   const screenFocused = useScreenFocused();
   useSuppressHostedBottomNav(brandsGuide && screenFocused);
+  // The guide's open sheet sits above the layout switch: the guide draws only below the
+  // desktop line (1024), so a crossing unmounts it, and a sheet left open is open again on return.
+  const sortSheet = useGuideDirectorySheet();
   const desktopFooterHorizontalOffset = getDesktopShellOffset(width);
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("All");
@@ -345,6 +349,7 @@ export function CustomerBrandDirectoryScreen() {
         page={activePage}
         query={searchQuery}
         refreshing={refreshing}
+        sheetState={sortSheet}
         sort={sortBy}
         stores={visibleBrands}
         totalPages={totalPages}

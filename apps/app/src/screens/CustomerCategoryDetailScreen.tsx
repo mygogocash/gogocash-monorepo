@@ -45,6 +45,7 @@ import {
 import { useSuppressHostedBottomNav } from "@mobile/navigation/bottomNavHost";
 import { useScreenFocused } from "@mobile/navigation/useScreenFocused";
 import { ShopsGuide, type ShopsGuideWords } from "@mobile/screens/guide/shops/ShopsGuide";
+import { useGuideDirectorySheet } from "@mobile/screens/guide/shops/guideDirectorySheet";
 import { brandHref } from "@mobile/screens/home/homeHelpers";
 import { motion } from "@mobile/theme/motion";
 import { Text } from "@mobile/theme/AppText";
@@ -107,6 +108,9 @@ export function CustomerCategoryDetailScreen({ categoryName }: { categoryName?: 
   const categoryPageGuide = !isDesktop && isDesignMixOn("guideCategoryPage");
   const screenFocused = useScreenFocused();
   useSuppressHostedBottomNav(categoryPageGuide && screenFocused);
+  // The guide's open sheet sits above the layout switch: the guide draws only below the
+  // desktop line (1024), so a crossing unmounts it, and a sheet left open is open again on return.
+  const sortSheet = useGuideDirectorySheet();
   // The design guide's glass bar stays outside the scroll area: react-native-web's
   // ScrollView would carry a fixed bar along with the list.
   const webBottomNavInScroll =
@@ -192,6 +196,7 @@ export function CustomerCategoryDetailScreen({ categoryName }: { categoryName?: 
         page={1}
         query={searchQuery}
         refreshing={pull.refreshing}
+        sheetState={sortSheet}
         sort={sortBy}
         stores={stores.map((store) => ({ ...store, href: store.href ?? brandHref(store.brand), id: store.id ?? store.brand }))}
         totalPages={1}
