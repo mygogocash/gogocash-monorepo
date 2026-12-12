@@ -19,7 +19,9 @@
         "userModel"
       ],
       "collections": [],
-      "sessionPassedTo": [],
+      "sessionPassedTo": [
+        "mongoTokenFor"
+      ],
       "unresolved": false
     },
     {

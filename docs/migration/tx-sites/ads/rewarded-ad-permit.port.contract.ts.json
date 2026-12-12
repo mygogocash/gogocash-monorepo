@@ -1,0 +1,25 @@
+{
+  "file": "ads/rewarded-ad-permit.port.contract.ts",
+  "wrappers": [
+    {
+      "name": "inTransactionOf",
+      "file": "ads/rewarded-ad-permit.port.contract.ts",
+      "reach": "function"
+    }
+  ],
+  "sites": [
+    {
+      "kind": "wrapper",
+      "file": "ads/rewarded-ad-permit.port.contract.ts",
+      "enclosing": "inTransactionOf",
+      "via": "TransactionPort.run",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "work"
+      ],
+      "unresolved": true
+    }
+  ]
+}
