@@ -274,9 +274,10 @@ row, under the runner's advisory lock
   founder used it on 12 Dec 2026 for migration 0067. One transaction on the
   production Neon database, with the statements in this order:
   `SELECT pg_advisory_xact_lock(7449918508075475316)` (the runner's key, so a
-  runner and a hand run exclude each other), `SET LOCAL ROLE gogocash_migrator`,
-  `SELECT set_config('search_path', 'public', true)`, the file's statements
-  unchanged, then
+  runner and a hand run exclude each other), `SET LOCAL ROLE gogocash_migrator`
+  (that role owns the production tables, so the file must run as it; the
+  project owner role may switch to it), `SELECT set_config('search_path',
+  'public', true)`, the file's statements unchanged, then
   `INSERT INTO public.schema_migrations (name, sha256) VALUES ('<NNNN_slug.sql>', '<sha-256 hex of the file>')`.
   Before: check that only that file is pending, and that the SHA-256 matches
   preview's record of the same file. After: check the record count, the
@@ -337,13 +338,23 @@ test "$(git rev-parse origin/main)" = "$(git rev-parse origin/production)" && ec
 
 If they differ, stop: `--ref main` would ship commits nobody promoted.
 
+The API first:
+
 ```bash
 depot ci dispatch --org rf185j2sr5 \
   --repo mygogocash/gogocash-monorepo \
   --workflow cloudflare-api-container.yml --ref main \
   --input lane=production --input keep_warm=true \
   -o json
+```
 
+`keep_warm=true` is required. Without it the deploy empties the 4-minute
+keep-warm cron and the API container goes cold.
+
+Then, only after that run has finished, its checks and your proof pass, and the
+founder has given the second go, the worker:
+
+```bash
 depot ci dispatch --org rf185j2sr5 \
   --repo mygogocash/gogocash-monorepo \
   --workflow cloudflare-api-container.yml --ref main \
@@ -351,15 +362,13 @@ depot ci dispatch --org rf185j2sr5 \
   -o json
 ```
 
-- `keep_warm=true` is required for the production API. Without it the deploy
-  empties the 4-minute keep-warm cron and the API container goes cold.
-- `enable_crons=true` is required for the worker. Without it the deploy pins
-  `CRON_ENABLED=false` and every production cron stops. The worker is always
-  keep-warm.
-- **Deploying the worker moves money.** It runs the production crons, among
-  them scheduled reward payouts and scheduled admin point grants (every minute)
-  and, since #9046, the rewarded-ad settlement sweep (every 10 minutes). Say so
-  when you ask for that go, and ask for it separately from the API's.
+`enable_crons=true` is required. Without it the deploy pins `CRON_ENABLED=false`
+and every production cron stops. The worker is always keep-warm.
+
+**Deploying the worker moves money.** It runs the production crons, among them
+scheduled reward payouts and scheduled admin point grants (every minute) and,
+since #9046, the rewarded-ad settlement sweep (every 10 minutes). Say so when
+you ask for that go.
 
 **Step 5. Health and smoke checks (read-only, no go needed).** Run the commands
 in "Prove what runs" for the API, the worker and the web Worker, and read the
