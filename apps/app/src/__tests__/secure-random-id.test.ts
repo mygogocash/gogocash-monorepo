@@ -116,6 +116,9 @@ describe("analyticsIdEntropy", () => {
       },
     });
     const random = vi.spyOn(Math, "random");
+    // Freeze both clocks so only the counter can keep the ids apart.
+    const now = vi.spyOn(Date, "now").mockReturnValue(1_765_000_000_000);
+    const perf = vi.spyOn(performance, "now").mockReturnValue(1234.5);
     try {
       const ids = new Set(
         Array.from({ length: 50 }, () => analyticsIdEntropy()),
@@ -125,6 +128,8 @@ describe("analyticsIdEntropy", () => {
       expect(random).not.toHaveBeenCalled();
     } finally {
       random.mockRestore();
+      now.mockRestore();
+      perf.mockRestore();
     }
   });
 });
