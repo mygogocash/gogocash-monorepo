@@ -14,15 +14,36 @@ const visualScreensSpec = /visual-screens\.spec\.ts/;
 // Window-width checks around the 1024 dp desktop line (slice 1.0 of
 // knowledge/surfaces/foldable-dual-pane.md). They run against account fixtures
 // and the shipped design, not a backend, so only the desktop-line project runs
-// them: set MOBILE_PLAYWRIGHT_ACCOUNT_DATA_SOURCE=fixtures and
-// EXPO_PUBLIC_DESIGN_MIX= (empty) for the web server it starts.
+// them, and that project exists only when MOBILE_PLAYWRIGHT_ACCOUNT_DATA_SOURCE=
+// fixtures says the web server is on fixtures. A run that does not say so (the
+// default, the preview job, scripts/e2e-run-tests.sh, a bare `playwright test`)
+// never picks the specs up. The server also needs EXPO_PUBLIC_DESIGN_MIX=
+// (empty), the shipped design; the specs' preflight checks both.
 const desktopLineSpecs = /desktop-line-.*\.spec\.ts/;
 const accountDataSource =
   process.env.MOBILE_PLAYWRIGHT_ACCOUNT_DATA_SOURCE ?? "backend";
-// The web server is one for every project. Pointed at fixtures it no longer
-// answers the backend projects' requests, so a green backend check would say
-// nothing about the backend: they sit out instead of running against it.
-const needsBackend = accountDataSource === "backend" ? [] : [/.*/];
+const onFixtures = accountDataSource === "fixtures";
+// The setting is the data source of the web server this config starts, and that
+// server is one for every project. Pointed at fixtures it no longer answers the
+// backend projects' requests, so a green backend check would say nothing about
+// the backend: they sit out instead of running against it. With
+// MOBILE_PLAYWRIGHT_NO_SERVER the server is someone else's, the setting says
+// nothing about it, and the backend projects run as before.
+const needsBackend =
+  onFixtures && !process.env.MOBILE_PLAYWRIGHT_NO_SERVER ? [/.*/] : [];
+const desktopLineProjects = onFixtures
+  ? [
+      {
+        // The specs resize the window themselves; this is only the first size.
+        name: "desktop-line",
+        testMatch: [desktopLineSpecs],
+        use: {
+          ...devices["Desktop Chrome"],
+          viewport: { width: 1024, height: 900 },
+        },
+      },
+    ]
+  : [];
 
 export default defineConfig({
   testDir: "./e2e",
@@ -61,15 +82,7 @@ export default defineConfig({
       ],
       use: { ...devices["iPhone 12"] },
     },
-    {
-      // The specs resize the window themselves; this is only the first size.
-      name: "desktop-line",
-      testMatch: [desktopLineSpecs],
-      use: {
-        ...devices["Desktop Chrome"],
-        viewport: { width: 1024, height: 900 },
-      },
-    },
+    ...desktopLineProjects,
     {
       name: "design-parity-desktop",
       testMatch: [/design-parity\.spec\.ts/],

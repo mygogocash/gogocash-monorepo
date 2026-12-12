@@ -24,6 +24,12 @@
  * (E2E_API_URL points at a closed port, and the page may reach only the web
  * server's own origin, so nothing reaches a real API.)
  *
+ * MOBILE_PLAYWRIGHT_ACCOUNT_DATA_SOURCE=fixtures is also what registers the
+ * desktop-line project (see playwright.config.ts): without it no run picks these
+ * specs up, so the other documented runs are unchanged. Against a server you
+ * started yourself (MOBILE_PLAYWRIGHT_NO_SERVER=1) the setting only registers the
+ * project, and the preflight still checks what that server is on.
+ *
  * The web server is the Expo dev server, which the config starts: the dual-pane
  * check in desktop-line-bands.spec.ts uses the dev-only /dev/dual-pane-preview
  * route, which a production export redirects home.
@@ -66,8 +72,34 @@ const FIXTURE_SESSION = {
 /** The first load of a cold dev server bundles the app, so it gets long. */
 const COLD_START_TIMEOUT_MS = 240_000;
 
-/** Set once the first test of this worker found the right server settings. */
-let serverSettingsVerified = false;
+/**
+ * The first test of a worker checks the web server's settings and the result is
+ * kept, a failure too: with the wrong server every later test of the worker
+ * fails at once with the same message, instead of each waiting out its own
+ * cold-start timeout.
+ */
+let serverCheck: Promise<void> | undefined;
+
+async function checkServerSettings(page: Page): Promise<void> {
+  // The design mix: the FAQs page shows its phone guide below 1024 only on the
+  // shipped design. It says nothing about where the data comes from.
+  await openAt(page, "/faqs", SIZES.w1023);
+  await expect(
+    page.getByTestId("faqs-guide"),
+    "desktop-line specs need the web server on the shipped design: " +
+      "start it with EXPO_PUBLIC_DESIGN_MIX= (empty) " +
+      "(see e2e/desktop-line-support.ts)",
+  ).toBeVisible({ timeout: COLD_START_TIMEOUT_MS - 20_000 });
+  // The data source: the withdraw methods list shows the fixtures' saved bank
+  // accounts, and nothing on a backend that is not there to answer.
+  await openAt(page, "/method", SIZES.w1023);
+  await expect(
+    page.getByTestId("method-list-bank"),
+    "desktop-line specs need the web server on account fixtures: " +
+      "start it with MOBILE_PLAYWRIGHT_ACCOUNT_DATA_SOURCE=fixtures " +
+      "(see e2e/desktop-line-support.ts)",
+  ).toBeVisible({ timeout: 30_000 });
+}
 
 // Playwright names the second argument of a fixture `use`. It is called
 // `provide` here, because a lint rule for React hooks reads `use(...)` as one.
@@ -104,31 +136,14 @@ export const test = base.extend<{
   },
   shippedDesignOnFixtures: [
     async ({ page }, provide) => {
-      if (!serverSettingsVerified) {
-        // The design mix: the FAQs page shows its phone guide below 1024 only on
-        // the shipped design. It says nothing about where the data comes from.
-        await openAt(page, "/faqs", SIZES.w1023);
-        await expect(
-          page.getByTestId("faqs-guide"),
-          "desktop-line specs need the web server on the shipped design: " +
-            "start it with EXPO_PUBLIC_DESIGN_MIX= (empty) " +
-            "(see e2e/desktop-line-support.ts)",
-        ).toBeVisible({ timeout: COLD_START_TIMEOUT_MS - 20_000 });
-        // The data source: the withdraw methods list shows the fixtures' saved
-        // bank accounts, and nothing on a backend that is not there to answer.
-        await openAt(page, "/method", SIZES.w1023);
-        await expect(
-          page.getByTestId("method-list-bank"),
-          "desktop-line specs need the web server on account fixtures: " +
-            "start it with MOBILE_PLAYWRIGHT_ACCOUNT_DATA_SOURCE=fixtures " +
-            "(see e2e/desktop-line-support.ts)",
-        ).toBeVisible({ timeout: 30_000 });
-        serverSettingsVerified = true;
-      }
+      serverCheck ??= checkServerSettings(page);
+      await serverCheck;
       await provide();
     },
-    // Its own timeout: the first load of a cold dev server bundles the app.
-    { auto: true, timeout: COLD_START_TIMEOUT_MS },
+    // Its own timeout, longer than the two checks together: the first load of a
+    // cold dev server bundles the app, and a fixture that is cut off mid-check
+    // would leave a misleading failure for the rest of the worker.
+    { auto: true, timeout: COLD_START_TIMEOUT_MS + 60_000 },
   ],
 });
 
