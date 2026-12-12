@@ -1663,9 +1663,15 @@ describe("Credit score (#4211)", () => {
       await screen.findByText("Loading the tier counts"),
     ).toBeInTheDocument();
     expect(screen.queryByText("9,812")).toBeNull();
-    expect(h.getCreditScoresSummary).toHaveBeenLastCalledWith({
-      search: "nattaya",
-    });
+    // The frames show loading as soon as the new filter renders, but React
+    // Query asks for that filter's counts from an effect that React runs in a
+    // later task, so findByText can return first. Wait for the request rather
+    // than reading the last call at once (#9186).
+    await waitFor(() =>
+      expect(h.getCreditScoresSummary).toHaveBeenLastCalledWith({
+        search: "nattaya",
+      }),
+    );
 
     counts.resolve({
       summary: { ...SUMMARY.summary, counts: { Platinum: 1 } },
@@ -1674,6 +1680,14 @@ describe("Credit score (#4211)", () => {
     expect(within(platinum).getByText("1")).toBeInTheDocument();
     expect(within(platinum).getByText("member")).toBeInTheDocument();
     expect(screen.queryByText("Loading the tier counts")).toBeNull();
+    // No request after the first filtered one drops the filter. Every call
+    // now gets the same promise, so the frames would look the same if one
+    // did; only the list of calls shows it.
+    const queries = h.getCreditScoresSummary.mock.calls.map(([query]) => query);
+    const first = queries.findIndex((query) => query?.search === "nattaya");
+    expect(first).not.toBe(-1);
+    const fromFirst = queries.slice(first);
+    expect(fromFirst).toEqual(fromFirst.map(() => ({ search: "nattaya" })));
   });
 
   it("every button and field has an accessible name", async () => {
